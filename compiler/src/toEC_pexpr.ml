@@ -1,4 +1,5 @@
 open Utils
+open Architecture
 open Wsize
 open Prog
 open Operators
@@ -982,6 +983,13 @@ let fmt_op2 fmt op =
     Format.fprintf fmt "\\v%s%iu%i" s (int_of_velem ve) (int_of_ws ws)
   in
 
+  let fmt_min_max fmt op sg k =
+    match sg, k with
+    | Signed, Op_w _ -> Format.fprintf fmt "s%s" op
+    | Unsigned, Op_w _ -> Format.fprintf fmt "u%s" op
+    | _ , Op_int -> Format.fprintf fmt "%s" op
+  in
+
   match op with
   | Obeq   -> Format.fprintf fmt "="
   | Oand   -> Format.fprintf fmt "/\\"
@@ -992,6 +1000,9 @@ let fmt_op2 fmt op =
   | Omod(sg, k) -> fmt_div fmt "mod" "%%" "\\zrem"  sg k
 
   | Osub  _ -> Format.fprintf fmt "-"
+
+  | Omin (sg, k) -> fmt_min_max fmt "min" sg k
+  | Omax (sg, k) -> fmt_min_max fmt "max" sg k
 
   | Oland _ -> Format.fprintf fmt "`&`"
   | Olor  _ -> Format.fprintf fmt "`|`"
@@ -2458,13 +2469,13 @@ struct
 
   let jmodel env = match Env.arch env with
     | X86_64 -> "JModel_x86"
-    | ARM_M4 -> "JModel_m4"
-    | ARMv8A -> "JModel_armv8a"
+    | ARM_M _ -> "JModel_arm_m"
+    | ARMv8A -> "JModel_arm_a"
     | RISCV  -> "JModel_riscv"
 
   let lib_slh env = match Env.arch env with
     | X86_64 -> "SLH64"
-    | ARM_M4 -> "SLH32"
+    | ARM_M _ -> "SLH32"
     | ARMv8A -> "SLH64"
     | RISCV  -> "SLH32"
 
@@ -3036,6 +3047,7 @@ let extract_modular mprog arch pd msfsz asmOp (model: model) amodel _fnames arra
         warning Deprecated Location.i_dummy
           "EasyCrypt extraction for constant-time in CTG mode is deprecated. Use the CT mode instead.";
         (module EcLeakConstantTimeGlobal(EE): EcLeakage)
+    | Declassify -> assert false (*TODO: add logic for the modular extraction*)
   ) in
   let module E = Extraction(EA)(EL) in
   let mprog = E.pp_mprog mprog env asmOp fmt in

@@ -52,7 +52,7 @@ let parse_and_extract arch call_conv idirs =
   let extract model amodel global_options functions array_dir output pass file modular_jazz mfile_ec =
     if modular_jazz then Glob_options.modular_jazz := true;
     let prog,mprog = parse_and_compile (module A) ~wi2i:true pass file idirs in
-    let prog = Compile.do_toec (module A) ~arrays_by_size:(amodel = ToEC.BArray) prog in
+    let prog = Compile.do_toec (module A) ~arrays_by_size:(amodel = ToEC_pexpr.BArray) prog in
     try
       extract_to_file prog mprog arch A.reg_size A.msf_size A.asmOp model amodel
         global_options functions array_dir output modular_jazz mfile_ec

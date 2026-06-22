@@ -2707,11 +2707,12 @@ let extract_modular mprog arch pd msfsz asmOp (model: model) amodel global_optio
   let module EE = EcExpression(EA) in
   let module EL: EcLeakage = (val match model with
     | Normal -> (module EcLeakNormal(EE): EcLeakage)
-    | ConstantTime -> (module EcLeakConstantTime(EE): EcLeakage)
+    | ConstantTime -> (module EcLeakConstantTime(EA)(EE): EcLeakage)
     | ConstantTimeGlobal ->
         warning Deprecated Location.i_dummy
           "EasyCrypt extraction for constant-time in CTG mode is deprecated. Use the CT mode instead.";
         (module EcLeakConstantTimeGlobal(EE): EcLeakage)
+    | Declassify -> assert false (*TODO: add logic for the modular extraction*)
   ) in
   let module E = Extraction(EA)(EL) in
   let mprog = E.pp_mprog mprog env asmOp global_options fmt in
