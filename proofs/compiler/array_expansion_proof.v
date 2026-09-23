@@ -340,7 +340,7 @@ Local Opaque wsize_size.
     move=> + hrec _ _ [<-] z0 /hrec{hrec}+ <- => + [? ->] /= => <-.
     have vai := (valid hga); case: h => _ _ -[_ /(_ _ _ _ hga){hga}hgai].
     have /is_aarrP [xws [xlen hxty]] := vai.(x_ty).
-    have := Vm.getP (evm s1) (gv g). rewrite hxty /= /compat_val /=.
+    have := Vm.getP (sm := partial) (evm s1) (gv g). rewrite hxty /= /compat_val /=.
     move => /compat_ctypeE /type_of_valI [x2 /[dup] hg ->].
     rewrite /sem_pexprs mapM_cat -/(sem_pexprs _ _ (flatten _)) => -> /=.
     rewrite expand_vP /=; eexists; eauto.
@@ -462,7 +462,7 @@ Proof using valid.
   move=> /eqP ? /eqP ? hb /andP [] /eqP ? /eqP ? <- va vs' s1'; subst aa a ws' len.
   move: hb; rewrite !zify => hb.
   have /is_aarrP [xws [xlen hxty]] := hva.(x_ty).
-  have /= := Vm.getP (evm s1) x; rewrite hxty => /compat_valEl [a heqx]; rewrite heqx.
+  have /= := Vm.getP (sm := partial) (evm s1) x; rewrite hxty => /compat_valEl [a heqx]; rewrite heqx.
   t_xrbindP => sa /to_arrI -> ra hra /write_varP [] -> _ _.
   rewrite expand_vP => -[?]; subst vs'.
   have := WArray.set_sub_bound hra.

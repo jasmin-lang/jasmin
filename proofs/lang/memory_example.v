@@ -194,10 +194,10 @@ Module MemoryI : MemoryT.
   Lemma set_totalE m p w m' : set partial m p w = ok m' -> set total m p w = ok m'.
   Proof. by rewrite /set or_is_total_partial or_is_total_total; t_xrbindP => _ ->. Qed.
 
-  Lemma get_noerrty m p e : get partial m p = Error e -> e <> ErrType.
+  Lemma get_noerrty sm m p e : get sm m p = Error e -> e <> ErrType.
   Proof. rewrite /get /assert. case: ifP => _ //= h. congruence. Qed.
-  
-  Lemma set_noerrty m p e w : set partial m p w = Error e -> e <> ErrType.
+
+  Lemma set_noerrty sm m p e w : set sm m p w = Error e -> e <> ErrType.
   Proof. rewrite /set /assert. case: ifP => _ //= h. congruence. Qed.
 
   #[ global ]
@@ -205,17 +205,16 @@ Module MemoryI : MemoryT.
     memory_model.get := get;
     memory_model.set := set;
     memory_model.valid8 := is_alloc;
+    memory_model.valid8_set := @is_alloc_set;
     memory_model.setP := setP;
     memory_model.valid8P := is_allocP;
     memory_model.get_valid8 := get_valid8;
-    memory_model.valid8_set := @is_alloc_set partial;
     memory_model.get_total_ok := get_total_ok;
     memory_model.set_total_ok := set_total_ok;
     memory_model.get_totalE := get_totalE;
     memory_model.set_totalE := set_totalE;
-    memory_model.valid8_set_total := @is_alloc_set total;
-    memory_model.get_noerrty := get_noerrty;
-    memory_model.set_noerrty := set_noerrty;
+    memory_model.get_noerrty := @get_noerrty;
+    memory_model.set_noerrty := @set_noerrty;
   |}.
 
   Lemma is_align_wunsigned_add ptr ws i :
@@ -558,9 +557,15 @@ Module MemoryI : MemoryT.
     memory_model.top_stack m = top_stack m.
   Proof. exact: _top_stackE. Qed.
 
+  Section WRITE_MODE.
+
+  Context {sm : SemMode}.
+
+  (* The fields a write leaves alone do not depend on the mode: a write only
+     changes [data]. *)
   Lemma write_mem_invariant T (P: mem → T) :
     (∀ m p v,
-      is_alloc m p →
+      is_total || is_alloc m p →
       P {| data := Mz.set (data m) (wunsigned p) v;
            alloc := alloc m;
            stk_root := stk_root m;
@@ -578,14 +583,16 @@ Module MemoryI : MemoryT.
     by move=> ?? hrec; rewrite {2}/set; t_xrbindP => ?? /K h <- /hrec <-.
   Qed.
 
+  Lemma write_mem_stable m m' al p s (v:word s) :
+    write m al p v = ok m' -> stack_stable m m'.
+  Proof. by move => ok_m'; split => /=; exact: write_mem_invariant ok_m'. Qed.
+
+  End WRITE_MODE.
+
   Lemma top_stack_write_mem m al p s (v: word s) m' :
     write m al p v = ok m' →
     top_stack m = top_stack m'.
   Proof. by apply write_mem_invariant. Qed.
-
-  Lemma write_mem_stable m m' al p s (v:word s) :
-    write m al p v = ok m' -> stack_stable m m'.
-  Proof. by move => ok_m'; split => /=; exact: write_mem_invariant ok_m'. Qed.
 
   (** Allocation *)
   Lemma footprint_of_stack_pos (m: mem) :
