@@ -154,6 +154,9 @@ Class coreMem (core_mem: Type) := CoreMem {
   set : forall {sm : SemMode}, core_mem -> pointer -> u8 -> exec core_mem;
   valid8 : core_mem -> pointer -> bool;
 
+  (* A write does not change the writable bytes, in either mode. *)
+  valid8_set : forall {sm : SemMode} m p w m' p', set m p w = ok m' -> valid8 m' p' = valid8 m p';
+
   (* The partial mode *)
   setP :
     forall m p w p' m',
@@ -161,7 +164,6 @@ Class coreMem (core_mem: Type) := CoreMem {
       get (sm := partial) m' p' = if p == p' then ok w else get (sm := partial) m p';
   valid8P : forall m p w, reflect (exists m', set (sm := partial) m p w = ok m') (valid8 m p);
   get_valid8 : forall m p w, get (sm := partial) m p = ok w -> valid8 m p;
-  valid8_set : forall m p w m' p', set (sm := partial) m p w = ok m' -> valid8 m' p' = valid8 m p';
 
   (* The total mode never fails and agrees with the partial mode on its
      successes. *)
@@ -169,9 +171,10 @@ Class coreMem (core_mem: Type) := CoreMem {
   set_total_ok : forall m p w, is_ok (set (sm := total) m p w);
   get_totalE : forall m p w, get (sm := partial) m p = ok w -> get (sm := total) m p = ok w;
   set_totalE : forall m p w m', set (sm := partial) m p w = ok m' -> set (sm := total) m p w = ok m';
-  valid8_set_total : forall m p w m' p', set (sm := total) m p w = ok m' -> valid8 m' p' = valid8 m p';
-  get_noerrty: forall m p e, get m p = Error e -> e <> ErrType;
-  set_noerrty: forall m p e w, set m p w = Error e -> e <> ErrType;
+
+  (* The type error never comes from an access, in either mode. *)
+  get_noerrty : forall {sm : SemMode} m p e, get m p = Error e -> e <> ErrType;
+  set_noerrty : forall {sm : SemMode} m p e w, set m p w = Error e -> e <> ErrType;
 }.
 
 End POINTER.
@@ -280,6 +283,10 @@ Section CoreMem.
        f_equal; apply eq_mapM => k _; apply get_read8.
   Qed.
 
+  Section WRITE_MODE.
+
+  Context {sm : SemMode}.
+
   Lemma write_valid8_eq m m' al p s (v :word s) :
     write m al p v = ok m' ->
     forall p',
@@ -287,7 +294,7 @@ Section CoreMem.
   Proof.
     rewrite /write; t_xrbindP => ? hfold p'; move: m hfold.
     apply ziota_ind => /= [ m [->]//| i l _ hrec m]; t_xrbindP => ? h /hrec ->.
-    by apply (valid8_set _ h).
+    exact: valid8_set h.
   Qed.
 
   Lemma write_validw_eq m m' al p s (v :word s) :
@@ -297,6 +304,8 @@ Section CoreMem.
   Proof.
     by move=> hw al' p' s'; rewrite /validw; f_equal; apply all_ziota => ? _; apply (write_valid8_eq hw).
   Qed.
+
+  End WRITE_MODE.
 
   Lemma write_read8 m m' al p ws (v: word ws) :
     write m al p v = ok m' ->
@@ -1123,7 +1132,8 @@ Parameter alloc_stack_complete : forall m ws sz ioff sz',
   ] →
   ∃ m', alloc_stack m ws sz ioff sz' = ok m'.
 
-Parameter write_mem_stable : forall m m' al p s (v:word s),
+(* True in both modes: a write changes bytes, never the stack. *)
+Parameter write_mem_stable : forall {sm : SemMode} m m' al p s (v:word s),
   write m al p v = ok m' -> stack_stable m m'.
 
 Parameter free_stackP : forall m,

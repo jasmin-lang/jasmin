@@ -4610,7 +4610,7 @@ Qed.
           move: hin => /Sv.add_spec [? | hin].
           - by subst x; rewrite hgetrsp /= truncate_word_u.
           rewrite /get_var; have := hflags _ hin.
-          have := Vm.getP vm2 x; rewrite (vflagsP hin) => /compat_valEl [ -> /= h | [b ->]//].
+          have := Vm.getP (sm := partial) vm2 x; rewrite (vflagsP hin) => /compat_valEl [ -> /= h | [b ->]//].
           by move: ok_x; rewrite /get_var h.
 
         set to_save := sf_to_save (f_extra fd) ++ [:: (v_var var_tmp, stack_saved_rsp)].
@@ -5452,7 +5452,7 @@ Qed.
         rewrite sv_of_list_map Sv.diff_spec => S hrC [] hrX; apply.
         by SvD.fsetdec.
       move=> heq; apply/allP => x /Sv_elemsP hx; rewrite heq // value_eqb_refl //.
-      move: (lvm ls2).[x] (Vm.getP (lvm ls2) x) (callee_saved_not_arr hx) => [] //.
+      move: (lvm ls2).[x] (Vm.getP (sm := partial) (lvm ls2) x) (callee_saved_not_arr hx) => [] //.
       by move=> ?? /compat_valE; rewrite /is_arr_var; case: vtype.
     rewrite bind_ret_l; apply xrutt.xrutt_Ret; split => //.
     + have := K2 vrsp; rewrite Vm.setP_eq /= cmp_le_refl /sp_alloc_ra /= => ?.

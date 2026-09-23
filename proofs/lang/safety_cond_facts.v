@@ -54,9 +54,9 @@ Lemma mk_semi_aux_id {T} (P : values -> T -> exec T) vs tin (f : sem_prod tin T)
 Proof. by move=> h; elim: tin vs f => /= [vs f | t tin ih vs f v]; [apply h | apply ih]. Qed.
 
 (* Without condition, [mk_sem_op] is the total semantics. *)
-Lemma mk_sem_op_nil tin t err f :
-  sem_prod_eq tin (@mk_sem_op _ tin t [::] err f) (sem_prod_ok tin f).
-Proof. by apply: mk_semi_aux_id. Qed.
+Lemma mk_sem_op_nil {sm : SemMode} tin t err f :
+  sem_prod_eq tin (@mk_sem_op sm tin t [::] err f) (sem_prod_ok tin f).
+Proof. by apply: mk_semi_aux_id => vs r; rewrite /check_safe /= orbT. Qed.
 
 (* -------------------------------------------------------------------- *)
 (* ** What the conditions of the library compute                         *)

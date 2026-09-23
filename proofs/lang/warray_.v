@@ -142,10 +142,10 @@ Module WArray.
     Lemma valid8_set sm m i w m' i' : set8 sm m i w = ok m' -> in_bound m' i' = in_bound m i'.
     Proof. by []. Qed.
 
-    Lemma get_noerrty m p e : get8 partial m p = Error e -> e <> ErrType.
+    Lemma get_noerrty sm m p e : get8 sm m p = Error e -> e <> ErrType.
     Proof. rewrite /get8 /assert. repeat case: ifP => _ //=; congruence. Qed.
 
-    Lemma set_noerrty m p e w : set8 partial m p w = Error e -> e <> ErrType.
+    Lemma set_noerrty sm m p e w : set8 sm m p w = Error e -> e <> ErrType.
     Proof. rewrite /set8 /assert. repeat case: ifP => _ //=; congruence. Qed.
 
     Lemma set8P m i w i' m' :
@@ -174,17 +174,16 @@ Module WArray.
       memory_model.get := get8;
       memory_model.set := set8;
       memory_model.valid8 := in_bound;
+      memory_model.valid8_set := @valid8_set;
       memory_model.setP := set8P;
       memory_model.valid8P := valid8P;
       memory_model.get_valid8 := get_valid8;
-      memory_model.valid8_set := @valid8_set partial;
       memory_model.get_total_ok := get_total_ok;
       memory_model.set_total_ok := set_total_ok;
       memory_model.get_totalE := get_totalE;
       memory_model.set_totalE := set_totalE;
-      memory_model.valid8_set_total := @valid8_set total;
-      memory_model.get_noerrty := get_noerrty;
-      memory_model.set_noerrty := set_noerrty;
+      memory_model.get_noerrty := @get_noerrty;
+      memory_model.set_noerrty := @set_noerrty;
     |}.
 
     Lemma is_ok_get8 m i : is_ok (get8 partial m i) = in_bound m i && is_init m i.
