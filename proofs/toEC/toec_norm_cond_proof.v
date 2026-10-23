@@ -48,6 +48,12 @@ Definition checker_a_nc : Checker_a st_eq :=
   {| check_a := check_a_nc;
      check_aP_rel := check_aP_rel_nc |}.
 
+(* The normalisation preserves the semantics in either mode: the program is
+   run in its mode, its assertions in the total mode. *)
+Section MODE.
+
+Context {sm : SemMode}.
+
 Lemma sem_sop2_typed_gt k w1 w2 :
   sem_sop2_typed (Olt k) w2 w1 = sem_sop2_typed (Ogt k) w1 w2.
 Proof.
@@ -151,6 +157,8 @@ Proof.
   by t_xrbindP => s1 /norm_cond_lvP -> /ih.
 Qed.
 
+End MODE.
+
 Lemma checker_ncP : Checker_eq p' p checker_nc.
 Proof.
   constructor.
@@ -167,7 +175,7 @@ Qed.
 Lemma norm_cond_eaP gd s a b :
   sem_eassert gd s (norm_cond_ea a) = ok b -> sem_eassert gd s a = ok b.
 Proof.
-  have [he -] := norm_cond_esP true gd s.
+  have [he -] := norm_cond_esP (sm := total) true gd s.
   rewrite /sem_pexprs => hes.
   elim: a b => [e | o es | x | e1 e2 | a1 ih1 a2 ih2] b /=.
   - by apply: rbindP => v /he -> /=.
