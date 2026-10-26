@@ -966,7 +966,7 @@ Proof using Hgd Hfns.
       - apply: (check_exprs_subctype Hes Hsem).
     - move=> s vs _ Hvs. exists f. by split.
     - move=> vs Hvs. apply rhoare_noerrty => [s _ | ] //.
-      rewrite /sem_pre/dc_truncate_val/assert_allowed/withassert => /=.
+      rewrite /sem_pre/dc_truncate_val/contracts_checked/withassert => /=.
       move: (allMP (In_rev (get_fun_In Hgetfun)) Hfns).
       rewrite /check_fun/oapp. t_xrbindP => /= Hchk_params Hchk_res Hchk_body Hoapp _.
       move: Hgetfun => /get_funP ->.
@@ -990,7 +990,7 @@ Proof using Hgd Hfns.
     - move => vs fs fs' Hvs Hfn Hpost_f.
       have Hf_tyout := postF_tyout Hpost_f Hgetfun.
       apply: rhoare_noerrty => // _ _.
-      rewrite /sem_post/dc_truncate_val/assert_allowed/withassert => /=.
+      rewrite /sem_post/dc_truncate_val/contracts_checked/withassert => /=.
       move: (allMP (In_rev (get_fun_In Hgetfun)) Hfns).
       rewrite /check_fun/oapp. t_xrbindP => /= Hchk_params Hchk_res Hchk_body Hoapp _.
       move: Hgetfun.
