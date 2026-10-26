@@ -54,7 +54,7 @@ let parse_and_extract arch call_conv idirs =
       output pass file =
     let prog = parse_and_compile (module A) ~wi2i:true pass file idirs in
     let prog =
-      if safety then Compile.do_toec_safety (module A) ~arrays_by_size:(amodel = ToEC.BArray) prog
+      if safety then Compile.do_toec_safety (module A) ~arrays_by_size:(amodel = ToEC.BArray) ~fnames:functions prog
       else Compile.do_toec (module A) ~arrays_by_size:(amodel = ToEC.BArray) prog
     in
     try
