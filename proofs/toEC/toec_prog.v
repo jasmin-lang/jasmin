@@ -1,5 +1,5 @@
 From Coq Require Import Uint63.
-Require Import toec_for toec_while normalize_calls for_to_while toec_cast toec_norm_cond.
+Require Import toec_for toec_while normalize_calls for_to_while toec_cast toec_norm_cond safety explicit_init.
 Import compiler_util expr.
 
 #[local] Instance toec_LoopCounter : LoopCounter :=
@@ -23,5 +23,20 @@ Definition toec_prog {pT : progT} (p : prog) : cexec prog :=
 
 Definition toec_uprog : _uprog -> cexec _uprog :=
   toec_prog : (@prog _ _ progUnit -> _).
+
+(* The extraction for safety. The safety conditions are added once the
+   destinations of the calls are normalised, so that they describe the
+   instructions that are extracted, and before [toec_while], which moves the
+   condition part of a loop, where they go, out of it; [explicit_init] checks
+   the form [normalize_calls] produces. The truncations and the comparisons
+   are put in the form of the plain extraction at the end. *)
+Definition toec_uprog_safety (mask : var -> var) (p : _uprog) : cexec _uprog :=
+  let fresh_var_ident0 k ii := fresh_var_ident k ii 0%uint63 in
+  Let p := normalize_calls_prog (pT := progUnit) fresh_var_ident arrays_by_size p in
+  Let p := sc_prog p in
+  let p := toec_while_prog (pT := progUnit) p in
+  Let p := toec_for_prog (pT := progUnit) fresh_var_ident0 p in
+  Let p := explicit_init_prog mask p in
+  ok (norm_cond_prog (toec_cast_prog p)).
 
 End TOEC.
