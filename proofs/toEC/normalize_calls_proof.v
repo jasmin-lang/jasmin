@@ -107,6 +107,79 @@ Context
 #[local] Existing Instance nosubword.
 #[local] Existing Instance indirect_c.
 
+(* A renamed expression evaluates in [t] as the original one in [s] when each
+   variable it reads is read in [t] through the renaming. *)
+Section RENAME.
+
+Context {sm : SemMode}.
+Context (r : Mvar.t var) (wdb : bool) (gd : glob_decls) (t s : estate) (R : Sv.t).
+Hypothesis hmem : emem t = emem s.
+Hypothesis hR : forall z, Sv.In z R -> (evm t).[odflt z (Mvar.get r z)] = (evm s).[z].
+
+Let P e :=
+  Sv.Subset (read_e e) R -> sem_pexpr wdb gd t (rename_e r e) = sem_pexpr wdb gd s e.
+
+Let Q es :=
+  Sv.Subset (read_es es) R ->
+  sem_pexprs wdb gd t (map (rename_e r) es) = sem_pexprs wdb gd s es.
+
+Lemma rename_gvarP x :
+  Sv.Subset (read_gvar x) R ->
+  get_gvar wdb gd (evm t) (rename_gvar r x) = get_gvar wdb gd (evm s) x.
+Proof using hR sip wa.
+  rewrite /rename_gvar /get_gvar /read_gvar; case: ifP => hl /= hsub.
+  2: by rewrite hl.
+  have hx : Sv.In (gv x) R by SvD.fsetdec.
+  have := hR hx; rewrite /rename_var /get_var.
+  by case: (Mvar.get r (gv x)) => [y|] /= ->.
+Qed.
+
+Lemma rename_e_esP : (forall e, P e) * (forall es, Q es).
+Proof using hR hmem sip wa.
+  apply: pexprs_ind_pair; split; subst P Q => //=.
+  - move=> e he es hes; rewrite read_es_cons => hsub.
+    rewrite he ?hes //; SvD.fsetdec.
+  - move=> x hsub; apply rename_gvarP; rewrite /read_e /= in hsub; SvD.fsetdec.
+  - move=> al aa sz x e he hsub; rewrite /read_e /= read_eE in hsub.
+    rewrite rename_gvarP ?he //; rewrite /read_e; SvD.fsetdec.
+  - move=> aa sz len x e he hsub; rewrite /read_e /= read_eE in hsub.
+    rewrite rename_gvarP ?he //; rewrite /read_e; SvD.fsetdec.
+  - by move=> al sz e he hsub; rewrite he // hmem.
+  - by move=> op e he hz; rewrite he.
+  - move=> op e1 he1 e2 he2 hsub; rewrite /read_e /= read_eE in hsub.
+    rewrite he1 ?he2 //; rewrite /read_e; SvD.fsetdec.
+  - by move=> op es hes hz; rewrite -!/(sem_pexprs _ _ _ _) hes.
+  move=> ty e he e1 he1 e2 he2 hsub; rewrite /read_e /= !read_eE in hsub.
+  rewrite he ?he1 ?he2 //; rewrite /read_e; SvD.fsetdec.
+Qed.
+
+End RENAME.
+
+(* How the target reads the value that the source reads in [z]: through the
+   renaming, [z] itself when it is not renamed. *)
+Definition read_rel (r : Mvar.t var) (vt vs : Vm.t) (z : var) :=
+  match Mvar.get r z with
+  | None => vt.[z] = vs.[z]
+  | Some y => vt.[y] = vs.[z] /\ vtype z = abool
+  end.
+
+Lemma read_rel_get r vt vs z :
+  read_rel r vt vs z -> vt.[odflt z (Mvar.get r z)] = vs.[z].
+Proof.
+  by rewrite /read_rel; case: Mvar.get => [y [] |] //=.
+Qed.
+
+Lemma read_rel_eq r vt vs vt' vs' z :
+  read_rel r vt vs z ->
+  vt'.[odflt z (Mvar.get r z)] = vt.[odflt z (Mvar.get r z)] ->
+  vs'.[z] = vs.[z] ->
+  read_rel r vt' vs' z.
+Proof.
+  rewrite /read_rel; case: Mvar.get => [y|] /=.
+  + by move=> [h hb] h1 h2; rewrite h1 h2.
+  by move=> h h1 h2; rewrite h1 h2.
+Qed.
+
 Lemma write_var_rel (x y : var_i) v (t s t' : estate) :
   vtype x = vtype y ->
   write_var (wdb := true) x v t = ok t' ->
