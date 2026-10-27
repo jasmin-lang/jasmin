@@ -170,6 +170,26 @@ Module WArray.
     Lemma set_totalE m i w m' : set8 partial m i w = ok m' -> set8 total m i w = ok m'.
     Proof. by rewrite set8_partial set8_total; t_xrbindP => hb <-; rewrite hb. Qed.
 
+    Lemma set8P_total m i w i' m' :
+      set8 total m i w = ok m' ->
+      get8 total m' i' = if (i == i') && in_bound m i then ok w else get8 total m i'.
+    Proof.
+      rewrite set8_total => -[<-].
+      case hb : (in_bound m i); last by rewrite andbF.
+      rewrite andbT !get8_total /= Mz.setP; case: eqP => [<- | _] //.
+      by move: hb; rewrite /in_bound => ->.
+    Qed.
+
+    Lemma valid8_set_dom m i : in_bound m i -> in_bound m i.
+    Proof. by []. Qed.
+
+    Lemma set_dom_set m i w m' i' : set8 total m i w = ok m' -> in_bound m' i' = in_bound m i'.
+    Proof. by []. Qed.
+
+    Lemma get_set_total_invalid m i w m' i' :
+      set8 total m i w = ok m' -> ~~ in_bound m i -> get8 partial m' i' = get8 partial m i'.
+    Proof. by rewrite set8_total => -[<-] /negbTE ->. Qed.
+
     Lemma get8_is_totalE sm1 sm2 m i :
       is_total (sm := sm1) = is_total (sm := sm2) -> get8 sm1 m i = get8 sm2 m i.
     Proof. by rewrite /get8 => ->. Qed.
@@ -190,8 +210,11 @@ Module WArray.
       memory_model.set_total_ok := set_total_ok;
       memory_model.get_totalE := get_totalE;
       memory_model.set_totalE := set_totalE;
-      memory_model.get_noerrty := @get_noerrty;
-      memory_model.set_noerrty := @set_noerrty;
+      memory_model.setP_total := set8P_total;
+      memory_model.valid8_set_total := @valid8_set total;
+      memory_model.valid8_set_dom := valid8_set_dom;
+      memory_model.set_dom_set := set_dom_set;
+      memory_model.get_set_total_invalid := get_set_total_invalid;
       memory_model.get_is_totalE := get8_is_totalE;
       memory_model.set_is_totalE := set8_is_totalE;
     |}.
