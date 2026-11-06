@@ -268,7 +268,6 @@ toEC/toec_for_proof.v
 toEC/toec_norm_cond.v
 toEC/toec_norm_cond_proof.v
 toEC/toec_prog.v
-toEC/toec_proof.v
 toEC/toec_safety_proof.v
 toEC/toec_while.v
 toEC/toec_while_proof.v
