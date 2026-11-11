@@ -38,7 +38,8 @@ Variant recCall : Type -> Type :=
 (**** Auxiliary definitions ******************************************)
 Section CORE.
 
-Context {E E0} {wE : with_Error E E0} (p : prog) (ev : extra_val_t).
+Context {E E0} {wE : with_Error E E0} {keep : KeepAssumes E}
+  (p : prog) (ev : extra_val_t).
 
 Definition kget_fundef (funcs: fun_decls) (fn: funname) :
     ktree E fstate fundef :=
@@ -102,8 +103,30 @@ Definition sem_bound (gd : glob_decls) (lo hi : pexpr) (s : estate) :
 Definition isem_bound (lo hi : pexpr) (s : estate) : itree E (Z * Z) :=
   iresult (sem_bound (p_globs p) lo hi s).
 
+(* In keep mode, a failing assumption raises the event [Assume]; any other
+   assertion, and any assertion in the default mode, raises an error. *)
 Definition isem_assert (a: assertion) (s: estate) : itree E unit :=
-  iresult (sem_assert (p_globs p) s a).
+  if keep is Some inj then
+    if is_assume_label a.1 then isem_assume inj (sem_assert (p_globs p) s a)
+    else iresult (sem_assert (p_globs p) s a)
+  else iresult (sem_assert (p_globs p) s a).
+
+(* Outside an assumption of the keep mode, an assertion raises an error. *)
+Lemma isem_assert_iresult a s :
+  (isSome keep -> ~~ is_assume_label a.1) ->
+  isem_assert a s = iresult (sem_assert (p_globs p) s a).
+Proof. by rewrite /isem_assert; case: keep => // inj /(_ erefl) /negbTE ->. Qed.
+
+Lemma isem_assert_ok a s :
+  sem_assert (p_globs p) s a = ok tt -> isem_assert a s = Ret tt.
+Proof. by rewrite /isem_assert => ->; case: keep => // inj; case: is_assume_label. Qed.
+
+Lemma isem_assert_error a s e :
+  sem_assert (p_globs p) s a = Error e -> ~~ is_assume_err e -> isem_assert a s = throw e.
+Proof.
+  rewrite /isem_assert => -> hn; case: keep => // inj; case: is_assume_label => //=.
+  by move: hn; case: e => //= l /negbTE ->.
+Qed.
 
 Definition sem_pre {dc: DirectCall} (P : prog) (fn:funname) (fs: fstate) :=
   if ~~contracts_checked then ok tt
@@ -196,7 +219,8 @@ Instance sem_fun_rec (E : Type -> Type) : sem_Fun (recCall +' E) | 0 :=
 
 Section SEM_I.
 
-Context {E E0} {wE : with_Error E E0} {sem_F : sem_Fun E }.
+Context {E E0} {wE : with_Error E E0} {keep : KeepAssumes E}
+  {sem_F : sem_Fun E }.
 
 (* semantics of instructions, abstracting on function calls (through
    sem_fun) *)
@@ -389,7 +413,8 @@ Proof.
   + move=> > /= [<-]; reflexivity.
   + by move=> i c hi hc s s' /=; t_xrbindP => s1 /hi ->; rewrite bind_ret_l; apply hc.
   1-3: move=> > /= -> /=; reflexivity.
-  + move => a ii s s' /=; t_xrbindP; rewrite /isem_assert => -> <-; rewrite bind_ret_l; reflexivity.
+  + move => a ii s s' /=; t_xrbindP; rewrite /isem_assert => -> <-.
+    by case: keep => [inj|]; rewrite ?if_same bind_ret_l; reflexivity.
   + move=> > hc1 hc2 ii s s' /=.
     rewrite /isem_cond; t_xrbindP => b -> /=.
     by rewrite bind_ret_l; case: b; [apply hc1 | apply hc2].
@@ -448,7 +473,7 @@ End SEM_I.
 (*** error-aware interpreter with recursion ***************************)
 Section SEM_F.
 
-Context {E E0} {wE : with_Error E E0}.
+Context {E E0} {wE : with_Error E E0} {keep : KeepAssumes E}.
 
 Section EXTEQ.
 Context (sem_F1 sem_F2: sem_Fun E) (p:prog) (ev:extra_val_t) .
@@ -565,7 +590,7 @@ Definition err_sem_fun (p : prog) (ev : extra_val_t) (fn : funname)
 (*** Core lemmas about the definition ********************************)
 Section CoreLemmas.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0}.
+Context {E E0: Type -> Type} {wE : with_Error E E0} {keep : KeepAssumes E}.
 Context (p : prog) (ev : extra_val_t).
 
 Notation interp_rec := (interp (mrecursive (handle_recCall p ev))).
@@ -589,6 +614,28 @@ Proof.
   apply interp_throw.
  Qed.
 
+Lemma interp_iassume (inj : AssumeEvent ~> E) T l :
+  interp_rec (iassume (T:=T) (fun T e => inr1 (inj T e)) l) ≈ iassume inj l.
+Proof. rewrite /iassume interp_vis bind_trigger; apply eqit_Vis => -[]. Qed.
+
+Lemma interp_isem_assume (inj : AssumeEvent ~> E) (r : exec unit) :
+  eutt (E:=E) eq (interp_rec (isem_assume (E:=recCall +' E) (fun T e => inr1 (inj T e)) r))
+    (isem_assume inj r).
+Proof.
+  case: r => [_ | e] /=; first by rewrite interp_ret; reflexivity.
+  case: e => [||||||| l] /=; try exact: interp_throw.
+  by case: ifP => _; [exact: interp_iassume | exact: interp_throw].
+Qed.
+
+Lemma interp_isem_assert a s :
+  eutt (E:=E) eq (interp_rec (isem_assert (E:=recCall +' E) p a s)) (isem_assert p a s).
+Proof.
+  have := interp_iresult (sem_assert (p_globs p) s a).
+  have := fun inj => interp_isem_assume inj (sem_assert (p_globs p) s a).
+  rewrite /isem_assert /keep_assumes_there; case: keep => [inj|] //.
+  by move=> h1 h2; case: is_assume_label; [apply h1 | apply h2].
+Qed.
+
 Lemma interp_isem_cmd c s :
   eutt (E:=E) eq (interp_rec (isem_foldr isem_i_rec p ev c s))
          (isem_foldr isem_i_body p ev c s).
@@ -610,7 +657,7 @@ Proof.
   1-3: by move=> >; apply interp_iresult.
   + move => a ii s /=.
     rewrite interp_bind; apply eqit_bind.
-    + by apply interp_iresult.
+    + by apply interp_isem_assert.
     move => ?; rewrite interp_ret; reflexivity.
   + move=> e c1 c2 hc1 hc2 ii s; rewrite /isem_i /isem_i_rec /=.
     rewrite interp_bind; apply eqit_bind.
@@ -682,6 +729,20 @@ Proof.
   by apply interp_cond_throw.
 Qed.
 
+Lemma interp_cond_isem_assert
+  (cond : forall T, recCall T -> bool) (ctx : forall T, recCall T -> itree (recCall +' E) T) a s :
+   interp (ctx_cond cond ctx) (isem_assert (E:=recCall +' E) p a s) ≈ isem_assert p a s.
+Proof.
+  rewrite /isem_assert /keep_assumes_there; case: keep => [inj|]; last by apply interp_cond_iresult.
+  case: ifP => _; last by apply interp_cond_iresult.
+  rewrite /isem_assume; case: sem_assert => [_ | e] /=; first by rewrite interp_ret; reflexivity.
+  case: e => [||||||| l] /=; try exact: interp_cond_throw.
+  case: ifP => _; last exact: interp_cond_throw.
+  rewrite /iassume interp_vis /= /inr_ /Inr_sum1_Handler /Handler.inr_ /Handler.htrigger.
+  rewrite bind_trigger.
+  by apply eqit_Vis => -[].
+Qed.
+
 Lemma isem_call_inline do_inline (fn : funname) (fs : fstate) :
   isem_fun p ev fn fs ≈ isem_fun_inline do_inline p ev fn fs.
 Proof.
@@ -743,7 +804,7 @@ Proof.
     + by move=> > ? > ? > ; apply interp_cond_iresult.
     + by move=> > ? >; apply interp_cond_iresult.
     + move=> a ii s; rewrite interp_bind; apply eutt_eq_bind'.
-      + by apply interp_cond_iresult.
+      + by apply interp_cond_isem_assert.
       by move=> ?; rewrite interp_ret; reflexivity.
     + move=> e c1 c2 hc1 hc2 ii s; rewrite interp_bind.
       rewrite /isem_cond interp_cond_iresult.

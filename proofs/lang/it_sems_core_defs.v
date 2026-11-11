@@ -68,6 +68,42 @@ Notation with_Error E E0 := (FIso E (ErrEvent +' E0)).
 #[global] Instance fromErr E E0 {wE : with_Error E E0} : ErrEvent -< E :=
   fun T (e:ErrEvent T) => mfun2 (inl1 e).
 
+(**** Assumptions *********************************************)
+
+(* The event raised by a failing assumption, i.e. an assertion whose label is
+   an assumption label (see [is_assume_label]). *)
+Variant AssumeEvent : Type -> Type :=
+  | Assume : assertion_label -> AssumeEvent void.
+
+(* The mode of the semantics. In the default mode, [None], given by the hint
+   below, a failing assertion raises the error [ErrAssert]. In keep mode,
+   [Some inj], a failing assumption raises the event [inj (Assume l)]
+   instead. *)
+Class KeepAssumes (E : Type -> Type) := keep_assumes : option (AssumeEvent ~> E).
+#[global] Hint Mode KeepAssumes ! : typeclass_instances.
+#[global] Hint Extern 10 (KeepAssumes _) => exact None : typeclass_instances.
+
+(* The mode on [E] seen on [F +' E], for the semantics of recursive calls. *)
+#[global] Instance keep_assumes_there {F E} {keep : KeepAssumes E} : KeepAssumes (F +' E) | 1 :=
+  if keep is Some inj then Some (fun T e => inr1 (inj T e)) else None.
+
+(* The assumption of the rules that hold in the default mode only, which
+   instance resolution discharges for [None]. *)
+Class IsDefaultMode {E} (keep : KeepAssumes E) : Prop := is_default_mode : keep = None.
+#[global] Instance default_mode_none {E} : IsDefaultMode (E:=E) None := erefl.
+
+Definition iassume {E} (inj : AssumeEvent ~> E) {T} (l : assertion_label) : itree E T :=
+  Vis (inj _ (Assume l)) (fun v : void => match v with end).
+
+Definition isem_assume {E} (inj : AssumeEvent ~> E) `{ErrEvent -< E} (r : exec unit) : itree E unit :=
+  match r with
+  | Ok _ => Ret tt
+  | Error e =>
+    if e is ErrAssert l then
+      if is_assume_label l then iassume inj l else throw e
+    else throw e
+  end.
+
 Definition is_error {E E0 : Type -> Type} (wE : with_Error E E0) (T : Type) (e : E T) :=
   match mfun1 e with
   | inl1 _ => true
@@ -131,5 +167,12 @@ Lemma bind_throw E E0 {wE : with_Error E E0} A B e (F : A -> itree E B):
     ≅ Exception.throw e.
 Proof.
   rewrite /Exception.throw /= bind_vis.
+  apply eqit_Vis; case.
+Qed.
+
+Lemma bind_iassume E (inj : AssumeEvent ~> E) A B l (F : A -> itree E B):
+    ITree.bind (iassume inj l) F ≅ iassume inj l.
+Proof.
+  rewrite /iassume /= bind_vis.
   apply eqit_Vis; case.
 Qed.
