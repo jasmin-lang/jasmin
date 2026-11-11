@@ -99,28 +99,32 @@ introduce them.
   `Assume_failure` unconstrained, is `hoare_f` with the instance of `InvErr`
   that maps an assumption label to `True` and any other error to `False`.
   No Hoare proof per pass.
-- **Relational logic.** `wequiv` takes a set `K` of *kept* labels: an error
-  of the target whose label is in `K` is not cut off, and has to be matched
-  by an error of the source with the same label. With `K` empty nothing
-  changes, not even the existing proofs, since the relation between errors
-  is never consulted when every error is cut off. A pass proves its
-  judgement with `K` the whole list of assumption labels, its own included:
-  an assumption it inserts has no counterpart in the source, so the
-  obligation is that it holds under the precondition, which is the soundness
-  of the analysis, proved together with the transformation as for the
-  removal of an assertion (`wequiv_assert_right`); an assumption of an
-  earlier pass is copied, matched by the rule for an assertion on both
-  sides, and gives its fact to the continuation, so a later pass never
-  proves it again; an assertion simplified or removed keeps the rules of
-  today. Needed once: `K` in the definitions and the lemmas lifting failing
-  computations, the transitivity under `K` with equality of labels, and a
-  lemma `no_label`: a program without a label never raises its error.
-- **Composition.** The chain gives `wiequiv_f (K := assumptions) Pn P` by
-  transitivity; `P` has no assumption label, so `Pn` raises no kept error;
-  with the EasyCrypt hypothesis `Pn` raises no error at all, and
-  `wiequiv_f_safe_f` gives `safe_f P`. The triple "`Pn` never raises an
-  assumption" is available as a corollary (`lutt_xrutt_trans_r` and
-  `no_label`) but the chain does not need it.
+- **Semantics and relational logic** (done: `it_sems_core_defs.v`,
+  `it_sems_core.v`, `hoare_logic.v`, `relational_logic.v`). The semantics
+  takes a mode `KeepAssumes E := option (AssumeEvent ~> E)`. In the default
+  mode, `None`, resolved by a hint and the literal the existing proofs see,
+  a failing assumption raises `ErrAssert` as any assertion. In keep mode,
+  `Some inj`, it raises the event `inj (Assume l)`, which the error cutoff
+  lets through: the target may not raise it unless the source raises the
+  same one (`assume_rels`: equal labels). A pass proves its judgement in
+  keep mode on both sides: an assumption it inserts has no counterpart, so
+  the obligation is that it holds under the precondition
+  (`wequiv_assume_left`), the soundness of the analysis proved with the
+  transformation as for a removal; an assumption of an earlier pass is
+  copied (`wequiv_assume`) and gives its fact to the continuation; an
+  assertion simplified or removed keeps the rules of today, stated in the
+  default mode through the hypothesis `IsDefaultMode`. The rules for the
+  labels that are not assumptions are generic in the mode
+  (`wequiv_assert_label`).
+- **Composition** (done). `no_assume_prog` is decidable on the code;
+  `wiequiv_f_keep_none` relates a program without assumptions to itself in
+  any pair of modes, so `wiequiv_f_lift_tgt`/`_src` lift the judgements of
+  the passes proved in the default mode, and transitivity gives
+  `wiequiv_f (keep := Some inj) Pn P` for the chain. The EasyCrypt
+  hypothesis is `safe_f (keep := Some inj) Pn` (no error, assumption events
+  allowed); `wiequiv_f_safe_f` gives `safe_f (keep := Some inj) P`, and
+  `safe_f_keep_none` the default-mode safety of `P`, since `P` has no
+  assumption. Still to do: the instantiation in `toec_safety_proof.v`.
 - **Policy of `simplify_asserts`.** Inserting an assumption and inserting
   nothing have the same proof obligation, so the choice is a parameter of
   the pass with no effect on its proof. Default: only the postconditions.
@@ -140,6 +144,5 @@ introduce them.
   exception absent from the clause, and whether `| Assume_failure => true`
   has to be written.
 
-Order of work: the infrastructure of the relational logic first (`K`,
-transitivity, `no_label`, composition), then the labels and the policy in
-the passes, then the printer.
+Order of work: the labels and the policy in the passes, the composition in
+`toec_safety_proof.v`, then the printer.
