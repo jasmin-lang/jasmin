@@ -125,24 +125,42 @@ introduce them.
   allowed); `wiequiv_f_safe_f` gives `safe_f (keep := Some inj) P`, and
   `safe_f_keep_none` the default-mode safety of `P`, since `P` has no
   assumption. Still to do: the instantiation in `toec_safety_proof.v`.
-- **Policy of `simplify_asserts`.** Inserting an assumption and inserting
-  nothing have the same proof obligation, so the choice is a parameter of
-  the pass with no effect on its proof. Default: only the postconditions.
-  `contracts_to_asserts` gives the label `"ensures"` to the assertions it
-  generates for a postcondition (at the exit of the callee and after a call
-  in the caller); for such an assertion the pass emits `assume (proved
-  conjuncts); assert (remaining conjuncts)`, so that `wp` through
-  `if (!post) raise Assume_failure;` gives the postcondition of the
-  specification; any other proved assertion is removed as today. The
+- **Policy of `simplify_asserts`** (done). Inserting an assumption and
+  inserting nothing have the same proof obligation, so the choice is a
+  policy of the pass (`assume_for`) with no effect on its proof: only the
+  postconditions. `contracts_to_asserts` gives the label `ensures_lbl` to
+  the assertions it generates for a postcondition (at the exit of the
+  callee and after a call in the caller); every assertion is handled
+  conjunct by conjunct, and for a postcondition the pass emits `assume
+  (proved conjuncts); assert (remaining conjuncts)`, the assumption with
+  the label `simplify_asserts_lbl`, so that `wp` through `if (!post) raise
+  Assumption_failure;` gives the postcondition of the specification. The
   assumptions at the head and at the exit of a loop, translating the state
   of the fixpoint (`Afull x` gives `is_barr_init x 0 len`, `Ainit l` a
-  conjunction on its intervals, `Aconst c` gives `x = c`), are an option for
-  a remaining assertion that needs a fact of the analysis, off by default.
-- **Printer.** Two exceptions, `Assert_failure` and `Assume_failure`, the
-  label deciding which one `ec_assert` raises; the specification keeps
-  `| Assert_failure => false`. To check: what EasyCrypt requires of an
-  exception absent from the clause, and whether `| Assume_failure => true`
-  has to be written.
-
-Order of work: the labels and the policy in the passes, the composition in
-`toec_safety_proof.v`, then the printer.
+  conjunction on its intervals, `Aconst c` gives `x = c`), remain an option
+  for a remaining assertion that needs a fact of the analysis, not done.
+- **Passes after `simplify_asserts`** (done). `assert_facts` and
+  `dead_args` run on programs with assumptions, so their judgements are in
+  keep mode on both sides; they copy an assumption (`wequiv_assume`) and
+  `assert_facts` takes its facts. `dead_args` needs the invariant
+  `assume_init_free_prog`: no assumption tests the initialisation of a
+  variable. The relation `st_dc` of `dead_code` only gives "target
+  initialised implies source initialised", because the pass removes the
+  copies `x := x` even when `x` is live and such a copy initialises `x` in
+  the mode `total_init`; an assumption `is_var_init x` could then fail in
+  the target and hold in the source. The invariant holds since `simpl_a`
+  never proves `Pis_var_init`. A `dead_code` that keeps such copies in
+  `total_init` would remove the invariant.
+- **Printer** (done). Two exceptions, `Assertion_failure` and
+  `Assumption_failure`, the label deciding which one `ec_assert` raises;
+  the specification keeps `| Assertion_failure => false`: EasyCrypt leaves
+  an exception absent from the clause unconstrained (`_ => true`), and
+  `wp` through `if (!post) raise Assumption_failure;` gives `post => Q`.
+- **At the PR cut.** The infrastructure has lemmas without a user yet, to
+  drop or to use: `wiequiv_f_lift_tgt`/`_src` (their section fixes one
+  `wa` and one `sm` for both sides, so the chain composes
+  `wiequiv_f_keep_none` by hand; generalise or drop), `safe_f_keep_none`,
+  `hoare_assume`, `hoare_assert_label`, `assume_rels` and its instances
+  (an instantiation of `inj` and `rE` with `E0 := AssumeEvent +' E0'`, if
+  one is wanted). The EasyCrypt hypothesis is `safe_f (keep := Some inj)`;
+  the Hoare form with `InvErr` true on the assumption labels is not used.
