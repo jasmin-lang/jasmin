@@ -142,8 +142,11 @@ introduce them.
   callee; every assertion is handled
   conjunct by conjunct, and for a postcondition the pass emits `assume
   (proved conjuncts); assert (remaining conjuncts)`, the assumption with
-  the label `simplify_asserts_lbl`, so that `wp` through `if (!post) raise
-  Assumption_failure;` gives the postcondition of the specification. The
+  the label `simplify_asserts_lbl`. Open: with the trivial specifications,
+  the callers assume the postcondition after the call, so the assumption
+  of its proved conjuncts at the exit of the callee serves no EasyCrypt
+  proof; dropping these conjuncts (`assume_for` always false) is the same
+  proof obligation. The
   assumptions at the head and at the exit of a loop, translating the state
   of the fixpoint (`Afull x` gives `is_barr_init x 0 len`, `Ainit l` a
   conjunction on its intervals, `Aconst c` gives `x = c`), remain an option
@@ -165,10 +168,12 @@ introduce them.
   original (`explicit_init_aE`). A `dead_code` that keeps such copies in
   `total_init` would remove the invariant.
 - **Printer** (done). Two exceptions, `Assertion_failure` and
-  `Assumption_failure`, the label deciding which one `ec_assert` raises;
-  the specification keeps `| Assertion_failure => false`: EasyCrypt leaves
-  an exception absent from the clause unconstrained (`_ => true`), and
-  `wp` through `if (!post) raise Assumption_failure;` gives `post => Q`.
+  `Assumption_failure`, the label deciding which one `ec_assert` raises.
+  The specification of every function with a contract is
+  `hoare [M.f : true ==> true | Assertion_failure => false]`, without
+  parameter: the contract is in the code. EasyCrypt leaves an exception
+  absent from the clause unconstrained (`_ => true`), and `wp` through
+  `if (!pre) raise Assumption_failure;` gives `pre => Q`.
 - **Infrastructure kept.** Every lemma of the logic files has a user:
   `hoare_assume` and `hoare_assert_label` build `hoare_assert_any`, which
   `it_writeP` needs in every mode; the relations `assume_rels` and the
