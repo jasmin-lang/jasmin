@@ -251,7 +251,8 @@ Definition assertion_label := string.
 
 (* The labels of the assertions a pass turns into assumptions: one label per
    pass. The source program never uses them. *)
-Definition assume_labels : seq assertion_label := [:: "simplify_asserts"%string].
+Definition simplify_asserts_lbl : assertion_label := "simplify_asserts"%string.
+Definition assume_labels : seq assertion_label := [:: simplify_asserts_lbl].
 Definition is_assume_label (l : assertion_label) : bool :=
   has (String.eqb l) assume_labels.
 

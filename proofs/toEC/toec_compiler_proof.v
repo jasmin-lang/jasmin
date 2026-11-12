@@ -39,6 +39,12 @@ Require Import toec_prog explicit_init simplify_asserts assert_facts dead_args.
 Require Import explicit_init_proof dead_code_total_proof dead_args_proof toec_safety_proof.
 Require Import arch_decl arch_extra arch_sem sem_params_of_arch_extra compiler it_compiler_proof.
 
+(* The assumption events as errors. *)
+Definition assume_err : forall T, AssumeEvent T -> ErrEvent T :=
+  fun T e => match e in AssumeEvent T return ErrEvent T with
+             | Assume l => Exception.Throw (ErrAssert l)
+             end.
+
 Section PROOF.
 
 Context
@@ -143,15 +149,36 @@ Theorem toec_compiler_tgt_src (wi2i : bool) entries (up p' : uprog) xp fn fd :
         (toec_post wi2i up xp info p8 fn fsig xfd)].
 Proof using haparams print_linearP print_sprogP print_uprogP.
   move=> hp' hxp hfn hfd fsig.
+  have hinj : forall l, is_assume_label l ->
+    EPreRel (wE_l := with_Error0) (wE_r := with_Error0) (rE0 := HandlerContract)
+      (assume_err (Assume l)) (assume_err (Assume l)) by [].
   have [p5 [p6 [info [h5 h6 h9 hsafe]]]] :=
     toec_uprog_safety_tgt_src (asm_op := extended_op) (ep := ep_of_asm_e) (spp := spp_of_asm_e)
       (sip := sip_of_asm_e) (E := ErrEvent) (wE := with_Error0) (rE := HandlerContract)
-      (rE_trans := HandlerContract_trans) tt hp'.
+      (rE_trans := HandlerContract_trans) hinj tt hp'.
   have [xfd [hxfd hexp hcomp]] :=
     it_compile_prog_to_asmP haparams print_uprogP print_sprogP print_linearP hxp hfn.
   exists p5, p6, info, xfd; split => //.
+  have hkeep :=
+    wiequiv_f_default_keep (asm_op := extended_op)
+      (ep := @ep_of_asm_e _ _ _ _ _ _ _ asm_e syscall_state sc_sem)
+      (spp := @spp_of_asm_e _ _ _ _ _ _ _ asm_e)
+      (sip := @sip_of_asm_e _ _ _ _ _ _ _ asm_e syscall_state sc_sem)
+      (wsw := nosubword) (dc := indirect_c) (wa := withassert_nocontract) (sm := total_init)
+      (scP := sCP_unit) (wE := with_Error0) (Some assume_err) p' tt (fn := fn).
+  have {}hsafe :=
+    wkequiv_io_trans (rE12 := EqRels) (rE23 := HandlerContract) _ _ hkeep (hsafe fn fd hfd).
+  (* [p'] in the semantics of EasyCrypt, its assumptions failing as any
+     assertion, relates to [p'] in keep mode. *)
+  have hsafe' : wkequiv_io (rE0 := HandlerContract)
+      (safety_wi_pre wi2i info (assert_facts_prog (simplify_asserts_prog p6)) fsig fn fn)
+      (isem_ec p' fn) (isem_unit up fn)
+      (safety_wi_post wi2i info (assert_facts_prog (simplify_asserts_prog p6)) fsig fn fn).
+  - apply: hsafe.
+    + by move=> fs1 fs h; exists fs1.
+    move=> > [_ <-] _ [o2 hq1 hq2]; move: hq1; rewrite /rpostF /= => ->; exact: hq2.
   apply: (wkequiv_io_trans (rE12 := HandlerContract) (rE23 := HandlerContract)
-            (rE_trans := HandlerContract_trans) _ _ (hsafe fn fd hfd) hcomp).
+            (rE_trans := HandlerContract_trans) _ _ hsafe' hcomp).
   - by move=> fs' t [fs hp1 hp2]; exists fs.
   by move=> fs' fs t fr' t' hp1 hp2 [fr hq1 hq2]; exists fs, fr.
 Qed.

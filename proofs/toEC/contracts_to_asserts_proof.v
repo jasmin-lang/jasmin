@@ -111,7 +111,8 @@ Lemma call_with_contractP ii X acc lvs f es tyin ci acc' c' :
   [/\ c' = copy_es ii ip tyin es
            ++ assert_all ii (map (rename_assertion (rename_map ci.(f_iparams) ip)) ci.(f_pre))
            ++ MkI ii (Ccall [seq Lvar x | x <- ds] f [seq Plvar x | x <- ip])
-           :: assert_all ii (map (rename_assertion (rename_map (ci.(f_iparams) ++ ci.(f_ires)) (ip ++ ds))) ci.(f_post)),
+           :: assert_all ii (map ensures_assertion
+                (map (rename_assertion (rename_map (ci.(f_iparams) ++ ci.(f_ires)) (ip ++ ds))) ci.(f_post))),
       size es = size ci.(f_iparams),
       [seq vtype (v_var y) | y <- ip] = [seq vtype (v_var x) | x <- ci.(f_iparams)],
       (forall y, Sv.In y (vars_l ip) -> ~ Sv.In y X),
@@ -491,7 +492,7 @@ Lemma c2a_fdP (fd fd' : ufundef) :
           ++ assert_all ii ci.(f_pre)
           ++ body'
           ++ copy_es ii ci.(f_ires) fd.(f_tyout) (map Plvar fd.(f_res))
-          ++ assert_all ii ci.(f_post)
+          ++ assert_all ii (map ensures_assertion ci.(f_post))
         else body'].
 Proof.
 rewrite /contracts_to_asserts_fd; t_xrbindP => -[acc body'] hc hfd.
@@ -929,7 +930,8 @@ apply wequiv_cat with (fun t s' => st_eq_on (vars_fd (pT := progUnit) fd) t s' /
 apply wequiv_asserts_left => // t s0 [hts hR] hasserts; split => // fr hf.
 have [Sp' [Sq [h1 h2 h3 h4]]] := hR fr hf.
 apply (sem_postE (fvals fs) fr hfd hci); exists vargs, Sp', Sq; split => // a ha.
-have := hasserts a ha; rewrite eq_globs_ts (eq_on_sem_eassert _ h3) //.
+have := hasserts _ (List.in_map ensures_assertion _ _ ha).
+rewrite eq_globs_ts (eq_on_sem_eassert _ h3) //.
 by move=> z hz; apply h4; apply: hpostC ha _ hz.
 Qed.
 
@@ -1259,7 +1261,7 @@ have htys2 : [seq vtype (v_var y) | y <- ip ++ ds] = [seq vtype (v_var x) | x <-
 + by rewrite !map_cat htyip htyds.
 have hren2 := rename_map_write htys2 huniq' hWs hWt.
 exists t2 => //.
-apply esem_asserts_ok => a /List.in_map_iff [a0 [<- ha0]] /=.
+apply esem_asserts_ok => a /List.in_map_iff [a1 [<- /List.in_map_iff [a0 [<- ha0]]]] /=.
 rewrite eq_globs_st (rename_eassertP _ _ hren2).
 + exact: hpostSq ha0.
 + have [_ ->] := write_vars_scs_mem hWt; have [_ ->] := write_vars_scs_mem hWs; done.
@@ -1390,7 +1392,8 @@ move: hinit; rewrite /initialize_funcall /dc_truncate_val /= hvargs /= => hinit.
 exists (fun s1 s2 => s1 = s /\ s2 = s),
   (fun s1 s2 => st_eq_on (vars_fd (pT := progUnit) fd) s1 s2 /\ evm s2 =[vars_l (f_iparams ci)] evm Sp),
   (copy_es ii (f_iparams ci) (f_tyin fd) [seq Plvar i | i <- f_params fd] ++ assert_all ii (f_pre ci) ++ body'),
-  (copy_es ii (f_ires ci) (f_tyout fd) [seq Plvar i | i <- f_res fd] ++ assert_all ii (f_post ci)).
+  (copy_es ii (f_ires ci) (f_tyout fd) [seq Plvar i | i <- f_res fd]
+     ++ assert_all ii (map ensures_assertion (f_post ci))).
 split => //; first by rewrite hb -!catA.
 + rewrite catA -[f_body fd]cat0s.
   apply wequiv_cat with (fun s1 s2 => st_eq_on (vars_fd (pT := progUnit) fd) s1 s2 /\ evm s2 =[vars_l (f_iparams ci)] evm Sp).
@@ -1456,7 +1459,7 @@ have hC : evm t3 =[contract_vars ci] evm Sq.
 + have := write_vars_eq_on2 hw hSq hPP.
   by move=> h z hz; apply h; rewrite /contract_vars in hz; clear -hz; SvD.fsetdec.
 exists t3.
-+ rewrite esem_cat hcp /=; apply esem_asserts_ok => a ha.
++ rewrite esem_cat hcp /=; apply esem_asserts_ok => _ /List.in_map_iff [a [<- ha]] /=.
   rewrite eq_globs_st (eq_on_sem_eassert _ (s' := Sq)); first exact: hpostSq.
   + have [_ ->] := write_vars_scs_mem hSq; have [_ ->] := write_vars_scs_mem hSp2.
     by rewrite hmem3 -hst2 -hfr.

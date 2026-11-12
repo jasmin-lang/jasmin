@@ -2,7 +2,7 @@
 From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat seq eqtype.
 From Coq Require Import ZArith.
 From mathcomp Require Import word_ssrZ.
-Require Import expr compiler_util.
+Require Import expr compiler_util safety_common.
 
 Local Open Scope seq_scope.
 
@@ -16,6 +16,8 @@ Local Open Scope seq_scope.
    loads from it, and on the readable bytes of the memory: a fact still
    holds. A conjunct of an assertion that a fact implies is removed, and so
    is an assertion with no conjunct left; the rest of the code is unchanged.
+   An assumption ([is_assume_label]) is left as it is, and its conjuncts are
+   facts after it.
 
    A fact implies a conjunct when they are equal (up to the information on
    the variables), or when both test the initialisation of the same mask, on
@@ -34,25 +36,6 @@ Context `{asmop:asmOp}.
 
 (* ------------------------------------------------------------------------- *)
 (* Facts                                                                      *)
-
-(* The conjuncts of an assertion: those of [Pand] and of the boolean
-   conjunction, both of which evaluate their two sides and require
-   booleans. *)
-Fixpoint conj_pexpr (e : pexpr) : seq eassert :=
-  match e with
-  | Papp2 Oand e1 e2 => conj_pexpr e1 ++ conj_pexpr e2
-  | _ => [:: Pexpr e]
-  end.
-
-Fixpoint conjuncts (a : eassert) : seq eassert :=
-  match a with
-  | Pand a1 a2 => conjuncts a1 ++ conjuncts a2
-  | Pexpr e => conj_pexpr e
-  | _ => [:: a]
-  end.
-
-Fixpoint mk_and (a : eassert) (as_ : seq eassert) : eassert :=
-  if as_ is a' :: as_ then Pand a (mk_and a' as_) else a.
 
 Definition implies (f a : eassert) : bool :=
   eq_eassert f a ||
@@ -128,7 +111,9 @@ Fixpoint facts_i (fs : seq eassert) (i : instr) : seq eassert * cmd :=
   | Cassgn lv _ _ _ => (fkill fs (vrv lv) (lv_write_mem lv), [:: i])
   | Copn lvs _ _ _ => (fkill fs (vrvs lvs) (has lv_write_mem lvs), [:: i])
   | Csyscall lvs _ _ | Ccall lvs _ _ => (fkill fs (vrvs lvs) true, [:: i])
+  (* an assumption is left as it is and gives its facts *)
   | Cassert (lbl, a) =>
+    if is_assume_label lbl then ((fassert fs a).1, [:: i]) else
     let: (fs', keep) := fassert fs a in
     let c :=
       match keep with

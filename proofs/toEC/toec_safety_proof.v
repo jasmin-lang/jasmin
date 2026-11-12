@@ -18,7 +18,16 @@
 
    Both compose the correctness of each pass. The well-typedness that
    [dead_args] needs ([total_ok]) holds on the program it receives, which the
-   chain type checks ([check_prog_total_ok]). *)
+   chain type checks ([check_prog_total_ok]).
+
+   [simplify_asserts] turns proved assertions into assumptions, which the
+   passes after it keep. These passes are proved with both programs in keep
+   mode, where a failing assumption raises an event instead of an error. The
+   output of [explicit_init] has no assumption ([no_assume_prog], checked by
+   the chain): the judgements of the passes before it, in the default mode,
+   hold with that program in keep mode ([wiequiv_f_keep_none]). The
+   extracted program thus runs in keep mode, its source in the default
+   mode. *)
 
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype.
 Require Import compiler_util psem psem_facts.
@@ -26,7 +35,7 @@ Require Import wint_int toec_for toec_while for_to_while normalize_calls contrac
   safety explicit_init simplify_asserts assert_facts typing_check dead_code dead_args toec_prog.
 Require Import wint_int_proof normalize_calls_proof contracts_to_asserts_proof safety_proof
   toec_while_proof toec_for_proof for_to_while_proof explicit_init_proof simplify_asserts_proof
-  assert_facts_proof typing_check_proof dead_code_total_proof dead_args_proof.
+  assert_facts_proof typing_check_proof dead_code_total_proof dead_args_proof safety_common_proof.
 
 Section PROOF.
 
@@ -48,6 +57,16 @@ Context
 
 Notation wiequiv_f_ wa1 wa2 sm1 sm2 :=
   (wiequiv_f (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2)).
+
+(* The passes after [explicit_init] keep the assumptions they insert: their
+   target runs in keep mode, where a failing assumption raises the event
+   [inj (Assume l)], related to itself; [k1] and [k2] are the modes of the
+   two programs. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+Notation wiequiv_fk k1 k2 wa1 wa2 sm1 sm2 :=
+  (wiequiv_f (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2) (keep1 := k1) (keep2 := k2)).
 
 Context
   (fresh_var_ident fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
@@ -129,22 +148,31 @@ Context (dead_info : (funname -> var -> bool) -> _uprog ->
 
 
 (* From the output of [dead_args] to the output of [explicit_init], both in
-   the mode [total_init] with the assertions evaluated. *)
+   the mode [total_init] with the assertions evaluated and in keep mode. The
+   output of [explicit_init] has no assumption. *)
 Lemma dead_tgt_src {LC : LoopCounter} (p6 p9 : uprog) info fn :
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
+  no_assume_prog p6 ->
   check_prog p8 = ok tt ->
   dead_args_info protect (dead_info protect) p8 = ok (p9, info) ->
-  wiequiv_f_ withassert_nocontract withassert_nocontract total_init total_init p9 p6 ev ev
-    (rpreF (eS := dead_args_tgt_src_spec info p8)) fn fn
+  wiequiv_fk (Some inj) (Some inj) withassert_nocontract withassert_nocontract total_init total_init
+    p9 p6 ev ev (rpreF (eS := dead_args_tgt_src_spec info p8)) fn fn
     (rpostF (eS := dead_args_tgt_src_spec info p8)).
-Proof using rE_trans.
-  move=> p8 /check_prog_total_ok hok h9.
-  apply: (wiequiv_f_trans_eq_r (wa2 := withassert_nocontract) (sm2 := total_init) (p2 := p8)).
-  - exact: (dead_args_tgt_src (rE := rE) ev hok h9).
-  apply: (wiequiv_f_trans_eq_l (wa2 := withassert_nocontract) (sm2 := total_init)
-           (p2 := simplify_asserts_prog p6)).
-  - exact: (assert_facts_tgt_src (rE := rE)).
-  exact: (simplify_asserts_tgt_src (rE := rE)).
+Proof using hinj rE_trans.
+  move=> p8 hno /check_prog_total_ok hok h9.
+  have hfree : assume_init_free_prog (pT := progUnit) p8.
+  - exact: assert_facts_init_free (simplify_asserts_init_free (no_assume_init_free hno)).
+  have h98 := dead_args_tgt_src (rE := rE) (rE_trans := rE_trans) hinj ev hok hfree h9 (fn := fn).
+  have h86 : wiequiv_fk (Some inj) (Some inj) withassert_nocontract withassert_nocontract
+      total_init total_init (p8 : uprog) p6 ev ev (rpreF (eS := eq_spec)) fn fn
+      (rpostF (eS := eq_spec)).
+  - apply: (wkequiv_io_trans _ _ (assert_facts_tgt_src (rE := rE) hinj _ ev (fn := fn))
+             (simplify_asserts_tgt_src (rE := rE) hinj p6 ev (fn := fn))).
+    + by move=> fs1 fs3 h; exists fs1 => //; case: h.
+    by move=> > _ _ [o2 h1 h2]; move: h1 h2; rewrite /rpostF /= => -> ->.
+  apply: (wkequiv_io_trans _ _ h98 h86).
+  - by move=> fs1 fs3 h; exists fs3.
+  move=> > _ [_ <-] [o2 h1 h2]; move: h2; rewrite /rpostF /= => <-; exact: h1.
 Qed.
 
 (* The relation between a run of the result of the extraction for safety and a
@@ -164,25 +192,35 @@ Definition safety_spec (info : keep_info) (p8 : uprog) : EquivSpec :=
    ; rpostF_ := fun fn1 _ _ _ fr' fr =>
        exists2 frm, mask_fs frm fr & fr' = fs_keep (kres info fn1) frm |}.
 
+(* The target runs in keep mode, the source in the default mode. *)
 Lemma safety_chain_tgt_src {LC : LoopCounter} (pc p2 p3 p6 p9 : uprog) info fn :
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
   contracts_to_asserts_prog fresh_copy_ident pc = ok p2 ->
   sc_prog p2 = ok p3 ->
   explicit_init_prog mask (toec_while_prog p3) = ok p6 ->
+  no_assume_prog p6 ->
   check_prog p8 = ok tt ->
   dead_args_info protect (dead_info protect) p8 = ok (p9, info) ->
-  wiequiv_f_ withassert_nocontract withassert total_init partial p9 pc ev ev
+  wiequiv_fk (Some inj) None withassert_nocontract withassert total_init partial p9 pc ev ev
     (rpreF (eS := safety_spec info p8)) fn fn (rpostF (eS := safety_spec info p8)).
-Proof using rE_trans.
-  move=> p8 h2 h3 h6 hok h9.
-  apply: (wiequiv_f_trans_eq_r (wa2 := withassert_nocontract) (sm2 := total) (p2 := p3));
-    last first.
-  - exact: sc_front_tgt_src h2 h3.
-  apply: (wiequiv_f_trans_sm (wa2 := withassert_nocontract) (sm2 := total_init) (p2 := p6)).
-  3: exact: dead_tgt_src hok h9.
-  3: exact: ei_tgt_src h6.
+Proof using hinj rE_trans.
+  move=> p8 h2 h3 h6 hno hok h9.
+  have h6c : wiequiv_f_ withassert_nocontract withassert total_init partial p6 pc ev ev
+      (rpreF (eS := mask_spec)) fn fn (rpostF (eS := mask_spec)).
+  - apply: (wiequiv_f_trans_eq_r (wa2 := withassert_nocontract) (sm2 := total) (p2 := p3)).
+    + exact: ei_tgt_src h6.
+    exact: sc_front_tgt_src h2 h3.
+  have h6k : wiequiv_fk (Some inj) None withassert_nocontract withassert total_init partial
+      p6 pc ev ev (rpreF (eS := mask_spec)) fn fn (rpostF (eS := mask_spec)).
+  - apply: (wkequiv_io_trans (rE12 := EqRels) (rE23 := rE) _ _
+             (wiequiv_f_keep_none (wa := withassert_nocontract) (sm := total_init)
+                (Some inj) None (p := p6) ev (fn := fn) hno) h6c).
+    + by move=> fs1 fs3 h; exists fs1.
+    move=> > [_ <-] _ [o2 hq1 hq2]; move: hq1; rewrite /rpostF /= => ->; exact: hq2.
+  apply: (wkequiv_io_trans _ _ (dead_tgt_src hno hok h9 (fn := fn)) h6k).
   - move=> fs1 fs3 /= [_ [fsm hm [-> hty]]]; exists fsm => //.
-  by move=> fs1 fs2 fs3 r1 r2 r3 _ _ /= -> hm; exists r2.
+  move=> > _ _ [r2 hq1 hq2].
+  by move: hq1 hq2; rewrite /rpostF /= => -> hm; exists r2.
 Qed.
 
 (* The program that [explicit_init] receives in [toec_uprog_safety]. *)
@@ -214,10 +252,12 @@ Definition safety_wi_post (wi2i : bool) (info : keep_info) (p8 : uprog)
 
 (* Every run of the result of the extraction for safety, in the semantics of
    EasyCrypt (the mode [total_init], the assertions evaluated, the contracts
-   not), that does not fail corresponds to a run of the source, in the
-   partial mode with its assertions and its contracts evaluated, that does
-   not fail and computes the same results, up to [safety_wi_pre] and
-   [safety_wi_post]. *)
+   not, in keep mode: a failing assumption raises the event
+   [inj (Assume l)]), that does not fail corresponds to a run of the source,
+   in the partial mode with its assertions and its contracts evaluated, that
+   does not fail and computes the same results, up to [safety_wi_pre] and
+   [safety_wi_post]. The source has no assumption: the run of the result
+   that raises an assumption event is not constrained. *)
 Theorem toec_uprog_safety_tgt_src (wi2i : bool) (p p' : uprog) :
   toec_uprog_safety fresh_var_ident get_info fresh_copy_ident wi2i mask protect dead_info p
     = ok p' ->
@@ -228,18 +268,18 @@ Theorem toec_uprog_safety_tgt_src (wi2i : bool) (p p' : uprog) :
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (p', info) &
       forall fn fd, get_fundef (p_funcs p) fn = Some fd ->
       let fsig := (build_sig (get_info p).2 (fn, fd)).2 in
-      wiequiv_f_ withassert_nocontract withassert total_init partial p' p ev ev
+      wiequiv_fk (Some inj) None withassert_nocontract withassert total_init partial p' p ev ev
         (safety_wi_pre wi2i info p8 fsig) fn fn (safety_wi_post wi2i info p8 fsig)].
-Proof using rE_trans.
+Proof using hinj rE_trans.
   rewrite /toec_uprog_safety /dead_args_prog /toec_uprog_pre_init.
-  t_xrbindP => pc hpc p2 h2 p3 h3 p6 h6 hok r h9 <-.
+  t_xrbindP => pc hpc p2 h2 p3 h3 p6 h6 hno hok r h9 <-.
   case: r h9 => p9 info h9; exists (toec_while_prog p3), p6, info; split => //.
   - by rewrite hpc /= h2 /= h3.
   move=> fn fd hfd.
-  apply: wkequiv_io_trans (safety_chain_tgt_src h2 h3 h6 hok h9)
+  apply: wkequiv_io_trans (safety_chain_tgt_src h2 h3 h6 hno hok h9)
                           (common_tgt_src hpc hfd).
-  - by move=> fs' fs [fsi h12 h23]; exists fsi.
-  by move=> fs' fsi fs fr' fr h12 h23 [fri hq12 hq23]; exists fsi, fri.
+  - by move=> fs1 fs [fsi hq1 hq2]; exists fsi.
+  by move=> fs1 fsi fs fr1 fr hq1 hq2 [fri hq3 hq4]; exists fsi, fri.
 Qed.
 
 End PROOF.
@@ -274,6 +314,14 @@ Notation wiequiv_f_ wa1 wa2 sm1 sm2 :=
   (wiequiv_f (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2)).
 Notation safe_f_ wa sm := (safe_f (wa := wa) (sm := sm) (wE := wE)).
 
+(* The safety proved in EasyCrypt is that of the extraction for safety in
+   keep mode: no error, a failing assumption raising the event
+   [inj (Assume l)], which EasyCrypt does not constrain. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+Notation safe_fk wa sm := (safe_f (wa := wa) (sm := sm) (keep := Some inj) (wE := wE)).
+
 Context
   (fresh_var_ident fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
 Context (get_info : _uprog -> Sv.t * (var -> option (signedness * var))).
@@ -299,20 +347,21 @@ Lemma toec_uprog_safety_safe (wi2i : bool) (p pc ps : uprog) :
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (ps, info) &
       forall fn fd, get_fundef (p_funcs p) fn = Some fd ->
       let fsig := (build_sig (get_info p).2 (fn, fd)).2 in
-      forall P, safe_f_ withassert_nocontract total_init P ps ev fn ->
+      forall P, safe_fk withassert_nocontract total_init P ps ev fn ->
       safe_f_ withassert partial
         (fun fsi => exists fss, rpreF (eS := safety_spec info p8) fn fn fss fsi /\ P fss)
         pc ev fn /\
       safe_f_ withassert partial
         (fun fs => exists fss, safety_wi_pre wi2i info p8 fsig fn fn fss fs /\ P fss)
         p ev fn].
-Proof using rE_ans rE_trans.
+Proof using hinj rE_ans rE_trans.
   move=> hpc; rewrite /toec_uprog_safety /dead_args_prog /toec_uprog_pre_init hpc /=.
-  t_xrbindP => p2 h2 p3 h3 p6 h6 hok r h9 <-.
+  t_xrbindP => p2 h2 p3 h3 p6 h6 hno hok r h9 <-.
   case: r h9 => p9 info h9; exists (toec_while_prog p3), p6, info; split => //.
   - by rewrite h2 /= h3.
   move=> fn fd hfd P hsafe.
-  have hspc := wiequiv_f_safe_f (safety_chain_tgt_src (rE := rE) ev (fn := fn) h2 h3 h6 hok h9) hsafe.
+  have hspc :=
+    wiequiv_f_safe_f (safety_chain_tgt_src (rE := rE) hinj ev (fn := fn) h2 h3 h6 hno hok h9) hsafe.
   split; first exact: hspc.
   move=> fs [fss [[fsi hss hc] hP]].
   apply: (wiequiv_f_safe_f (common_tgt_src (rE := rE) ev hpc hfd) (hspc _ _)).
@@ -341,7 +390,7 @@ Theorem toec_uprog_equiv (wi2i : bool) (p ps p' : uprog) :
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (ps, info) &
       forall fn fd, get_fundef (p_funcs p) fn = Some fd ->
       let fsig := (build_sig (get_info p).2 (fn, fd)).2 in
-      forall P, safe_f_ withassert_nocontract total_init P ps ev fn ->
+      forall P, safe_fk withassert_nocontract total_init P ps ev fn ->
       let pre fs' fs :=
         common_rel wi2i (vs_pre fsig.1) fs' fs /\
         exists fss, rpreF (eS := safety_spec info p8) fn fn fss fs' /\ P fss in
@@ -355,7 +404,7 @@ Theorem toec_uprog_equiv (wi2i : bool) (p ps p' : uprog) :
           rutt (EPreRel (rE0 := rE)) (EPostRel (rE0 := rE)) post
             (isem_fun (wa := withassert_nocontract) (sm := total_init) p' ev fn fs')
             (isem_fun (wa := withassert) (sm := partial) p ev fn fs)]].
-Proof using rE_ans rE_flip rE_trans.
+Proof using hinj rE_ans rE_flip rE_trans.
   rewrite /toec_uprog; t_xrbindP => hps pc hpc <-.
   have [p5 [p6 [info [h5 h6 h9 hs]]]] := toec_uprog_safety_safe hpc hps.
   exists p5, p6, info; split => // fn fd hfd P hsafe.

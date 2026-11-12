@@ -42,18 +42,25 @@ Definition toec_uprog (wi2i : bool) (p : _uprog) : cexec _uprog :=
    explicit ([explicit_init], with the masks given by [mask]); the assertions
    are simplified with what holds where they are ([simplify_asserts]): the
    constants, among them the masks of the scalars, and the masks of the arrays
-   known to be full; then the conjuncts that an earlier assertion establishes
-   are removed ([assert_facts]). The result is type checked ([check_prog]):
-   [dead_args] is correct on a well typed program. Last, the code that
-   computes nothing used is removed, with the parameters and the results of
-   the functions that nothing uses ([dead_args]): among them the masks that
-   no assertion reads and the copies that [contracts_to_asserts] introduces,
-   named by [fresh_copy_ident].
+   known to be full, the proved conjuncts of a postcondition becoming an
+   assumption (the source has none: its assertions may not use the labels
+   of the assumptions); then the conjuncts that an earlier assertion
+   establishes are removed ([assert_facts]). The result is type checked
+   ([check_prog]): [dead_args] is correct on a well typed program. Last, the
+   code that computes nothing used is removed, with the parameters and the
+   results of the functions that nothing uses ([dead_args]): among them the
+   masks that no assertion reads and the copies that [contracts_to_asserts]
+   introduces, named by [fresh_copy_ident].
    [protect] tells the parameters and results that are kept, [dead_info
    protect] those that are dead. In the result, the contracts are not checks
    but specifications: the semantics of the extracted program evaluates its
    assertions, not its contracts. *)
 Context (fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+
+(* The labels of the assumptions ([assume_labels]) are reserved to the passes
+   that insert them. *)
+Definition assume_label_error :=
+  pp_internal_error_s "toEC" "an assertion of the source uses a label reserved for the assumptions".
 
 Definition toec_uprog_safety (wi2i : bool) (mask : var -> var)
     (protect : funname -> var -> bool)
@@ -65,6 +72,7 @@ Definition toec_uprog_safety (wi2i : bool) (mask : var -> var)
   Let p := sc_prog p in
   let p := toec_while_prog (pT := progUnit) p in
   Let p := explicit_init_prog mask p in
+  Let _ := assert (no_assume_prog (pT := progUnit) p) assume_label_error in
   let p := assert_facts_prog (simplify_asserts_prog p) in
   Let _ := check_prog p in
   dead_args_prog protect (dead_info protect) p.

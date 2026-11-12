@@ -817,6 +817,27 @@ Definition vars_fd (fd:fundef) :=
 Definition vars_p (p: fun_decls) :=
   foldr (fun f x => let '(fn, fd) := f in Sv.union x (vars_fd fd)) Sv.empty p.
 
+(* ** Programs without assumptions, i.e. without assertion whose label is an
+   assumption label ([is_assume_label])
+ * -------------------------------------------------------------------------- *)
+
+Fixpoint no_assume_i (i : instr) : bool :=
+  let: MkI _ ir := i in
+  match ir with
+  | Cassert a => ~~ is_assume_label a.1
+  | Cif _ c1 c2 | Cwhile _ c1 _ _ c2 => all no_assume_i c1 && all no_assume_i c2
+  | Cfor _ _ c => all no_assume_i c
+  | Cassgn _ _ _ _ | Copn _ _ _ _ | Csyscall _ _ _ | Ccall _ _ _ => true
+  end.
+
+Definition no_assume_c (c : cmd) : bool := all no_assume_i c.
+
+Definition no_assume_fd (fd : fundef) : bool := no_assume_c fd.(f_body).
+
+(* Only the bodies matter: contracts never raise an assumption. *)
+Definition no_assume_prog (p : prog) : bool :=
+  all (fun f => no_assume_fd f.2) (p_funcs p).
+
 End ASM_OP.
 
 (* --------------------------------------------------------------------- *)

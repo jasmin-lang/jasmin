@@ -15,7 +15,7 @@
 
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat.
 Require Import compiler_util psem psem_facts.
-Require Import dead_code dead_args dead_code_total_proof.
+Require Import dead_code dead_args safety_common_proof dead_code_total_proof.
 
 #[local] Existing Instance progUnit.
 #[local] Existing Instance nosubword.
@@ -150,6 +150,11 @@ Lemma total_ok_cP' (pp : uprog) c :
      if c is i :: c then total_ok_i pp i /\ total_ok_c c else True) c.
 Proof. by elim: c => //= i c ih h; split; [apply: h; left | apply: ih => j hj; apply: h; right]. Qed.
 
+(* The assumptions of the functions of [p] test the initialisation of no
+   variable. *)
+Definition da_free (p : uprog) :=
+  forall fn fd, get_fundef (p_funcs p) fn = Some fd -> assume_init_free_c fd.(f_body).
+
 End COMMON.
 
 (* ** A round
@@ -171,6 +176,13 @@ Context
   {LC : LoopCounter} {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
 
 #[local] Existing Instance withassert_nocontract.
+
+(* Both programs run in keep mode: a failing assumption raises the event
+   [inj (Assume l)], related to itself. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+#[local] Instance keep_inj : KeepAssumes E | 0 := Some inj.
 
 Context (kp kr : funname -> option (seq bool)) (q p2 : uprog) (ev : extra_val_t).
 
@@ -220,28 +232,28 @@ Section TGT_SRC.
 Context {sm : SemMode} (hsm : is_total (sm := sm)) (hok : total_ok q).
 
 Let Qi (i : instr) :=
-  total_ok_i q i ->
+  total_ok_i q i -> assume_init_free_i i ->
   forall I c' O, dc_i (rm_i i) O = ok (I, c') ->
   wequiv_rec (sm1 := sm) (sm2 := sm) p2 q ev ev da_round_spec (st_dc I) c' [:: i] (st_dc O).
 
 Let Qi_r (i : instr_r) := forall ii, Qi (MkI ii i).
 
 Let Qc (c : cmd) :=
-  (forall i, List.In i c -> total_ok_i q i) ->
+  (forall i, List.In i c -> total_ok_i q i) -> assume_init_free_c c ->
   forall I c' O, dead_code_c dc_i (map rm_i c) O = ok (I, c') ->
   wequiv_rec (sm1 := sm) (sm2 := sm) p2 q ev ev da_round_spec (st_dc I) c' c (st_dc O).
 
 Lemma da_tgt_src_body c : Qc c.
-Proof using hdc hsm.
+Proof using hdc hinj hsm.
 have hg := da_globs.
 have hcu := checker_st_dcP hsm hg.
 move: c; apply (cmd_rect (Pr := Qi_r) (Pi := Qi) (Pc := Qc)) => //; rewrite /Qi_r /Qi /Qc.
-+ by move=> _ _ _ O [<- <-]; apply wequiv_nil.
-+ move=> i c hi hc hok' I c_ O /=.
-  t_xrbindP => -[R c'] /(hc (fun j hj => hok' j (or_intror hj))){}hc [I' i'].
-  move=> /(hi (hok' i (or_introl erefl))){}hi /= ??; subst I' c_.
++ by move=> _ _ _ _ O [<- <-]; apply wequiv_nil.
++ move=> i c hi hc hok' /andP [hfi hfc] I c_ O /=.
+  t_xrbindP => -[R c'] /(hc (fun j hj => hok' j (or_intror hj)) hfc){}hc [I' i'].
+  move=> /(hi (hok' i (or_introl erefl)) hfi){}hi /= ??; subst I' c_.
   by rewrite -cat1s; apply wequiv_cat with (st_dc R).
-+ move=> x tg ty e ii /= hoki I c' O.
++ move=> x tg ty e ii /= hoki _ I c' O.
   have hkeep : wequiv_rec (sm1 := sm) (sm2 := sm) p2 q ev ev da_round_spec
     (st_dc (read_rv_rec (read_e_rec (Sv.diff O (vrv x)) e) x))
     [:: MkI ii (Cassgn x tg ty e)] [:: MkI ii (Cassgn x tg ty e)] (st_dc O).
@@ -257,7 +269,7 @@ move: c; apply (cmd_rect (Pr := Qi_r) (Pi := Qi) (Pc := Qc)) => //; rewrite /Qi_
   exists s' => //.
   case/orP: hrm => [/andP [hd hnm] | /andP [_ hnop]]; last exact: st_dc_nop hsm hnop hts hs.
   by move: hs; rewrite /sem_assgn; t_xrbindP => v _ v' _; apply: st_dc_dead hd hnm hts.
-+ move=> xs tg o es ii /= hoki I c' O.
++ move=> xs tg o es ii /= hoki _ I c' O.
   have hkeep : wequiv_rec (sm1 := sm) (sm2 := sm) p2 q ev ev da_round_spec
     (st_dc (read_es_rec (read_rvs_rec (Sv.diff O (vrvs xs)) xs) es))
     [:: MkI ii (Copn xs tg o es)] [:: MkI ii (Copn xs tg o es)] (st_dc O).
@@ -274,17 +286,28 @@ move: c; apply (cmd_rect (Pr := Qi_r) (Pi := Qi) (Pc := Qc)) => //; rewrite /Qi_
   + by have := sem_sopn_total_ok hsm (hoki s); rewrite hs.
   exists s' => //; move: hs hrm; rewrite /sem_sopn; t_xrbindP => vs vs' _ _ hw /andP [hd hnm].
   exact: st_dc_deads hd hnm hts hw.
-+ move=> xs o es ii _ I c' O /= [<- <-].
++ move=> xs o es ii _ _ I c' O /= [<- <-].
   set X := read_es_rec _ es.
   apply wequiv_syscall_rel_eq_core with checker_st_dc X => //=.
   + by split => //; rewrite /X read_esE read_rvsE; SvD.fsetdec.
   + by split => //; rewrite /X read_esE read_rvsE; SvD.fsetdec.
   exact: wrequiv_eq.
-+ move=> a ii _ I c' O /= [<- <-].
-  apply wequiv_assert => _; split => // t s hts; rewrite hg => ha; split.
++ move=> a ii _ hfa I c' O /= [<- <-]; rewrite /wequiv_rec.
+  case hl: (is_assume_label a.1).
+  + eapply wequiv_assume; [reflexivity | reflexivity | exact: hl | exact: hl | | ].
+    + by move=> l /hinj; apply: EPreRel_rec_inr.
+    move=> t s hts.
+    have hna : no_var_init a.2 by move: hfa; rewrite /= hl.
+    have heq : sem_eassert (p_globs q) t a.2 = sem_eassert (p_globs q) s a.2.
+    + by apply: st_dc_eassert_eq hna _ hts; rewrite read_eassertE; SvD.fsetdec.
+    split; first by rewrite /sem_assert hg heq.
+    by move=> _; apply: st_dc_sub hts; rewrite read_eassertE; SvD.fsetdec.
+  eapply wequiv_assert_label; first by rewrite hl.
+  move=> _; split => // t s hts; rewrite hg => ha; split.
   + by apply: st_dc_eassert hts ha; rewrite read_eassertE; SvD.fsetdec.
   by apply: st_dc_sub hts; rewrite read_eassertE; SvD.fsetdec.
-+ move=> e c1 c2 hc1 hc2 ii /= [/total_ok_cP /hc1{}hc1 /total_ok_cP /hc2{}hc2] I c' O; t_xrbindP.
++ move=> e c1 c2 hc1 hc2 ii /= [/total_ok_cP /hc1{}hc1 /total_ok_cP /hc2{}hc2].
+  move=> /andP [/hc1{}hc1 /hc2{}hc2] I c' O; t_xrbindP.
   move=> [I1 c1'] /hc1{}hc1 [I2 c2'] /hc2{}hc2 [??]; subst I c'.
   apply wequiv_if_rel_eq with checker_st_dc (read_e_rec (Sv.union I1 I2) e) O O => //=.
   + by split => //; rewrite /read_es /= !read_eE; SvD.fsetdec.
@@ -292,7 +315,7 @@ move: c; apply (cmd_rect (Pr := Qi_r) (Pi := Qi) (Pc := Qc)) => //; rewrite /Qi_
     by move=> ??; apply: st_dc_sub; rewrite read_eE; SvD.fsetdec.
   apply wequiv_weaken with (st_dc I2) (st_dc O) => //.
   by move=> ??; apply: st_dc_sub; rewrite read_eE; SvD.fsetdec.
-+ move=> x dir lo hi c hc ii /= /total_ok_cP /hc{}hc I c_ O.
++ move=> x dir lo hi c hc ii /= /total_ok_cP /hc{}hc /hc{}hc I c_ O.
   case Hloop: loop => [[sv1 sc1] /=|//] [??]; subst I c_.
   have [H1 [sv2 [/hc{}hc H2']]] := dead_code_proof.loopP Hloop.
   apply wequiv_weaken with (st_dc (read_e_rec (read_e_rec sv1 hi) lo)) (st_dc sv1) => //.
@@ -301,7 +324,8 @@ move: c; apply (cmd_rect (Pr := Qi_r) (Pi := Qi) (Pc := Qc)) => //; rewrite /Qi_
   + by split => //; rewrite /read_es /= !read_eE; SvD.fsetdec.
   + by move=> ??; apply: vm_dc_sub; rewrite !read_eE; SvD.fsetdec.
   by split => //; rewrite /vrvs /read_rvs /=; SvD.fsetdec.
-+ move=> a c1 e ii' c2 hc1 hc2 ii /= [/total_ok_cP /hc1{}hc1 /total_ok_cP /hc2{}hc2] I c_ O.
++ move=> a c1 e ii' c2 hc1 hc2 ii /= [/total_ok_cP /hc1{}hc1 /total_ok_cP /hc2{}hc2].
+  move=> /andP [/hc1{}hc1 /hc2{}hc2] I c_ O.
   set dobody := (X in wloop X).
   case Hloop: wloop => [[sv1 [c1' c2']] /=|//] [??]; subst sv1 c_.
   have [sv2 [sv2' [H1 [heq H2]]]] := dead_code_proof.wloopP Hloop.
@@ -315,7 +339,7 @@ move: c; apply (cmd_rect (Pr := Qi_r) (Pi := Qi) (Pc := Qc)) => //; rewrite /Qi_
   + by split => //; rewrite /read_es /= !read_eE; SvD.fsetdec.
   apply wequiv_weaken with (st_dc Ic2) (st_dc I) => //.
   by move=> ??; apply: st_dc_sub; rewrite read_eE; SvD.fsetdec.
-move=> xs f es ii hoki I_ c_ O /=.
+move=> xs f es ii hoki _ I_ c_ O /=.
 set sxs := (X in Let sxs := X in _).
 case heq: sxs => [[I xs'] | ] //= [??]; subst c_ I_.
 (* The source evaluates all the arguments, of the types of the parameters. *)
@@ -363,13 +387,16 @@ have [ | | | t'' hw' hR] := check_keep_onlyP (R := fun X a b => st_dc X b a) _ _
 + by move=> X x v a b a' hd hnm h1 h2; apply: st_dc_dead hd hnm h1 h2.
 by move: hw'; rewrite /t1 hw => -[->].
 Qed.
+(* The assumptions of [q] test the initialisation of no variable. *)
+Hypothesis hfree : da_free q.
+
 Hypothesis hcheck :
   forall fn fd, get_fundef (p_funcs q) fn = Some fd -> check_params kp kr fn fd = ok tt.
 
 Lemma da_tgt_src_callP fn :
   wiequiv_f (sm1 := sm) (sm2 := sm) p2 q ev ev (rpreF (eS := da_round_spec)) fn fn
     (rpostF (eS := da_round_spec)).
-Proof using hcheck hdc hok hsm.
+Proof using hcheck hdc hfree hinj hok hsm.
 apply wequiv_fun_ind_wa => {}fn _ fs1 fs [<- -> htr] fd2 hget2.
 have [fd hget hfd] := da_get hget2.
 exists fd => // _; split => // t hinit.
@@ -398,7 +425,7 @@ exists (st_dc I), (st_dc (read_es [seq Plvar i | i <- fn_keep_only kr fn (f_res 
 split => //=.
 + split => //; split => y hy; first by apply: (Vm.get_eq_mode erefl); apply: heqI.
   by rewrite /is_var_init heqI.
-+ exact: da_tgt_src_body hokb _ _ _ hc.
++ exact: da_tgt_src_body hokb (hfree hget) _ _ _ hc.
 move=> t' s' fr1 [hscs' hmem' [heq _]]; rewrite /finalize_funcall /=.
 t_xrbindP => vres1 hget1 vres1' htr1 <-.
 have hgv : forall vm (xs : seq var_i),
@@ -485,6 +512,53 @@ move=> h s; have := h s; case hes: sem_pexprs => [vs | ] // _.
 by rewrite /sem_pexprs (mapM_keep_only _ hes).
 Qed.
 
+(* [dead_args] keeps the assumptions. *)
+
+Let Fi (i : instr) :=
+  assume_init_free_i i ->
+  forall I c' O, dc_i (rm_i i) O = ok (I, c') -> assume_init_free_c c'.
+
+Let Fi_r (i : instr_r) := forall ii, Fi (MkI ii i).
+
+Let Fc (c : cmd) :=
+  assume_init_free_c c ->
+  forall I c' O, dead_code_c dc_i (map rm_i c) O = ok (I, c') -> assume_init_free_c c'.
+
+Lemma da_free_body c : Fc c.
+Proof.
+move: c; apply (cmd_rect (Pr := Fi_r) (Pi := Fi) (Pc := Fc)) => //; rewrite /Fi_r /Fi /Fc.
++ by move=> _ _ _ _ [_ <-].
++ move=> i c hi hc /andP [hfi hfc] I c_ O /=.
+  t_xrbindP => -[R c'] /(hc hfc){}hc [I' i'] /(hi hfi){}hi /= ??; subst I' c_.
+  by rewrite /assume_init_free_c all_cat; apply/andP.
++ by move=> x tg ty e ii _ I c' O /=; repeat case: ifP => _; move=> [_ <-].
++ by move=> xs tg o es ii _ I c' O /=; repeat case: ifP => _; move=> [_ <-].
++ by move=> xs o es ii _ I c' O /= [_ <-].
++ by move=> a ii hfa I c' O /= [_ <-]; rewrite /assume_init_free_c /= andbT.
++ move=> e c1 c2 hc1 hc2 ii /= /andP [/hc1{}hc1 /hc2{}hc2] I c' O; t_xrbindP.
+  move=> [I1 c1'] /hc1{}hc1 [I2 c2'] /hc2{}hc2 [_ <-].
+  by rewrite /assume_init_free_c /= andbT; apply/andP.
++ move=> x dir lo hi c hc ii /= hfc I c_ O.
+  case Hloop: loop => [[sv1 sc1] /=|//] [_ <-].
+  have [_ [sv2 [/(hc hfc) {}hc _]]] := dead_code_proof.loopP Hloop.
+  by rewrite /assume_init_free_c /= andbT.
++ move=> a c1 e ii' c2 hc1 hc2 ii /= /andP [hf1 hf2] I c_ O.
+  set dobody := (X in wloop X).
+  case Hloop: wloop => [[sv1 [c1' c2']] /=|//] [_ <-].
+  have [sv2 [sv2' [_ [heq _]]]] := dead_code_proof.wloopP Hloop.
+  move: heq; rewrite /dobody; t_xrbindP => -[Ic1 c1_] /(hc1 hf1){}hc1.
+  case heq1 : dead_code_c => [[Ic2 c2_]/= | //] [????]; subst sv2' Ic1 c1_ c2_.
+  by rewrite andbT; apply/andP; split => //; apply: hc2 hf2 _ _ _ heq1.
+move=> xs f es ii _ I_ c_ O /=.
+by case: (match kr f with | Some _ => _ | None => _ end) => [[? ?] | ] //= [_ <-].
+Qed.
+
+Lemma da_free_step : da_free q -> da_free p2.
+Proof using hdc.
+move=> hfree fn fd2 /da_get [fd hget]; rewrite /dead_code_fd; t_xrbindP => -[I c'] hc <- /=.
+exact: da_free_body (hfree _ _ hget) _ _ _ hc.
+Qed.
+
 Lemma da_total_ok : total_ok q -> total_ok p2.
 Proof using hdc.
 move=> hok fn fd2 /da_get [fd hget]; rewrite /dead_code_fd; t_xrbindP => -[I c'] hc <-.
@@ -516,9 +590,16 @@ Context
 
 #[local] Existing Instance withassert_nocontract.
 
+(* Both programs run in keep mode: a failing assumption raises the event
+   [inj (Assume l)], related to itself. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+#[local] Instance keep_inj_c : KeepAssumes E | 0 := Some inj.
+
 Context (protect : funname -> var -> bool)
   (dead_info : _uprog -> funname -> option (seq bool) * option (seq bool))
-  (p : uprog) (ev : extra_val_t) (hok : total_ok p).
+  (p : uprog) (ev : extra_val_t) (hok : total_ok p) (hfree : da_free p).
 
 Lemma kparams_update kp kr info fn :
   kparams (update_info kp kr info) fn = keep_update (kparams info fn) (kp fn).
@@ -619,13 +700,13 @@ by case: (kp fn) => //= k'; rewrite keep_only_compose // h1 hsz.
 Qed.
 
 Lemma da_rel_step q info p2 ch kp kr :
-  total_ok q -> da_names q -> da_keep q info -> da_rel q info ->
+  total_ok q -> da_free q -> da_names q -> da_keep q info -> da_rel q info ->
   dead_args_round protect dead_info q = ok (p2, ch, kp, kr) ->
   da_rel p2 (update_info kp kr info).
-Proof using hok rE_trans.
-move=> hokq hn hk hrel hr fn.
+Proof using hinj hok rE_trans.
+move=> hokq hfq hn hk hrel hr fn.
 have [hdc hcheck] := dead_args_roundP hr.
-have hround := da_tgt_src_callP (wE := wE) (rE := rE) ev hdc (sm := total_init) erefl hokq hcheck (fn := fn).
+have hround := da_tgt_src_callP hinj ev hdc (sm := total_init) erefl hokq hfq hcheck (fn := fn).
 case hp: (get_fundef (p_funcs p) fn) => [fd | ]; last first.
 + apply: wequiv_fun_get => fd2 /(da_get hdc) [fdq hq _].
   by move: (hn fn); rewrite hq hp => -[_ /(_ erefl)].
@@ -672,10 +753,10 @@ Qed.
 Lemma da_rel_first p2 ch kp kr :
   dead_args_round protect dead_info p = ok (p2, ch, kp, kr) ->
   da_rel p2 (update_info kp kr da_info0).
-Proof using hok.
+Proof using hfree hinj hok.
 move=> hr fn; have [hdc hcheck] := dead_args_roundP hr.
 have hround :=
-  da_tgt_src_callP (wE := wE) (rE := rE) ev hdc (sm := total_init) erefl hok hcheck (fn := fn).
+  da_tgt_src_callP hinj ev hdc (sm := total_init) erefl hok hfree hcheck (fn := fn).
 case hp: (get_fundef (p_funcs p) fn) => [fd | ]; last first.
 + by apply: wequiv_fun_get => fd2 /(da_get hdc) [fdq]; rewrite hp.
 have hK := get_info0 hp.
@@ -700,22 +781,24 @@ by rewrite hsr hs.
 Qed.
 
 Lemma da_loop fuel q info p' info' :
-  total_ok q -> da_names q -> da_keep q info -> da_rel q info ->
+  total_ok q -> da_free q -> da_names q -> da_keep q info -> da_rel q info ->
   dead_args_loop protect dead_info fuel q info = ok (p', info') ->
   da_rel p' info'.
-Proof using hok rE_trans.
-elim: fuel q info => [ | n ih] q info hokq hn hk hrel /=; first by move=> [<- <-].
+Proof using hinj hok rE_trans.
+elim: fuel q info => [ | n ih] q info hokq hfq hn hk hrel /=; first by move=> [<- <-].
 t_xrbindP => -[[[p2 ch] kp] kr] hr.
 have [hokp2 hn2 hk2] := da_struct_step hokq hn hk hr.
-have hrel2 := da_rel_step hokq hn hk hrel hr.
+have hfp2 := da_free_step (dead_args_roundP hr).1 hfq.
+have hrel2 := da_rel_step hokq hfq hn hk hrel hr.
 by case: ch hr => _; [apply: ih | move=> [<- <-]].
 Qed.
 
 Lemma da_info_rel p' info :
   dead_args_info protect dead_info p = ok (p', info) -> da_rel p' info.
-Proof using hok rE_trans.
+Proof using hfree hinj hok rE_trans.
 rewrite /dead_args_info -/da_info0 /=; t_xrbindP => -[[[p2 ch] kp] kr] hr.
 have [hokp2 hn2 hk2] := da_struct_step hok (fun _ => conj id id) da_keep0 hr.
+have hfp2 := da_free_step (dead_args_roundP hr).1 hfree.
 have hrel2 := da_rel_first hr.
 by case: ch hr => _; [apply: da_loop | move=> [<- <-]].
 Qed.
@@ -728,26 +811,34 @@ End COMPOSE.
    types of the removed parameters, with the same results, but those removed.
    [total_ok] is stated in the mode [total]: the two modes fail alike, but
    for a write of an output that [total] leaves undefined and [total_init]
-   defines, which fails in [total] only. *)
+   defines, which fails in [total] only. Both run in keep mode: a failing
+   assumption raises the event [inj (Assume l)], which the target may raise
+   when the source raises it. An assumption of [p] tests the initialisation
+   of no variable: the pass removes the copies [x := x], which initialise
+   [x] in the source only. *)
 Lemma dead_args_tgt_src :
   forall {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
     {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}
     {LC : LoopCounter}
     {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
     {rE_trans : EventRels_trans rE rE rE}
-    protect dead_info (p p' : uprog) info (ev : extra_val_t),
-  total_ok p ->
+    (inj : forall T, AssumeEvent T -> E T),
+  (forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))) ->
+  forall protect dead_info (p p' : uprog) info (ev : extra_val_t),
+  total_ok p -> assume_init_free_prog p ->
   dead_args_info protect dead_info p = ok (p', info) ->
   forall fn,
   wiequiv_f (sm1 := total_init) (sm2 := total_init)
     (wa1 := withassert_nocontract) (wa2 := withassert_nocontract)
+    (keep1 := Some inj) (keep2 := Some inj)
     p' p ev ev (rpreF (eS := dead_args_tgt_src_spec info p)) fn fn
     (rpostF (eS := dead_args_tgt_src_spec info p)).
 Proof.
-move=> asm_op syscall_state ep spp sip LC E E0 wE rE rE_trans protect dead_info p p' info ev
-  hok hda fn.
+move=> asm_op syscall_state ep spp sip LC E E0 wE rE rE_trans inj hinj protect dead_info p p'
+  info ev hok hfree hda fn.
+have hfree' : da_free p by move=> fn' fd; apply: assume_init_free_get hfree.
 apply: wkequiv_io_weaken
-  (da_info_rel (wE := wE) (rE_trans := rE_trans) ev hok hda (fn := fn)) => //.
+  (da_info_rel (wE := wE) (rE_trans := rE_trans) hinj ev hok hfree' hda (fn := fn)) => //.
 by move=> > _ [].
 Qed.
 

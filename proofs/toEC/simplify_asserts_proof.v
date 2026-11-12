@@ -3,10 +3,11 @@
    The pass rewrites the assertions only, with facts that hold on every path
    that reaches them (constants, full masks, bytes of masks known to be
    0xFF, copies of arrays); a rewritten assertion that holds implies the
-   original one, on the same state. The rest of the code is unchanged. The
-   facts rely on a total mode: a write out of the bounds of an array leaves
-   it unchanged, which keeps a full mask full. The pass runs after
-   [explicit_init], on programs whose semantics is the mode [total_init].
+   original one, on the same state; an assumption it inserts holds where it
+   is. The rest of the code is unchanged. The facts rely on a total mode: a
+   write out of the bounds of an array leaves it unchanged, which keeps a
+   full mask full. The pass runs after [explicit_init], on programs whose
+   semantics is the mode [total_init].
 
    The relation [wiequiv_f] only constrains the runs of its first program that
    do not fail: the statement is that of the direction needed, from the
@@ -20,7 +21,7 @@
 From mathcomp Require Import ssreflect ssrfun ssrbool ssralg eqtype word_ssrZ.
 From mathcomp Require Import ssrnat seq.
 Require Import seq_extra compiler_util psem psem_facts sopn_facts.
-Require Import simplify_asserts.
+Require Import safety_common safety_common_proof simplify_asserts.
 Import Lia.
 
 #[local] Existing Instance progUnit.
@@ -691,6 +692,31 @@ case: b1 hb1 hb => // hb1; case: b2 hb2 => // hb2 _.
 by apply: h2 (h1 _ hS hb1) hb2.
 Qed.
 
+(* The facts that assertions that hold establish hold. *)
+Lemma learn_asP S s l : ahold S s -> (forall c, List.In c l -> holds gd s c) ->
+  ahold (foldl learn_a S l) s.
+Proof.
+elim: l S => //= c l ih S hS h; apply: ih; first exact: learn_aP hS (h c (or_introl erefl)).
+by move=> c' hc'; apply h; right.
+Qed.
+
+(* The conjuncts that the facts prove hold; so do the others when their
+   simplifications hold. *)
+Lemma simpl_conjunctsP S s cs :
+  ahold S s ->
+  (forall c, List.In c (simpl_conjuncts S cs).1 -> holds gd s c) /\
+  ((forall c, List.In c (simpl_conjuncts S cs).2 -> holds gd s c) ->
+   forall c, List.In c cs -> holds gd s c).
+Proof.
+move=> hS; elim: cs => //= c cs [ih1 ih2].
+have := simpl_aP hS (a := c).
+case: simpl_a => [c' | ] /= h; split => //.
++ move=> hr c0 [<- | /(ih2 (fun c1 h1 => hr c1 (or_intror h1)))] //.
+  exact: h (hr c' (or_introl erefl)).
++ by move=> c0 [<- | /ih1] //; apply: h.
+by move=> hr c0 [<- | /(ih2 hr)] //; apply: h.
+Qed.
+
 (* ------------------------------------------------------------------------- *)
 (* Equal facts, joins                                                         *)
 
@@ -1063,6 +1089,98 @@ Qed.
 End LOOP.
 
 (* ------------------------------------------------------------------------- *)
+(* The assumptions of the result                                              *)
+
+Section ASSUME.
+
+Context {asm_op : Type} {asmop : asmOp asm_op}.
+
+Lemma wloop_body body n S S1 (c1 c2 : cmd) : wloop body n S = (S1, c1, c2) ->
+  exists S0 S2, body S0 = (S1, S2, c1, c2).
+Proof.
+elim: n S => [ | n ih] S /=.
+all: case h: (body S) => [[[s1 s2] c4] c3]; case: ifP => heq.
+1,3: by move=> [<- <- <-]; exists S, s2.
++ by case h': (body (Mvar.empty _)) => [[[s3 s4] c6] c5] [<- <- <-]; exists (Mvar.empty _), s4.
+by move=> /ih.
+Qed.
+
+Lemma simpl_i_forE S ii x r c : simpl_i S (MkI ii (Cfor x r c)) =
+  let body s := let: (s2, c) := simpl_c simpl_i (akill1 s x) c in (s, s2, c, [::]) in
+  let: (s, c, _) := wloop body (iv_max * (asize S).+1) S in (s, [:: MkI ii (Cfor x r c)]).
+Proof. by []. Qed.
+
+Lemma simpl_i_whileE S ii a c1 e ii_w c2 : simpl_i S (MkI ii (Cwhile a c1 e ii_w c2)) =
+  let body s :=
+    let: (s1, c1) := simpl_c simpl_i s c1 in
+    let: (s2, c2) := simpl_c simpl_i s1 c2 in
+    (s1, s2, c1, c2) in
+  let: (s1, c1, c2) := wloop body (iv_max * (asize S).+1) S in
+  (s1, [:: MkI ii (Cwhile a c1 e ii_w c2)]).
+Proof. by []. Qed.
+
+(* A proved conjunct tests the initialisation of no variable. *)
+Lemma simpl_a_none S a : simpl_a S a = None -> no_var_init a.
+Proof.
+elim: a => //= a1 h1 a2 h2.
+case: (simpl_a S a1) h1 => [? | ] h1; case: (simpl_a S a2) h2 => [? | ] h2 //= _.
+by rewrite h1 // h2.
+Qed.
+
+Lemma simpl_conjuncts_proved S cs : all no_var_init (simpl_conjuncts S cs).1.
+Proof.
+elim: cs => //= c cs ih; have := @simpl_a_none S c.
+by case: simpl_a => [? | ] //= /(_ erefl) ->.
+Qed.
+
+(* The assumptions that the pass inserts test the initialisation of no
+   variable. *)
+Lemma simpl_c_init_free c S :
+  assume_init_free_c c -> assume_init_free_c (simpl_c simpl_i S c).2.
+Proof.
+move: c S; apply (cmd_rect
+  (Pr := fun ir => forall ii S, assume_init_free_i (MkI ii ir) ->
+           assume_init_free_c (simpl_i S (MkI ii ir)).2)
+  (Pi := fun i => forall S, assume_init_free_i i -> assume_init_free_c (simpl_i S i).2)
+  (Pc := fun c => forall S, assume_init_free_c c -> assume_init_free_c (simpl_c simpl_i S c).2)) => //.
++ by move=> ir ii h S; apply: h.
++ move=> i c hi hc S /andP [/(hi S) {}hi /hc {}hc] /=.
+  have := hi; case: simpl_i => S1 ci /= {}hi.
+  have := hc S1; case: simpl_c => S2 c2 /= {}hc.
+  by rewrite /assume_init_free_c all_cat; apply/andP.
++ move=> [lbl a] ii S /= ha; case: ifP => hl.
+  + by rewrite /assume_init_free_c /= andbT.
+  have := simpl_conjuncts_proved S (conjuncts a).
+  case: simpl_conjuncts => proved remaining /= hpr.
+  rewrite /assume_init_free_c all_cat; apply/andP; split.
+  + case: proved hpr => [ | c cs] //= /andP [hc hcs]; case: assume_for => //=.
+    by rewrite no_var_init_mk_and hc hcs.
+  by case: remaining => [ | c cs] //=; rewrite hl.
++ move=> e c1 c2 hc1 hc2 ii S /= /andP [/(hc1 S) {}hc1 /(hc2 S) {}hc2].
+  case: simpl_c hc1 => S1 c1' /= hc1; case: simpl_c hc2 => S2 c2' /= hc2.
+  by rewrite /assume_init_free_c /= andbT; apply/andP.
++ move=> x dir lo hi c hc ii S hb; rewrite simpl_i_forE; cbv zeta.
+  case hw: (wloop _ _ _) => [[S1 c1] c2]; have [S0 [S2]] := wloop_body hw.
+  case hs: simpl_c => [S3 c3] [_ _ <- _].
+  by rewrite /assume_init_free_c /= andbT; have := hc (akill1 S0 x) hb; rewrite hs.
+move=> al c1 e info c2 hc1 hc2 ii S /andP [hb1 hb2]; rewrite simpl_i_whileE; cbv zeta.
+case hw: (wloop _ _ _) => [[S1 c1'] c2']; have [S0 [S2]] := wloop_body hw.
+case hs1: simpl_c => [S3 c3]; case hs2: simpl_c => [S4 c4] [_ _ <- <-].
+rewrite /assume_init_free_c /= andbT.
+by have := hc1 S0 hb1; have := hc2 S3 hb2; rewrite hs1 hs2 /= => h2 h1; apply/andP.
+Qed.
+
+Lemma simplify_asserts_init_free (p : uprog) :
+  assume_init_free_prog p -> assume_init_free_prog (simplify_asserts_prog p).
+Proof.
+rewrite /assume_init_free_prog /simplify_asserts_prog /map_prog /=.
+elim: (p_funcs p) => //= -[fn fd] l ih /andP [/= /(simpl_c_init_free (Mvar.empty _)) h /ih ->].
+by rewrite andbT.
+Qed.
+
+End ASSUME.
+
+(* ------------------------------------------------------------------------- *)
 (* The two programs                                                           *)
 
 Section PROOF.
@@ -1074,6 +1192,13 @@ Context
 
 #[local] Existing Instance withassert_nocontract.
 #[local] Existing Instance total_init.
+
+(* Both programs run in keep mode: a failing assumption raises the event
+   [inj (Assume l)], related to itself. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+#[local] Instance keep_inj : KeepAssumes E | 0 := Some inj.
 
 Context (p : uprog) (ev : extra_val_t).
 
@@ -1188,33 +1313,44 @@ move=> fs s _ s' [<- hS] hw; exists s' => //; split => //.
 exact: ahold_upd hS hw.
 Qed.
 
+(* An assumption is copied and gives its facts. Of an assertion, the
+   conjuncts that the facts prove hold, and may be assumed; the source
+   assertion holds when the others do, simplified. *)
 Lemma simpl_assert S a ii :
   let: (S', c') := simpl_i S (MkI ii (Cassert a)) in
   wequiv_rec p' p ev ev eq_spec (R S) c' [:: MkI ii (Cassert a)] (R S').
-Proof.
-case: a => lbl a /=.
-have : forall s, ahold gd S s -> aholds gd s (simpl_a S a) -> sem_eassert gd s a = ok true.
-+ by move=> s; apply simpl_aP.
-case: simpl_a => [a' | ] hsa.
-+ apply wequiv_assert => _; split => // s _ [<- hS] /= ha'; split; first exact: hsa hS ha'.
-  by split => //; apply: learn_aP hS ha'.
-apply wequiv_assert_right => s _ [<- hS]; split => //.
-by rewrite /sem_assert /= (hsa _ hS).
+Proof using hinj.
+case: a => lbl a /=; rewrite /wequiv_rec.
+case: ifP => hl.
++ eapply wequiv_assume.
+  + reflexivity.
+  + reflexivity.
+  + exact: hl.
+  + exact: hl.
+  + by move=> l /hinj; apply: EPreRel_rec_inr.
+  move=> s _ [<- hS]; split => // h; split => //; apply: learn_aP hS _.
+  by move: h; rewrite /sem_assert /=; t_xrbindP => -[] // ->.
+have hP : forall s, ahold gd S s ->
+  (forall c, List.In c (simpl_conjuncts S (conjuncts a)).1 -> holds gd s c) /\
+  ((forall c, List.In c (simpl_conjuncts S (conjuncts a)).2 -> holds gd s c) ->
+   forall c, List.In c (conjuncts a) -> holds gd s c).
++ by move=> s hS; apply: simpl_conjunctsP.
+case: simpl_conjuncts hP => proved remaining /= hP.
+rewrite -[[:: MkI ii (Cassert (lbl, a))]]cat0s.
+eapply (wequiv_cat (R := R S)).
++ case: proved hP => [ | c cs] hP; first by eapply wequiv_nil.
+  case: assume_for; last by eapply wequiv_nil.
+  eapply wequiv_assume_left => _ s _ [<- hS]; split => //.
+  by apply/mk_andP; apply: (hP s hS).1.
+case: remaining hP => [ | c cs] hP.
++ eapply wequiv_assert_right => s _ [<- hS]; split => //.
+  have ha : holds gd s a by apply/conjunctsP; apply: (hP s hS).2 => ? [].
+  by rewrite /sem_assert /= ha.
+eapply wequiv_assert_label; first by rewrite hl.
+move=> _; split => // s _ [<- hS] /= /mk_andP hr; split.
++ by apply/conjunctsP; apply: (hP s hS).2.
+by split => //; apply: (learn_asP (l := c :: cs) hS hr).
 Qed.
-
-Lemma simpl_i_forE S ii x r c : simpl_i S (MkI ii (Cfor x r c)) =
-  let body s := let: (s2, c) := simpl_c simpl_i (akill1 s x) c in (s, s2, c, [::]) in
-  let: (s, c, _) := wloop body (iv_max * (asize S).+1) S in (s, [:: MkI ii (Cfor x r c)]).
-Proof. by []. Qed.
-
-Lemma simpl_i_whileE S ii a c1 e ii_w c2 : simpl_i S (MkI ii (Cwhile a c1 e ii_w c2)) =
-  let body s :=
-    let: (s1, c1) := simpl_c simpl_i s c1 in
-    let: (s2, c2) := simpl_c simpl_i s1 c2 in
-    (s1, s2, c1, c2) in
-  let: (s1, c1, c2) := wloop body (iv_max * (asize S).+1) S in
-  (s1, [:: MkI ii (Cwhile a c1 e ii_w c2)]).
-Proof. by []. Qed.
 
 Let Psi (i : instr) := forall S,
   wequiv_rec p' p ev ev eq_spec (R S) (simpl_i S i).2 [:: i] (R (simpl_i S i).1).
@@ -1225,7 +1361,7 @@ Let Psc (c : cmd) := forall S,
   wequiv_rec p' p ev ev eq_spec (R S) (simpl_c simpl_i S c).2 c (R (simpl_c simpl_i S c).1).
 
 Lemma simpl_cP c : Psc c.
-Proof.
+Proof using hinj.
 apply (cmd_rect (Pr := Psi_r) (Pi := Psi) (Pc := Psc)) => //.
 + by move=> S; apply wequiv_nil.
 + move=> i c0 hi hc S /=.
@@ -1279,7 +1415,7 @@ by move=> xs fn es ii S; apply simpl_call.
 Qed.
 Lemma simplify_asserts_tgt_src_aux fn :
   wiequiv_f p' p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof.
+Proof using hinj.
 apply wequiv_fun_ind_wa => {}fn _ fs _ [<- <-] fd.
 rewrite get_map_prog; case: get_fundef => // fd0 [<-]; exists fd0 => //.
 move=> _; split => // s hinit; exists s => //.
@@ -1292,17 +1428,20 @@ End PROOF.
 
 (* When the transformed program runs without failure, in the mode
    [total_init] with its assertions evaluated, the source runs with the same
-   results. *)
+   results. Both run in keep mode: a failing assumption raises the event
+   [inj (Assume l)], which the target may raise when the source raises it. *)
 Lemma simplify_asserts_tgt_src :
   forall {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
     {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}
     {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
-    (p : prog) (ev : extra_val_t),
-  forall fn,
+    (inj : forall T, AssumeEvent T -> E T),
+  (forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))) ->
+  forall (p : prog) (ev : extra_val_t) fn,
   wiequiv_f (sm1 := total_init) (sm2 := total_init)
     (wa1 := withassert_nocontract) (wa2 := withassert_nocontract)
+    (keep1 := Some inj) (keep2 := Some inj)
     (simplify_asserts_prog p) p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
 Proof.
-move=> asm_op syscall_state ep spp sip E E0 wE rE p ev fn.
-exact: simplify_asserts_tgt_src_aux.
+move=> asm_op syscall_state ep spp sip E E0 wE rE inj hinj p ev fn.
+exact: simplify_asserts_tgt_src_aux hinj p ev fn.
 Qed.
