@@ -443,7 +443,6 @@ type ec_item =
     | ImoduleType of ec_module_type
     | Imodule of ec_module
     | Iexception of string
-    | Iopdef of string * ec_var list * ec_expr (* op with parameters *)
 
 type ec_prog = ec_item list
 
@@ -480,7 +479,6 @@ module type EnvT = sig
   val new_aux_range: t -> t
   val new_fun: t -> t
   val set_var: t -> var -> t
-  val bind_var: t -> var -> string -> t
   val aux_vars: t -> (string * string) list
 end
 
@@ -587,9 +585,6 @@ module Env: EnvT = struct
     { env with
       alls = ref (Ss.add s !(env.alls));
       vars = Mv.add x s env.vars }
-
-  (* [x] printed as [s], which is not a name of the program *)
-  let bind_var env x s = { env with vars = Mv.add x s env.vars }
 
   let empty arch pd msfsz array_theories =
     {
@@ -877,12 +872,8 @@ let pp_ec_item fmt it =
       | "" -> ()
       | opts -> Format.fprintf fmt " [%s]" opts
     in
-    Format.fprintf fmt "@[op%a %s =@ @[%a@].@]" pp_opts opts a pp_ec_ast_expr e
+    Format.fprintf fmt "@[<hov 2>op%a %s =@ @[%a@].@]" pp_opts opts a pp_ec_ast_expr e
   | Iexception x -> Format.fprintf fmt "@[exception %s.@]" x
-  | Iopdef (a, params, e) ->
-    let pp_param fmt (x, ty) = Format.fprintf fmt "(%s : %s)" x ty in
-    Format.fprintf fmt "@[<hov 2>op %s @[%a@] =@ @[%a@].@]"
-      a (pp_list "@ " pp_param) params pp_ec_ast_expr e
   | ImoduleType mt ->
     Format.fprintf fmt "@[<v>@[module type %s = {@]@   @[<v>%a@]@ }.@]"
       mt.name (pp_list "@ " pp_ec_fun_decl) mt.funs
@@ -2306,43 +2297,24 @@ struct
   (* ------------------------------------------------------------------- *)
   (* Specifications *)
 
-  let ec_conj = function
-    | [] -> Ebool true
-    | e :: es -> List.fold_left (fun acc e -> Eop2 (Infix "/\\", acc, e)) e es
-
   (* The specification of a function with a contract, in the extraction for
-     safety, as an operator of the logical values [_x] of its arguments [x]:
-     the function called on these values, which satisfy the precondition, does
-     not raise [Assertion_failure], and its results satisfy the postcondition.
-     The parameters of the contract are the logical values, its results are
-     [res] or its projections. The contract is the one transformed by
-     [Explicit_init]: it binds the masks of the arrays too. *)
+     safety: the function never raises [Assertion_failure]. The contract is in
+     the code: the precondition is assumed at the entry and checked by the
+     callers, the postcondition is checked at the exit and assumed by the
+     callers ([Contracts_to_asserts]), so the specification states nothing
+     else. The exception [Assumption_failure] is not named: EasyCrypt leaves
+     it unconstrained. *)
   let toec_spec env file f =
     match f.f_contract with
     | None -> None
-    | Some c ->
-      let f, _, env = fun_env env f in
+    | Some _ ->
       let fname = Env.get_funname env f.f_name in
-      let params = List.map (fun x -> "_" ^ ec_vars env x, toec_ty env x.v_ty) f.f_args in
-      let env =
-        List.fold_left2 (fun env x (s, _) -> Env.bind_var env (L.unloc x) s)
-          env c.f_iparams params in
-      let args_eq =
-        List.map2 (fun x (s, _) -> Eop2 (Infix "=", ec_vari env x, ec_ident s)) f.f_args params in
-      let pre = ec_conj (args_eq @ List.map (fun (_, a) -> toec_assert env a) c.f_pre) in
-      let env =
-        match c.f_ires with
-        | [x] -> Env.bind_var env (L.unloc x) "res"
-        | xs -> List.fold_lefti (fun env i x ->
-                    Env.bind_var env (L.unloc x) (Format.sprintf "res.`%i" (i + 1))) env xs
-      in
-      let post = ec_conj (List.map (fun (_, a) -> toec_assert env a) c.f_post) in
       let m =
         if List.is_empty (Env.randombytes env) then [file; "M"]
         else [file; Format.sprintf "M(%s.%s)" file syscall_mod]
       in
-      let form = Ehoare (m @ [fname], pre, post, [file; "Assertion_failure"]) in
-      Some (Iopdef (fname ^ "_spec", params, form))
+      let form = Ehoare (m @ [fname], Ebool true, Ebool true, [file; "Assertion_failure"]) in
+      Some (Iop (fname ^ "_spec", "", form))
 
   (* The specifications of the functions with a contract, in a file that
      requires the extracted file [file]. *)
@@ -2352,9 +2324,6 @@ struct
       IfromRequireImport ("Jasmin", [jmodel env]);
       Iimport [lib_slh env];
       IrequireImport [file] ] @
-    (match Sarraytheory.elements (Env.array_theories env) with
-     | [] -> []
-     | l -> [IrequireImport (List.map fmt_array_theory l)]) @
     specs
 
   let pp_prog env asmOp global_options ?specs fmt globs funcs =

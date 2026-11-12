@@ -5,11 +5,12 @@ from Jasmin require import JModel_x86.
 require Test_arr_sum Test_arr_sum_specs.
 require import BArray5.
 
-lemma test_arr_sum_safe _x _b_x : Test_arr_sum_specs.test_spec _x _b_x.
+(* The precondition gives the initialisation of [x]: the body tests only the
+   bounds of the accesses in the loop. *)
+lemma test_arr_sum_safe : Test_arr_sum_specs.test_spec.
 proof.
   rewrite /Test_arr_sum_specs.test_spec; proc; wp.
-  while (0 <= i /\ BArray5.is_init b_x 0 5).
-  + by auto => /> &m; rewrite /BArray5.is_init /BArray5.is_init_cell /#.
+  while (0 <= i); 1: by auto => /#.
   by auto.
 qed.
 
@@ -67,12 +68,10 @@ proof. by proc; auto. qed.
 require Test_init_arr_sum Test_init_arr_sum_specs.
 require import BArray10.
 
-lemma test_init_arr_sum_safe _x _b_x _y _b_y _z _b_z :
-  Test_init_arr_sum_specs.test_spec _x _b_x _y _b_y _z _b_z.
+lemma test_init_arr_sum_safe : Test_init_arr_sum_specs.test_spec.
 proof.
   rewrite /Test_init_arr_sum_specs.test_spec; proc; wp.
-  while (0 <= i <= 5 /\ BArray10.is_init b_x 0 10 /\
-         BArray10.is_init b_y 0 10 /\ BArray10.is_init b_z 0 (2 * i)).
+  while (0 <= i <= 5 /\ BArray10.is_init b_z 0 (2 * i)).
   + by auto => /> &m; rewrite /BArray10.is_init /#.
   by auto => /> /#.
 qed.
@@ -93,21 +92,20 @@ proof.
 qed.
 
 (* the specification of [init_pos], weaker *)
-lemma init_pos_spec_safe _x _b_x _i : Test_init_pos_func_specs.init_pos_spec _x _b_x _i.
+lemma init_pos_spec_safe : Test_init_pos_func_specs.init_pos_spec.
 proof.
-  rewrite /Test_init_pos_func_specs.init_pos_spec.
-  conseq (init_pos_safe _b_x _i) => /> &m *.
-  by rewrite /BArray5.is_init /#.
+  rewrite /Test_init_pos_func_specs.init_pos_spec; proc; auto => /> *.
+  by rewrite /BArray5.is_init /BArray5.is_init_cell; smt(get_setE).
 qed.
 
-lemma test2_safe _x _b_x : Test_init_pos_func_specs.test2_spec _x _b_x.
+lemma test2_safe : Test_init_pos_func_specs.test2_spec.
 proof.
   rewrite /Test_init_pos_func_specs.test2_spec; proc; auto.
-  ecall (init_pos_safe b_x0 ix); auto => /> hx r h.
+  ecall (init_pos_safe b_x0 ix); auto => /> &m hx r h _.
   move: hx; rewrite /BArray5.is_init; smt().
 qed.
 
-lemma test_safe _x _b_x : Test_init_pos_func_specs.test_spec _x _b_x.
+lemma test_safe : Test_init_pos_func_specs.test_spec.
 proof.
   rewrite /Test_init_pos_func_specs.test_spec; proc; auto.
   while (0 <= i <= 5 /\ BArray5.is_init b_x 0 i).
@@ -129,7 +127,7 @@ proof. by proc; auto => /> &m /#. qed.
 require Test_call_post Test_call_post_specs.
 require import BArray16.
 
-lemma fill_safe _x _b_x : Test_call_post_specs.fill_spec _x _b_x.
+lemma fill_safe : Test_call_post_specs.fill_spec.
 proof.
   rewrite /Test_call_post_specs.fill_spec; proc; wp.
   while (0 <= i <= 4 /\ BArray16.is_init b_x 0 (4 * i)).
@@ -137,7 +135,7 @@ proof.
     move=> _ _; split; 1: smt().
     rewrite /BArray16.is_init => k hk1 hk2 /=.
     move: hinit; rewrite /BArray16.is_init /#.
-  auto => />; split; 1: by rewrite /BArray16.is_init /#.
+  auto => /> &m; split; 1: by rewrite /BArray16.is_init /#.
   by move=> b i h4 h0 h4' hinit; have <- : 4 * i = 16 by smt().
 qed.
 
@@ -149,7 +147,7 @@ proof.
   proc; wp.
   while (0 <= i /\ BArray16.is_init b_a 0 16).
   + by auto => /> &m; rewrite /BArray16.is_init /#.
-  wp; ecall (fill_safe x b_x); auto => /> /#.
+  wp; ecall (fill_safe); auto => /> /#.
 qed.
 
 (* ----------------------------------------------------------------------------*)
@@ -158,7 +156,7 @@ require import BArray32.
 
 (* The precondition gives the initialisation of [x]: the body tests only the
    bounds of the accesses in the loop. *)
-lemma sum_full_pre_safe _x _b_x : Test_full_pre_specs.sum_spec _x _b_x.
+lemma sum_full_pre_safe : Test_full_pre_specs.sum_spec.
 proof.
   rewrite /Test_full_pre_specs.sum_spec; proc; wp.
   while (1 <= i <= 3); 1: by auto => /#.
@@ -173,7 +171,7 @@ require import BArray32.
    initialised and ensures that the result is. The analysis proves the
    postcondition, kept as an assumption at the exit: the loop needs no
    invariant for it, only the bounds of its accesses. *)
-lemma double_safe _x _b_x : Test_default_contract_specs.double_spec _x _b_x.
+lemma double_safe : Test_default_contract_specs.double_spec.
 proof.
   rewrite /Test_default_contract_specs.double_spec; proc; wp.
   while true; 2: by auto.
@@ -181,9 +179,9 @@ proof.
 qed.
 
 (* The calls of [double] check its requires and use its ensures. *)
-lemma twice_safe _x _b_x : Test_default_contract_specs.twice_spec _x _b_x.
+lemma twice_safe : Test_default_contract_specs.twice_spec.
 proof.
   rewrite /Test_default_contract_specs.twice_spec; proc; wp.
-  ecall (double_safe xx b_xx); wp.
-  ecall (double_safe x_0 b_x_1); auto.
+  ecall (double_safe); wp.
+  ecall (double_safe); auto.
 qed.
