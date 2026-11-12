@@ -1961,7 +1961,11 @@ end
 
 (* The assertions of the program. In the extraction for safety, an assertion
    that does not hold raises the exception [Assertion_failure]: the program is
-   safe when no execution raises it. Otherwise the assertions are dropped. *)
+   safe when no execution raises it. An assumption (an assertion whose label
+   is one of [Utils0.assume_labels], inserted by a pass that proved it)
+   raises [Assumption_failure] instead, which the specification leaves
+   unconstrained: EasyCrypt may use the assumption without proving it.
+   Otherwise the assertions are dropped. *)
 module type EcSafety = sig
   val ec_assert: Env.t -> int assertion -> ec_instr list
   val safety_decls: ec_item list
@@ -1974,12 +1978,15 @@ end
 
 module EcSafetyExn(EE: EcExpression) : EcSafety = struct
   let assertion_failure = "Assertion_failure"
+  let assumption_failure = "Assumption_failure"
 
-  let ec_assert env (_, a) =
+  let ec_assert env (lbl, a) =
     let e = Eapp (ec_ident "!", [EE.toec_assert env a]) in
-    [ESif (e, [ESraise assertion_failure], [])]
+    let exn =
+      if Utils0.is_assume_label lbl then assumption_failure else assertion_failure in
+    [ESif (e, [ESraise exn], [])]
 
-  let safety_decls = [Iexception assertion_failure]
+  let safety_decls = [Iexception assertion_failure; Iexception assumption_failure]
 end
 
 module Extraction
