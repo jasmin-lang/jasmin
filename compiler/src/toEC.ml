@@ -818,6 +818,8 @@ and pp_ec_ast_instr fmt instr =
                 pp_ec_ast_expr (Eident f)
                 (pp_list ",@ " pp_ec_ast_expr) args
     | ESsample (lv, e) -> Format.fprintf fmt "@[%a <$@ %a;@]" pp_ec_lvalues lv pp_ec_ast_expr e
+    | ESif (e, c1, []) ->
+            Format.fprintf fmt "@[<v>if (%a) {@   %a@ }@]" pp_ec_ast_expr e pp_ec_ast_stmt c1
     | ESif (e, c1, c2) ->
             Format.fprintf fmt "@[<v>if (%a) {@   %a@ } else {@   %a@ }@]"
             pp_ec_ast_expr e pp_ec_ast_stmt c1 pp_ec_ast_stmt c2
