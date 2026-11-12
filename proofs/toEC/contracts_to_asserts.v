@@ -1,7 +1,6 @@
 (* ** Imports and settings *)
 From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat seq eqtype.
-From Coq Require Import Uint63.
-Require Import expr compiler_util normalize_calls.
+Require Import expr compiler_util normalize_calls safety_common.
 
 Local Open Scope seq_scope.
 
@@ -123,7 +122,11 @@ Definition copy_es ii (xs : seq var_i) (tys : seq atype) (es : pexprs) : cmd :=
 Definition assert_all ii (asrts : assertions) : cmd :=
   map (fun a => MkI ii (Cassert a)) asrts.
 
-(* A fresh variable of the type of [x], named after it. The rank is the number
+(* The assertion that checks a postcondition, whatever the label of the
+   contract. *)
+Definition ensures_assertion (a : assertion) : assertion := (ensures_lbl, a.2).
+
+(* A fresh variable of the type of [x], named after it. The tally is the number
    of auxiliary variables already generated in the function: two copies of the
    same instruction receive distinct names from the memoising oracle. *)
 Definition cvar_rank (acc : Sv.t) : int :=
@@ -184,7 +187,7 @@ Definition call_with_contract ii (X acc : Sv.t) (lvs : lvals) (f : funname)
       copy_es ii rp.2 tyin es
       ++ assert_all ii (map (rename_assertion mpre) ci.(f_pre))
       ++ MkI ii (Ccall [seq Lvar x | x <- rd.2] f [seq Plvar x | x <- rp.2])
-      :: assert_all ii (map (rename_assertion mpost) ci.(f_post))).
+      :: assert_all ii (map ensures_assertion (map (rename_assertion mpost) ci.(f_post)))).
 
 Context (p : _uprog).
 
@@ -242,7 +245,7 @@ Definition contracts_to_asserts_fd (fd : ufundef) : cexec ufundef :=
            ++ assert_all ii ci.(f_pre)
            ++ body
            ++ copy_es ii ci.(f_ires) fd.(f_tyout) (map Plvar fd.(f_res))
-           ++ assert_all ii ci.(f_post)))
+           ++ assert_all ii (map ensures_assertion ci.(f_post))))
   else ok (with_body fd body).
 
 (* The contract binds one variable per parameter and per result, of its type;

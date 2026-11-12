@@ -3029,31 +3029,8 @@ Notation post_eq := (rpostF (eS := eq_spec)).
 
 
 (* ------------------------------------------------------------------------- *)
-(* Programs without assumptions behave the same in the default mode and in    *)
-(* keep mode.                                                                 *)
-
-Section NO_ASSUME.
-
-Context {asm_op : Type} {asmop : asmOp asm_op} {pT : progT}.
-
-Fixpoint no_assume_i (i : instr) : bool :=
-  let: MkI _ ir := i in
-  match ir with
-  | Cassert a => ~~ is_assume_label a.1
-  | Cif _ c1 c2 | Cwhile _ c1 _ _ c2 => all no_assume_i c1 && all no_assume_i c2
-  | Cfor _ _ c => all no_assume_i c
-  | Cassgn _ _ _ _ | Copn _ _ _ _ | Csyscall _ _ _ | Ccall _ _ _ => true
-  end.
-
-Definition no_assume_c (c : cmd) : bool := all no_assume_i c.
-
-Definition no_assume_fd (fd : fundef) : bool := no_assume_c fd.(f_body).
-
-(* Only the bodies matter: contracts never raise an assumption. *)
-Definition no_assume_prog (p : prog) : bool :=
-  all (fun f => no_assume_fd f.2) (p_funcs p).
-
-End NO_ASSUME.
+(* Programs without assumptions ([no_assume_prog], expr.v) behave the same   *)
+(* in the default mode and in keep mode.                                     *)
 
 Section KEEP_NONE.
 
@@ -3153,6 +3130,103 @@ Qed.
 End FUN.
 
 End KEEP_NONE.
+
+(* ------------------------------------------------------------------------- *)
+(* A program in the default mode and in keep mode                            *)
+
+(* In the default mode, a failing assumption is an error, cut off: the
+   program relates to itself in keep mode, with or without assumptions. *)
+Section DEFAULT_KEEP.
+
+Context
+  {syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {asm_op: Type}
+  {sip : SemInstrParams asm_op syscall_state}
+  {pT : progT}
+  {wsw : WithSubWord}
+  {scP : semCallParams (wsw:= wsw) (pT := pT)}
+  {dc : DirectCall}
+  {wa : WithAssert}
+  {sm : SemMode}.
+
+Section CMD.
+
+Context {E E0 : Type -> Type} {wE : with_Error E E0}
+  {sem_F : sem_Fun E} {rE0 : EventRels E0} (k : option (forall T, AssumeEvent T -> E T))
+  (p : prog) (ev : extra_val_t).
+
+Notation wequiv_k :=
+  (wequiv (wsw1 := wsw) (wsw2 := wsw) (scP1 := scP) (scP2 := scP) (dc1 := dc) (dc2 := dc)
+     (wa1 := wa) (wa2 := wa) (sm1 := sm) (sm2 := sm) (keep1 := None) (keep2 := k)
+     (sem_F1 := sem_F) (sem_F2 := sem_F) (wE := wE) (rE0 := rE0) p p ev ev).
+
+Lemma wequiv_default_keep c :
+  (forall ii fn, wequiv_f_ii (sem_F1 := sem_F) (sem_F2 := sem_F) (rE0 := rE0) p p ev ev
+       (rpreF (eS:=eq_spec)) ii ii fn fn (rpostF (eS:=eq_spec))) ->
+  wequiv_k eq c c eq.
+Proof.
+  move=> hf; apply (cmd_rect (Pr := fun ir => forall ii, wequiv_k eq [:: MkI ii ir] [:: MkI ii ir] eq)
+    (Pi := fun i => wequiv_k eq [:: i] [:: i] eq) (Pc := fun c => wequiv_k eq c c eq)) => // {c}.
+  + by apply wequiv_nil.
+  + by move=> i c hi hc; apply: wequiv_cons hi hc.
+  + by move=> x tg ty e ii; apply wequiv_assgn_eq => [ | v]; apply wrequiv_eq.
+  + move=> xs tg o es ii; apply wequiv_opn_eq.
+    + exact: same_mode_refl.
+    + exact: wrequiv_eq.
+    move=> vs; exact: wrequiv_eq.
+  + move=> xs o es ii; apply wequiv_syscall_eq.
+    + by move=> s _ <-.
+    + exact: wrequiv_eq.
+    + exact: wrequiv_eq.
+    move=> fs; exact: wrequiv_eq.
+  + move=> a ii; apply wequiv_assert_label => //.
+    by move=> h; split => // s _ <-.
+  + move=> e c1 c2 hc1 hc2 ii.
+    by apply wequiv_if_eq => [ | []]; first exact: wrequiv_eq.
+  + move=> i d lo hi c hc ii.
+    apply wequiv_for_eq with eq => //.
+    + exact: wrequiv_eq.
+    move=> j; exact: wrequiv_eq.
+  + move=> al c e inf c' hc hc' ii.
+    by apply wequiv_while_eq => //; exact: wrequiv_eq.
+  move=> xs fn es ii; apply wequiv_call_eq_wa => //.
+  + exact: wrequiv_eq.
+  + by move=> s _ vs <-.
+  + by move=> s _ vs <-.
+  move=> fs; exact: wrequiv_eq.
+Qed.
+
+End CMD.
+
+Lemma wiequiv_f_default_keep {E E0 : Type -> Type} {wE : with_Error E E0}
+  (k : option (forall T, AssumeEvent T -> E T)) (p : prog) (ev : extra_val_t) fn :
+  wiequiv_f (wsw1 := wsw) (wsw2 := wsw) (scP1 := scP) (scP2 := scP) (dc1 := dc) (dc2 := dc)
+     (wa1 := wa) (wa2 := wa) (sm1 := sm) (sm2 := sm) (keep1 := None) (keep2 := k) (wE := wE)
+     (rE0 := EqRels) p p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
+Proof.
+  apply wequiv_fun_ind_wa => {}fn _ fs _ [<- <-] fd hfd.
+  exists fd => // hpre; split => // s hinit.
+  exists s => //; exists eq, eq; split => //.
+  + apply wequiv_default_keep => ii fn' fs1 fs2 h; exact: (wequiv_fun_rec h).
+  + by move=> s1 _ s2 <- ->; exists s2.
+  by move=> fr1 fr2 /= ->.
+Qed.
+
+End DEFAULT_KEEP.
+
+(* A relation between events of the semantics holds between them as seen by
+   the semantics of the recursive calls: the safety passes use it for the
+   assumption events. *)
+Lemma EPreRel_rec_inr {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
+  {sip : SemInstrParams asm_op syscall_state}
+  {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
+  (spec : EquivSpec) T1 T2 (e1 : E T1) (e2 : E T2) :
+  EPreRel (rE0 := rE) e1 e2 ->
+  EPreRel (rE0 := relEvent_recCall spec) (@inr1 recCall E _ e1) (@inr1 recCall E _ e2).
+Proof. by rewrite /EPreRel /=; case: (mfun1 e1) (mfun1 e2) => [?|?] [?|?]. Qed.
+
 
 Section LIFT.
 

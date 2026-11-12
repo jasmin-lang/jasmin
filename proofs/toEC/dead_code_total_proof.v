@@ -30,7 +30,7 @@
 
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype.
 Require Import compiler_util psem psem_facts.
-Require Import sopn_semi_facts sopn_facts dead_code.
+Require Import sopn_semi_facts sopn_facts dead_code safety_common_proof.
 Require dead_code_proof.
 
 #[local] Existing Instance progUnit.
@@ -497,6 +497,25 @@ t_xrbindP => b1 h1 b2 h2 /andP [hb1 hb2]; move: h1 h2; rewrite hb1 hb2 => h1 h2.
 by rewrite (ih1 _ h1) ?(ih2 _ h2) //; SvD.fsetdec.
 Qed.
 
+(* An assertion that tests the initialisation of no variable evaluates
+   alike on both sides. *)
+Lemma st_dc_eassert_eq gd X a t s :
+  no_var_init a -> Sv.Subset (read_eassert a) X -> st_dc X t s ->
+  sem_eassert gd t a = sem_eassert gd s a.
+Proof using ep sip spp.
+move=> + + [hscs hmem [heq hinit]]; elim: a => /=.
++ move=> e _; rewrite read_eassert_Pexpr => hsub.
+  by rewrite (eq_on_sem_pexpr (sm := total) true gd hmem (eq_onI hsub heq)).
++ move=> o es _; rewrite read_eassert_PappN => hsub.
+  have := eq_on_sem_pexprs (sm := total) true gd hmem (eq_onI hsub heq).
+  by rewrite /sem_pexprs => ->.
++ by [].
++ move=> e1 e2 _; rewrite read_eassert_Pis_mem_init => hsub.
+  rewrite !(eq_on_sem_pexpr (sm := total) true gd hmem) ?hmem //; apply: eq_onI heq; SvD.fsetdec.
+move=> a1 ih1 a2 ih2 /andP [h1 h2]; rewrite read_eassert_Pand => hsub.
+by rewrite (ih1 h1) ?(ih2 h2) //; SvD.fsetdec.
+Qed.
+
 Lemma check_esP_R_st_dc X es1 es2 X' :
   check_es_st_eq_on X es1 es2 X' -> forall t s, st_dc X t s -> st_dc X' t s.
 Proof. by move=> [h _ _] t s; apply: st_dc_sub. Qed.
@@ -523,11 +542,11 @@ Qed.
 
 Lemma wequiv_opn_right {wa1 wa2 : WithAssert} {sm1 sm2 : SemMode}
   {E' E0' : Type -> Type} {sem_F1 sem_F2 : sem_Fun E'} {wE' : with_Error E' E0'}
-  {rE0 : EventRels E0'}
+  {rE0 : EventRels E0'} {keep1 keep2 : KeepAssumes E'}
   (p1 p2 : uprog) ev1 ev2 (P Q : rel_c) ii xs tg o es :
   (forall s t, P s t -> exists2 t', sem_sopn (sm := sm2) (p_globs p2) o t xs es = ok t' & Q s t') ->
   wequiv (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2) (sem_F1 := sem_F1) (sem_F2 := sem_F2)
-    p1 p2 ev1 ev2 P [::] [:: MkI ii (Copn xs tg o es)] Q.
+    (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2 P [::] [:: MkI ii (Copn xs tg o es)] Q.
 Proof. by move=> h; rewrite /wequiv /=; apply/wkequiv_bind_ret_right/wkequiv_iresult_right. Qed.
 
 (* [total_ok] on the instructions of a block. *)

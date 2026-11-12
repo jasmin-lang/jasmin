@@ -15,7 +15,7 @@
 
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype word_ssrZ.
 Require Import seq_extra compiler_util psem psem_facts.
-Require Import assert_facts.
+Require Import safety_common safety_common_proof assert_facts.
 Import Lia.
 
 #[local] Existing Instance progUnit.
@@ -107,7 +107,7 @@ Proof.
   + by move=> xs o es ii fs f hf /= ha; apply/In_fkill; split.
   + move=> [lbl a] ii fs f hf /= ha.
     have := @fstep_mono (conjuncts a) (fs, [::]) f hf; rewrite -fassertE.
-    by case: fassert.
+    by case: is_assume_label; last case: fassert.
   + move=> e c1 c2 hc1 hc2 ii fs f hf /= ha.
     have h1 : List.In f (facts_c facts_i fs c1).1.
     + apply: hc1 hf (alive_sub ha _ _); last by move=> ->.
@@ -131,6 +131,45 @@ Proof.
   by move=> xs fn es ii fs f hf /= ha; apply/In_fkill; split.
 Qed.
 
+(* The assumptions of the result are those of the source. *)
+Lemma facts_c_init_free c fs :
+  assume_init_free_c c -> assume_init_free_c (facts_c facts_i fs c).2.
+Proof.
+move: c fs; apply (cmd_rect
+  (Pr := fun ir => forall ii fs, assume_init_free_i (MkI ii ir) ->
+           assume_init_free_c (facts_i fs (MkI ii ir)).2)
+  (Pi := fun i => forall fs, assume_init_free_i i -> assume_init_free_c (facts_i fs i).2)
+  (Pc := fun c => forall fs, assume_init_free_c c ->
+           assume_init_free_c (facts_c facts_i fs c).2)) => //.
++ by move=> ir ii h fs; apply: h.
++ move=> i c hi hc fs /andP [/(hi fs) {}hi hc'] /=.
+  case: facts_i hi => fs1 ci /= hi.
+  have := hc fs1 hc'; case: facts_c => fs2 c2 /= {}hc.
+  by rewrite /assume_init_free_c all_cat; apply/andP.
++ move=> [lbl a] ii fs /= ha; case: ifP => hl.
+  + by rewrite /assume_init_free_c /= andbT.
+  by case: fassert => fs' [ | k ks] //=; case: ifP => _; rewrite /assume_init_free_c /= hl.
++ move=> e c1 c2 hc1 hc2 ii fs /= /andP [/(hc1 fs) h1 /(hc2 fs) h2].
+  case: facts_c h1 => fs1 c1' /= h1; case: facts_c h2 => fs2 c2' /= h2.
+  by rewrite /assume_init_free_c /= andbT; apply/andP.
++ move=> x dir lo hi c hc ii fs /= hb.
+  have := hc (fkill fs (Sv.add x (write_c c)) (has write_mem_i c)) hb.
+  by case: facts_c => _ c' /= h; rewrite /assume_init_free_c /= andbT.
+move=> al c1 e info c2 hc1 hc2 ii fs /= /andP [hb1 hb2].
+set fs0 := fkill _ _ _.
+have := hc1 fs0 hb1; case: facts_c => fs1 c1' /= h1.
+have := hc2 fs1 hb2; case: facts_c => fs2 c2' /= h2.
+by rewrite /assume_init_free_c /= andbT; apply/andP.
+Qed.
+
+Lemma assert_facts_init_free (p : uprog) :
+  assume_init_free_prog p -> assume_init_free_prog (assert_facts_prog p).
+Proof.
+rewrite /assume_init_free_prog /assert_facts_prog /map_prog /=.
+elim: (p_funcs p) => //= -[fn fd] l ih /andP [/= /(facts_c_init_free [::]) h /ih ->].
+by rewrite andbT.
+Qed.
+
 End SYNTAX.
 
 (* ------------------------------------------------------------------------- *)
@@ -142,56 +181,7 @@ Context
   {wsw : WithSubWord} {syscall_state : Type} {ep : EstateParams syscall_state}
   {spp : SemPexprParams} (gd : glob_decls).
 
-Definition holds (s : estate) (a : eassert) := sem_eassert gd s a = ok true.
-
-Lemma holds1 s a : holds s a <-> forall c, List.In c [:: a] -> holds s c.
-Proof. by split => [h c [<- | []] | h]; [ | apply h; left]. Qed.
-
-Lemma holds_and s a1 a2 : holds s (Pand a1 a2) <-> holds s a1 /\ holds s a2.
-Proof.
-  rewrite /holds /=; split; last by move=> [-> ->].
-  by t_xrbindP => b1 -> b2 -> /= /andP [-> ->].
-Qed.
-
-Lemma holds_app s l1 l2 :
-  (forall c, List.In c (l1 ++ l2) -> holds s c) <->
-  (forall c, List.In c l1 -> holds s c) /\ (forall c, List.In c l2 -> holds s c).
-Proof.
-  by split => [h | [h1 h2] c /List.in_app_iff []]; [split => c hc; apply h; apply/List.in_app_iff; auto | apply h1 | apply h2].
-Qed.
-
-(* An assertion holds when all its conjuncts do. *)
-Lemma conj_pexprP s e :
-  holds s (Pexpr e) <-> forall c, List.In c (conj_pexpr e) -> holds s c.
-Proof.
-  elim/pexpr_ind: e; try by intros; apply holds1.
-  move=> op e1 h1 e2 h2; case: op; try by intros; apply holds1.
-  rewrite /= -/(conj_pexpr e1) -/(conj_pexpr e2) holds_app -h1 -h2 /holds /=.
-  split.
-  + t_xrbindP => v v1 -> v2 -> /=; rewrite /sem_sop2 /=.
-    t_xrbindP => b1 /to_boolI -> b2 /to_boolI -> <- /=.
-    by case: b1; case: b2.
-  move=> [].
-  by t_xrbindP => v1 -> /to_boolI -> v2 -> /to_boolI -> /=.
-Qed.
-
-Lemma conjunctsP s a :
-  holds s a <-> forall c, List.In c (conjuncts a) -> holds s c.
-Proof.
-  elim: a => /=; try by intros; apply holds1.
-  + by move=> e; apply conj_pexprP.
-  by move=> a1 h1 a2 h2; rewrite holds_and h1 h2 holds_app.
-Qed.
-
-Lemma mk_andP s k ks :
-  holds s (mk_and k ks) <-> forall c, List.In c (k :: ks) -> holds s c.
-Proof.
-  elim: ks k => [ | k' ks hrec] k /=; first by apply holds1.
-  rewrite holds_and hrec /=.
-  by split => [[hk h] c [<- // | hc] | h]; [apply h | split => [ | c hc]; apply h; auto].
-Qed.
-
-Lemma impliesP s f c : implies f c -> holds s f -> holds s c.
+Lemma impliesP s f c : implies f c -> holds gd s f -> holds gd s c.
 Proof.
   rewrite /implies /holds => /orP [/(eq_eassertP gd s) <- // | ].
   case: f => // -[] // len [] // m [] // [] // lo [] // [] // n [] //.
@@ -209,7 +199,7 @@ Definition readable_incl (m m' : mem) := forall al p ws, validr m al p ws -> val
    variables it reads are unchanged and the readable bytes remain readable. *)
 Lemma holds_readable s s' a :
   evm s =[read_eassert a] evm s' -> readable_incl (emem s) (emem s') -> ~~ load_mem a ->
-  holds s a -> holds s' a.
+  holds gd s a -> holds gd s' a.
 Proof.
   move=> heq hr; rewrite /holds (eq_on_sem_eassert (s' := with_vm s (evm s')) gd _ heq) //.
   have : evm (with_vm s (evm s')) = evm s' by [].
@@ -232,7 +222,7 @@ Proof.
   by case: b1 hb1 => // /h1 -> /=; case: b2 hb2 => // /h2 ->.
 Qed.
 
-Definition fholds s (fs : seq eassert) := forall f, List.In f fs -> holds s f.
+Definition fholds s (fs : seq eassert) := forall f, List.In f fs -> holds gd s f.
 
 Lemma fstep_sound s cs acc :
   fholds s acc.1 -> fholds s (foldl fstep acc cs).2 ->
@@ -243,7 +233,7 @@ Proof.
   + have [h1 h2] := hrec (fs, kp) hfs hkp.
     split => // c' [<- | /h2 //].
     exact: (impliesP himp (hfs _ hf)).
-  have hc : holds s c.
+  have hc : holds gd s c.
   + apply hkp; apply fstep_keep => /=.
     by rewrite -cats1; apply List.in_or_app; right; left.
   have [ | h1 h2] := hrec (c :: fs, rcons kp c) _ hkp.
@@ -305,6 +295,13 @@ Context
   {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
 
 #[local] Existing Instance withassert_nocontract.
+
+(* Both programs run in keep mode: a failing assumption raises the event
+   [inj (Assume l)], related to itself. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+#[local] Instance keep_inj : KeepAssumes E | 0 := Some inj.
 
 Context (p : uprog) (ev : extra_val_t).
 
@@ -384,20 +381,31 @@ Proof.
   by apply: Rf_upd_estate hw; [split | rewrite hmem].
 Qed.
 
+(* An assumption is copied and gives its facts; the conjuncts of an
+   assertion that the facts imply hold. *)
 Lemma facts_assert m fs a ii :
   let: (fs', c') := facts_i fs (MkI ii (Cassert a)) in
   wequiv_rec p' p ev ev rd_spec (Rf m fs) c' [:: MkI ii (Cassert a)] (Rf m fs').
-Proof.
-  case: a => lbl a /=.
+Proof using hinj.
+  case: a => lbl a /=; rewrite /wequiv_rec.
   have hsub := @fassert_sub fs a.
   have hsound : forall s, fholds (p_globs p) s fs -> fholds (p_globs p) s (fassert fs a).2 ->
     fholds (p_globs p) s (fassert fs a).1 /\ holds (p_globs p) s a.
   + by move=> s; apply fassert_sound.
+  case: ifP => hl.
+  + eapply wequiv_assume; [reflexivity | reflexivity | exact: hl | exact: hl | | ].
+    + by move=> l /hinj; apply: EPreRel_rec_inr.
+    move=> s _ [<- hfs hm]; split => // h.
+    have ha : holds (p_globs p) s a.
+    + by move: h; rewrite /sem_assert /=; t_xrbindP => -[] // ->.
+    split => //; apply: (hsound s hfs _).1 => c /hsub.
+    exact: (proj1 (conjunctsP _ _ _) ha).
   case: fassert hsub hsound => fs' [ | k ks] /= hsub hsound.
-  + apply wequiv_assert_right => s _ [<- hfs hm].
+  + eapply wequiv_assert_right => s _ [<- hfs hm].
     have [hfs' ha] := hsound s hfs (fun _ (h : List.In _ [::]) => match h with end).
     by rewrite /sem_assert /= ha.
-  case: ifP => _; apply wequiv_assert => _; split => // s _ [<- hfs hm] /= ha.
+  case: ifP => _; (eapply wequiv_assert_label; first by rewrite hl);
+    move=> _; split => // s _ [<- hfs hm] /= ha.
   + have hk : fholds (p_globs p) s (k :: ks) by move=> c /hsub; apply (proj1 (conjunctsP _ _ _) ha).
     by have [? _] := hsound s hfs hk.
   have hk : fholds (p_globs p) s (k :: ks) by apply/mk_andP.
@@ -413,7 +421,7 @@ Let Pc (c : cmd) := forall m fs,
   wequiv_rec p' p ev ev rd_spec (Rf m fs) (facts_c facts_i fs c).2 c (Rf m (facts_c facts_i fs c).1).
 
 Lemma facts_cP c : Pc c.
-Proof.
+Proof using hinj.
   apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) => //.
   + by move=> m fs; apply wequiv_nil.
   + move=> i c0 hi hc m fs /=.
@@ -478,7 +486,7 @@ Qed.
 
 Lemma assert_facts_tgt_src_aux fn :
   wiequiv_f p' p ev ev (rpreF (eS := rd_spec)) fn fn (rpostF (eS := rd_spec)).
-Proof.
+Proof using hinj.
   apply wequiv_fun_ind_wa => {}fn _ fs _ [<- <-] fd.
   rewrite get_map_prog; case: get_fundef => // fd0 [<-]; exists fd0 => //.
   move=> _; split => // s hinit; exists s => //.
@@ -494,19 +502,24 @@ End PROOF.
 
 (* When the transformed program runs without failure, in the mode
    [total_init] (the pass runs after [explicit_init]) with its assertions
-   evaluated, the source runs with the same results. *)
+   evaluated, the source runs with the same results. Both run in keep mode:
+   a failing assumption raises the event [inj (Assume l)], which the target
+   may raise when the source raises it. *)
 Lemma assert_facts_tgt_src :
   forall {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
     {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}
     {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
-    (p : prog) (ev : extra_val_t),
-  forall fn,
+    (inj : forall T, AssumeEvent T -> E T),
+  (forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))) ->
+  forall (p : prog) (ev : extra_val_t) fn,
   wiequiv_f (sm1 := total_init) (sm2 := total_init)
     (wa1 := withassert_nocontract) (wa2 := withassert_nocontract)
+    (keep1 := Some inj) (keep2 := Some inj)
     (assert_facts_prog p) p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
 Proof.
-  move=> asm_op syscall_state ep spp sip E E0 wE rE p ev fn.
-  eapply wkequiv_io_weaken; last exact: (assert_facts_tgt_src_aux (sm := total_init) p ev (fn := fn)).
+  move=> asm_op syscall_state ep spp sip E E0 wE rE inj hinj p ev fn.
+  eapply wkequiv_io_weaken;
+    last exact: (assert_facts_tgt_src_aux (sm := total_init) hinj p ev (fn := fn)).
   1-3: by [].
   by move=> > _ [].
 Qed.
