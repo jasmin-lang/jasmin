@@ -156,11 +156,10 @@ introduce them.
   the specification keeps `| Assertion_failure => false`: EasyCrypt leaves
   an exception absent from the clause unconstrained (`_ => true`), and
   `wp` through `if (!post) raise Assumption_failure;` gives `post => Q`.
-- **At the PR cut.** The infrastructure has lemmas without a user yet, to
-  drop or to use: `wiequiv_f_lift_tgt`/`_src` (their section fixes one
-  `wa` and one `sm` for both sides, so the chain composes
-  `wiequiv_f_keep_none` by hand; generalise or drop), `safe_f_keep_none`,
-  `hoare_assume`, `hoare_assert_label`, `assume_rels` and its instances
-  (an instantiation of `inj` and `rE` with `E0 := AssumeEvent +' E0'`, if
-  one is wanted). The EasyCrypt hypothesis is `safe_f (keep := Some inj)`;
+- **Infrastructure kept.** Every lemma of the logic files has a user:
+  `hoare_assume` and `hoare_assert_label` build `hoare_assert_any`, which
+  `it_writeP` needs in every mode; the relations `assume_rels` and the
+  lemmas lifting a judgement by `no_assume_prog` (`LIFT`) had none and are
+  gone, the chain composing `wiequiv_f_keep_none` itself. The EasyCrypt
+  hypothesis is `safe_f (keep := Some inj)` with `inj` and `rE` abstract;
   the Hoare form with `InvErr` true on the assumption labels is not used.
