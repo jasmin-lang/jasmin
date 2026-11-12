@@ -89,28 +89,30 @@ Context
 
 Section FN.
 
-Context (wi2i : bool) (up : uprog) (xp : asm_prog) (info : keep_info) (p8 : uprog)
+Context (wi2i : bool) (up : uprog) (xp : asm_prog) (info : keep_info) (p8 pc : uprog)
   (fn : funname) (fsig : seq (extended_type Z) * seq (extended_type Z)) (xfd : asm_fundef).
 
 (* The arguments [fs'] of [p'] and the initial state [t] of [xp] are related
    through arguments [fs] of [up]. *)
 Definition toec_pre (fs' : fstate) (t : asmmem) : Prop :=
-  exists2 fs, safety_wi_pre wi2i info p8 fsig fn fn fs' fs & full_pre up xp fn xfd fs t.
+  exists2 fs, safety_wi_pre wi2i info p8 pc fsig fn fn fs' fs & full_pre up xp fn xfd fs t.
 
 Definition toec_post (fs' : fstate) (t : asmmem) (fr' : fstate) (t' : asmmem) : Prop :=
   exists fs fr,
-    [/\ safety_wi_pre wi2i info p8 fsig fn fn fs' fs,
+    [/\ safety_wi_pre wi2i info p8 pc fsig fn fn fs' fs,
         full_pre up xp fn xfd fs t,
-        safety_wi_post wi2i info p8 fsig fn fn fs' fs fr' fr
+        safety_wi_post wi2i info p8 pc fsig fn fn fs' fs fr' fr
       & full_post cparams up xp fn xfd fs t fr t'].
 
 (* Without arrays and with the signature kept by [dead_args]: the arguments
-   [fs'] of [p'] are those of [up] read through [wi2i], they are defined and
-   have the types of the parameters of [p8]. *)
+   [fs'] of [p'] are those of [up] read through [wi2i], they are defined,
+   satisfy the precondition of [pc] and have the types of the parameters of
+   [p8]. *)
 Definition toec_scalars_pre (fs' : fstate) (t : asmmem) : Prop :=
   exists fs,
     [/\ fs_rel (vs_pre fsig.1) fs' fs,
         all is_defined (fvals fs'),
+        sem_pre (wa := withassert) pc fn fs' = ok tt,
         forall fd8, get_fundef (p_funcs p8) fn = Some fd8 ->
           is_ok (mapM2 ErrType dc_truncate_val (map eval_atype fd8.(f_tyin)) (fvals fs'))
       & full_pre up xp fn xfd fs t].
@@ -135,30 +137,31 @@ Theorem toec_compiler_tgt_src (wi2i : bool) entries (up p' : uprog) xp fn fd :
   fn \in entries ->
   get_fundef (p_funcs up) fn = Some fd ->
   let fsig := (build_sig (get_info up).2 (fn, fd)).2 in
-  exists p5 p6 info xfd,
+  exists pc p5 p6 info xfd,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info wi2i up = ok p5,
+  [/\ toec_uprog_common fresh_var_ident get_info wi2i up = ok pc,
+      toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info wi2i up = ok p5,
       explicit_init_prog mask p5 = ok p6,
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (p', info),
       get_fundef xp.(asm_funcs) fn = Some xfd,
       xfd.(asm_fd_export) &
       wkequiv_io
-        (toec_pre wi2i up xp info p8 fn fsig xfd)
+        (toec_pre wi2i up xp info p8 pc fn fsig xfd)
         (isem_ec p' fn)
         (isem_asm xp fn)
-        (toec_post wi2i up xp info p8 fn fsig xfd)].
+        (toec_post wi2i up xp info p8 pc fn fsig xfd)].
 Proof using haparams print_linearP print_sprogP print_uprogP.
   move=> hp' hxp hfn hfd fsig.
   have hinj : forall l, is_assume_label l ->
     EPreRel (wE_l := with_Error0) (wE_r := with_Error0) (rE0 := HandlerContract)
       (assume_err (Assume l)) (assume_err (Assume l)) by [].
-  have [p5 [p6 [info [h5 h6 h9 hsafe]]]] :=
+  have [pc [p5 [p6 [info [hpc h5 h6 h9 hsafe]]]]] :=
     toec_uprog_safety_tgt_src (asm_op := extended_op) (ep := ep_of_asm_e) (spp := spp_of_asm_e)
       (sip := sip_of_asm_e) (E := ErrEvent) (wE := with_Error0) (rE := HandlerContract)
       (rE_trans := HandlerContract_trans) hinj tt hp'.
   have [xfd [hxfd hexp hcomp]] :=
     it_compile_prog_to_asmP haparams print_uprogP print_sprogP print_linearP hxp hfn.
-  exists p5, p6, info, xfd; split => //.
+  exists pc, p5, p6, info, xfd; split => //.
   have hkeep :=
     wiequiv_f_default_keep (asm_op := extended_op)
       (ep := @ep_of_asm_e _ _ _ _ _ _ _ asm_e syscall_state sc_sem)
@@ -171,9 +174,9 @@ Proof using haparams print_linearP print_sprogP print_uprogP.
   (* [p'] in the semantics of EasyCrypt, its assumptions failing as any
      assertion, relates to [p'] in keep mode. *)
   have hsafe' : wkequiv_io (rE0 := HandlerContract)
-      (safety_wi_pre wi2i info (assert_facts_prog (simplify_asserts_prog p6)) fsig fn fn)
+      (safety_wi_pre wi2i info (assert_facts_prog (simplify_asserts_prog p6)) pc fsig fn fn)
       (isem_ec p' fn) (isem_unit up fn)
-      (safety_wi_post wi2i info (assert_facts_prog (simplify_asserts_prog p6)) fsig fn fn).
+      (safety_wi_post wi2i info (assert_facts_prog (simplify_asserts_prog p6)) pc fsig fn fn).
   - apply: hsafe.
     + by move=> fs1 fs h; exists fs1.
     move=> > [_ <-] _ [o2 hq1 hq2]; move: hq1; rewrite /rpostF /= => ->; exact: hq2.
@@ -225,21 +228,22 @@ Theorem toec_compiler_scalars_tgt_src entries (up p' : uprog) xp fn fd :
   all (fun ty => is_not_carr (eval_atype ty)) fd.(f_tyout) ->
   (forall x, protect fn x) ->
   let fsig := (build_sig (get_info up).2 (fn, fd)).2 in
-  exists p5 p6 xfd,
+  exists pc p5 p6 xfd,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info true up = ok p5,
+  [/\ toec_uprog_common fresh_var_ident get_info true up = ok pc,
+      toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info true up = ok p5,
       explicit_init_prog mask p5 = ok p6,
       get_fundef xp.(asm_funcs) fn = Some xfd,
       xfd.(asm_fd_export) &
       wkequiv_io
-        (toec_scalars_pre up xp p8 fn fsig xfd)
+        (toec_scalars_pre up xp p8 pc fn fsig xfd)
         (isem_ec p' fn)
         (isem_asm xp fn)
         (toec_scalars_post up xp fn fsig xfd)].
 Proof using haparams print_linearP print_sprogP print_uprogP.
   move=> hp' hxp hfn hfd htyin htyout hpr fsig.
-  have [p5 [p6 [info [xfd]]]] := toec_compiler_tgt_src hp' hxp hfn hfd.
-  move=> /= [h5 h6 h9 hxfd hexp hall]; exists p5, p6, xfd; split => //.
+  have [pc [p5 [p6 [info [xfd]]]]] := toec_compiler_tgt_src hp' hxp hfn hfd.
+  move=> /= [hpc h5 h6 h9 hxfd hexp hall]; exists pc, p5, p6, xfd; split => //.
   have [hkp hkr] :=
     dead_args_info_protected (asm_op := extended_op)
       (sip := @sip_of_asm_e _ _ _ _ _ _ _ asm_e syscall_state sc_sem) hpr h9.
@@ -251,14 +255,14 @@ Proof using haparams print_linearP print_sprogP print_uprogP.
   have hsig2 : all not_arr_ety fsig.2.
   - by rewrite /fsig; case: (fd) htyout => /= ????????; apply: not_arr_fsig.
   apply: wkequiv_io_weaken hall => //.
-  - move=> fs' t [fs [hpre hdef hty hfull]]; exists fs => //; exists fs' => //; split => //.
+  - move=> fs' t [fs [hpre hdef hpre' hty hfull]]; exists fs => //; exists fs' => //; split => //.
     exists fs'.
     + case: hpre => _ _ [hF hvs]; split => //.
       apply/mask_vals_scalarsE; last by [].
       by apply: vs_scalars hsig1 hF hvs.
     by split => //; rewrite hkeep.
   move=> fs' t fr' t' _
-    [fs [fr [_ hp3 [fsi [fri [[_ [fsm hm [hfs _]]] hp2 [frm hm' hfr] hq2]]] hq3]]].
+    [fs [fr [_ hp3 [fsi [fri [[_ _ [fsm hm [hfs _]]] hp2 [frm hm' hfr] hq2]]] hq3]]].
   have hesub ety : esubtype ety ety.
   - case: ety => //=.
     by move=> [sg|] w; rewrite ?eqxx // cmp_le_refl.

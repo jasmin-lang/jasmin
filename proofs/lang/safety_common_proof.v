@@ -107,6 +107,72 @@ Qed.
 (* ------------------------------------------------------------------------- *)
 (* Running the generated assertions                                           *)
 
+Section ASSERT_LEFT.
+
+Context {sip : SemInstrParams asm_op syscall_state}.
+#[local] Existing Instance progUnit.
+#[local] Existing Instance indirect_c.
+
+Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+Context {sem_F1 sem_F2 : sem_Fun E} {keep1 keep2 : KeepAssumes E}.
+Context {wa1 wa2 : WithAssert} {sm1 sm2 : SemMode}.
+Variable (p1 p2 : uprog) (ev : extra_val_t).
+
+Notation wequiv_k := (wequiv (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2)
+  (keep1 := keep1) (keep2 := keep2) (sem_F1 := sem_F1) (sem_F2 := sem_F2) (rE0 := rE0)
+  p1 p2 ev ev).
+
+Notation gd := (p_globs p1).
+
+(* An assertion of the left side alone, in any mode: in keep mode, an
+   assumption has to hold; any other assertion that fails is an error. *)
+Lemma wequiv_assert_left_keep (P Q : estate -> estate -> Prop) ii a :
+  (assert_allowed (wa:=wa1) -> forall s t, P s t ->
+     (isSome keep1 -> is_assume_label a.1 -> sem_eassert gd s a.2 = ok true) /\
+     (sem_eassert gd s a.2 = ok true -> Q s t)) ->
+  wequiv_k P [:: MkI ii (Cassert a)] [::] Q.
+Proof.
+  move=> h.
+  case hk: (isSome keep1 && is_assume_label a.1).
+  + move: hk => /andP [hk1 hk2]; apply wequiv_assume_left => ha s t /(h ha) [h1 h2].
+    by have := h1 hk1 hk2; split => //; apply h2.
+  apply wequiv_assert_esem_label.
+  + by case: (keep1) hk => //= _ -> _.
+  move=> s t s' hP; rewrite /sem_assert; t_xrbindP => ha b hb hbt _ <-.
+  by exists t => //; have [_ ] := h ha _ _ hP; apply; rewrite hb; case: b hb hbt.
+Qed.
+
+(* A sequence of assertions of the left side alone. *)
+Lemma wequiv_asserts_left_keep (P Q : estate -> estate -> Prop) ii (a_s : seq assertion) :
+  assert_allowed (wa:=wa1) ->
+  (forall s t, P s t ->
+     (forall a, List.In a a_s -> isSome keep1 -> is_assume_label a.1 ->
+        sem_eassert gd s a.2 = ok true) /\
+     ((forall a, List.In a a_s -> sem_eassert gd s a.2 = ok true) -> Q s t)) ->
+  wequiv_k P [seq MkI ii (Cassert a) | a <- a_s] [::] Q.
+Proof.
+  move=> ha h.
+  apply wequiv_weaken with
+    (fun s t => P s t /\ forall a, List.In a (@nil assertion) -> sem_eassert gd s a.2 = ok true) Q => //.
+  have {h} : forall s t, P s t ->
+     (forall a, List.In a a_s -> isSome keep1 -> is_assume_label a.1 ->
+        sem_eassert gd s a.2 = ok true) /\
+     ((forall a, List.In a ([::] ++ a_s) -> sem_eassert gd s a.2 = ok true) -> Q s t) by [].
+  elim: a_s [::] => [ | a0 a_s hrec] /= a_s0 h.
+  + apply wequiv_nil => s t [hP hpre]; apply: (h _ _ hP).2 => a; rewrite cats0; apply hpre.
+  rewrite -(cat0s [::]) -cat1s.
+  apply wequiv_cat with
+    (fun s t => P s t /\ forall a, List.In a (a_s0 ++ [:: a0]) -> sem_eassert gd s a.2 = ok true).
+  + apply wequiv_assert_left_keep => _ s t [hP hpre]; split.
+    + by move=> hk hl; apply: (h _ _ hP).1 hk hl; left.
+    by move=> h0; split => // a /List.in_app_iff [/hpre // | [<- // | []]].
+  apply: hrec => s t hP; split.
+  + by move=> a hin; apply: (h _ _ hP).1; right.
+  by rewrite -catA; apply: (h _ _ hP).2.
+Qed.
+
+End ASSERT_LEFT.
+
 Section SAFE_ASSERT.
 
 Context {sip : SemInstrParams asm_op syscall_state}.
@@ -114,15 +180,18 @@ Context {sip : SemInstrParams asm_op syscall_state}.
 #[local] Existing Instance indirect_c.
 
 Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {keep1 keep2 : KeepAssumes E}.
 Variable (p1 p2 : uprog) (ev : extra_val_t).
 
 Notation gd := (p_globs p1).
 
 (* [safe_assert ii scs] leaves the state untouched and establishes that every
    condition of [scs] holds, while the right-hand side does nothing. The
-   conditions are evaluated on the left, in the total mode. *)
+   conditions are evaluated on the left, in the total mode. Their label is not
+   one of the assumptions: in keep mode too, a failing one is an error. *)
 Lemma safe_assertP {wa : WithAssert} {sm1 sm2 : SemMode} R spec ii scs :
-  wequiv_rec (wa1:=wa) (wa2:=wa) (sm1:=sm1) (sm2:=sm2) p1 p2 ev ev spec R (safe_assert ii scs) [::]
+  wequiv_rec (wa1:=wa) (wa2:=wa) (sm1:=sm1) (sm2:=sm2) (keep1:=keep1) (keep2:=keep2)
+    p1 p2 ev ev spec R (safe_assert ii scs) [::]
     (fun s1 s2 => R s1 s2 /\ sem_eassert gd s1 (aands scs) = ok true).
 Proof.
   apply wkequiv_eq_pred => s1 s2 hR.
@@ -136,7 +205,7 @@ Proof.
   rewrite -/(aands (sc :: scs)).
   apply wequiv_cat with
     (fun t1 t2 => eq_init s1 s2 t1 t2 /\ sem_eassert gd s1 sc = ok true).
-  - by apply wequiv_assert_left => _ ?? [-> ->] h; split.
+  - by apply wequiv_assert_left_keep => _ ?? [-> ->]; split => // h; split.
   apply wkequiv_eq_pred => t1 t2 [[-> ->] hsc].
   apply wequiv_weaken with (eq_init s1 s2)
     (fun u1 u2 => (u1 = s1 /\ u2 = s2) /\ sem_eassert gd s1 (aands scs) = ok true).
@@ -147,6 +216,52 @@ Proof.
 Qed.
 
 End SAFE_ASSERT.
+
+Section SAME_ASSERT.
+
+Context {sip : SemInstrParams asm_op syscall_state}.
+#[local] Existing Instance progUnit.
+#[local] Existing Instance indirect_c.
+
+Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {keep : KeepAssumes E}.
+Variable (p1 p2 : uprog) (ev : extra_val_t).
+
+(* The same assertion on both sides, both in the default mode or both in keep
+   mode, where its evaluations are equal: an assumption raises the same event
+   on both sides. *)
+Lemma wequiv_assert_same {wa : WithAssert} {sm1 sm2 : SemMode} (spec : EquivSpec)
+    (P Q : estate -> estate -> Prop) ii1 ii2 lbl a1 a2 :
+  (forall inj, keep = Some inj ->
+     forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))) ->
+  (assert_allowed (wa:=wa) -> forall s t, P s t ->
+     sem_eassert (p_globs p1) s a1 = sem_eassert (p_globs p2) t a2 /\
+     (sem_eassert (p_globs p1) s a1 = ok true -> Q s t)) ->
+  wequiv_rec (wa1:=wa) (wa2:=wa) (sm1:=sm1) (sm2:=sm2) (keep1:=keep) (keep2:=keep)
+    p1 p2 ev ev spec P [:: MkI ii1 (Cassert (lbl, a1))] [:: MkI ii2 (Cassert (lbl, a2))] Q.
+Proof.
+  move=> hinj h.
+  case hk: keep hinj => [inj | ] hinj.
+  + case hl: (is_assume_label lbl).
+    + eapply wequiv_assume with (inj1 := fun T e => inr1 (inj T e))
+        (inj2 := fun T e => inr1 (inj T e)).
+      1,2: by [].
+      1,2: exact hl.
+      + by move=> l /(hinj _ erefl); apply: EPreRel_rec_inr.
+      move=> s t hP; rewrite /sem_assert /=.
+      case ha: assert_allowed => //=.
+      have [-> hQ] := h ha s t hP; split => //.
+      t_xrbindP => b hb hbt.
+      by move=> _; apply hQ; rewrite hb; case: b hb hbt.
+    apply wequiv_assert_label; first by rewrite hl.
+    move=> ha; split => // s t hP hs; have [heq hQ] := h ha s t hP.
+    by rewrite /= -heq; split => //; apply hQ.
+  apply (wequiv_assert (default1 := erefl)).
+  move=> ha; split => // s t hP hs; have [heq hQ] := h ha s t hP.
+  by rewrite /= -heq; split => //; apply hQ.
+Qed.
+
+End SAME_ASSERT.
 
 End LEMMAS.
 
@@ -253,25 +368,6 @@ Lemma assume_init_free_get (p : prog) fn fd :
 Proof.
 move=> + /get_fundef_in'; rewrite /assume_init_free_prog.
 by elim: (p_funcs p) => //= -[fn' fd'] l ih /andP [hfd' hl] [[_ <-] // | /(ih hl)].
-Qed.
-
-Lemma no_assume_init_free_c (c : cmd) : no_assume_c c -> assume_init_free_c c.
-Proof.
-apply (cmd_rect (Pr := fun ir => forall ii, no_assume_i (MkI ii ir) -> assume_init_free_i (MkI ii ir))
-  (Pi := fun i => no_assume_i i -> assume_init_free_i i)
-  (Pc := fun c => no_assume_c c -> assume_init_free_c c)) => //.
-+ by move=> ir ii /(_ ii).
-+ by move=> i c' hi hc' /andP [/hi /= -> /hc'].
-+ by move=> a ii /negPf /= ->.
-+ by move=> e c1 c2 h1 h2 ii /andP [/h1 ? /h2 ?]; apply/andP.
-by move=> al c1 e ii' c2 h1 h2 ii /andP [/h1 ? /h2 ?]; apply/andP.
-Qed.
-
-(* A program without assumptions. *)
-Lemma no_assume_init_free (p : prog) : no_assume_prog p -> assume_init_free_prog p.
-Proof.
-rewrite /no_assume_prog /assume_init_free_prog.
-by elim: (p_funcs p) => //= f l ih /andP [/no_assume_init_free_c -> /ih].
 Qed.
 
 End ASSUME_INIT.

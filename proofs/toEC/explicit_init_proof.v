@@ -6,7 +6,11 @@
    mode. The masks are fresh variables that record exactly the raw
    initialisation of the variables of the program; on the variables of the
    program the two states agree on their total reads, which is all the total
-   mode observes. *)
+   mode observes. Both programs run in keep mode: an assertion of the
+   instrumented program, an assumption in particular, evaluates as the
+   original one, and an assumption raises the same event on both sides. The
+   instrumented program tests the initialisation of no variable
+   ([explicit_init_init_free]). *)
 
 From mathcomp Require Import ssreflect ssrfun ssrbool ssralg eqtype word_ssrZ.
 Require Import psem psem_facts compiler_util explicit_init safety_common_proof.
@@ -2045,7 +2049,159 @@ have hna : ~~ is_arr_var x.
 have [s2' hw2 hst'] := same_write_step (lv := Lvar x) (v := Vint i) hst hX isT hna hw.
 by exists s2' => //; case: hst' => ? ? [? hinv]; split => //; split => //; apply: mask_inv_eq hinv => ? _ /=; SvD.fsetdec.
 Qed.
+(* The tests of initialisation on an array and on its mask read the same
+   cells: they evaluate alike. *)
+#[local] Transparent to_arr.
+Lemma to_arr_neq len n (a : WArray.array n) : n <> len -> to_arr len (Varr a) = type_error.
+Proof. by move=> hn; rewrite /to_arr; case: eqP. Qed.
+
+Lemma to_arr_not_arr len v : ~~ is_carr (type_of_val v) -> to_arr len v = type_error.
+Proof. by case: v. Qed.
+#[local] Opaque to_arr.
+
+Lemma barr_init_arr_init len n (tm t : WArray.array n) vl vn :
+  (forall i, WArray.is_initb tm i = WArray.is_init t i) ->
+  sem_opN_safety (Ois_barr_init len) [:: Varr tm; vl; vn] =
+  sem_opN_safety (Ois_arr_init len) [:: Varr t; vl; vn].
+Proof.
+move=> h; rewrite /sem_opN_safety /= /sem_opN_safety_total /=.
+case: (n =P arr_size U8 len) => hn; last by rewrite !to_arr_neq.
+subst n; rewrite !to_arrK /=.
+case: to_int => //= lo; case: to_int => //= sz.
+by rewrite /WArray.all_init (eq_all h).
+Qed.
+
+Lemma barr_init_arr_initV len v m vl vn :
+  (is_carr (type_of_val v) || is_carr (type_of_val m) -> type_of_val m = type_of_val v) ->
+  val_mask_of v m ->
+  sem_opN_safety (Ois_barr_init len) [:: m; vl; vn] =
+  sem_opN_safety (Ois_arr_init len) [:: v; vl; vn].
+Proof.
+move=> h hvm.
+case hc: (is_carr (type_of_val v) || is_carr (type_of_val m)); last first.
++ move: hc => /norP [hv hm].
+  by rewrite /sem_opN_safety /= (to_arr_not_arr _ hv) (to_arr_not_arr _ hm).
+have hty := h hc.
+clear h; move: hty hvm hc.
+case: v => [ ? | ? | n t | ? ? | ty hty0]; case: m => [ ? | ? | n' tm | ? ? | ty' hty1] //=.
++ by move=> [?]; subst n' => hvm _; apply barr_init_arr_init => i; exact (hvm i).
++ by move=> ?; subst ty'.
+by move=> ?; subst ty.
+Qed.
+
+(* An array whose initialisation is tested ([check_arr_init]) and its mask
+   evaluate alike: both fail with the same error, or both succeed, with values
+   of the same type when one of them is an array. *)
+Lemma mask_of_arrP s len e lo n :
+  no_mask (read_e e) -> check_arr_init gd (PappN_safety (Ois_arr_init len) [:: e; lo; n]) ->
+  match sem_pexpr (sm := total) true gd s e with
+  | Ok v => exists2 m, sem_pexpr (sm := total) true gd s (mask_of e) = ok m &
+      (is_carr (type_of_val v) || is_carr (type_of_val m) -> type_of_val m = type_of_val v)
+  | Error err => sem_pexpr (sm := total) true gd s (mask_of e) = Error err
+  end.
+Proof using explicit_init_ok spp.
+move=> hX; case: e hX => // [x | aa ws alen x i] hX /= hx.
+- rewrite /get_gvar; case hg: (is_glob x) hx => /= hx.
+  + move: hx; rewrite is_lvar_is_glob hg /= => /is_okP [v0 hv0].
+    have htv := type_of_get_global hv0; rewrite hv0.
+    case: (vtype (gv x)) htv => [||ws' len'|ws'] /= htv.
+    1,2,4: by eexists => //; rewrite htv.
+    eexists; first by rewrite /= /sem_opN /= truncate_word_u /=.
+    by rewrite htv.
+  have hU : Sv.In (gv x) pvars by apply: hX; rewrite read_e_var /read_gvar is_lvar_is_glob hg /=; SvD.fsetdec.
+  have [v hv [htv _]] := get_var_total_ok (evm s) (gv x).
+  rewrite is_lvar_is_glob hg /= hv.
+  have [m hm [htm _]] := get_var_total_ok (evm s) (mask (gv x)).
+  exists m.
+  + by rewrite /get_gvar is_lvar_is_glob (_ : is_glob (mask_gv x) = is_glob x) // hg.
+  rewrite htv htm (mask_type hU); case: ifP => //= hna.
+  by rewrite orbF; move: hna; rewrite /is_arr_var; case: (vtype (gv x)).
+rewrite is_lvar_is_glob in hx; rewrite (negbTE hx) /=.
+have hU : Sv.In (gv x) pvars by apply: hX; rewrite read_e_Psub /read_gvar is_lvar_is_glob (negbTE hx) /=; SvD.fsetdec.
+have [v hv [htv _]] := get_var_total_ok (evm s) (gv x).
+have [m hm [htm _]] := get_var_total_ok (evm s) (mask (gv x)).
+have hlx : is_lvar x by rewrite is_lvar_is_glob.
+have hlm : is_lvar (mask_gv x) by [].
+rewrite /on_arr_var /get_gvar hlx hlm /= hv hm /=.
+rewrite (mask_type hU) in htm.
+case hxa: (is_arr_var (gv x)) htm => /= htm; last first.
++ have hv' : ~~ is_carr (type_of_val v) by rewrite htv; move: hxa; rewrite /is_arr_var; case: (vtype (gv x)).
+  have hm' : ~~ is_carr (type_of_val m) by rewrite htm.
+  by case: v hv htv hv' => //=; case: m hm htm hm'.
+have /is_aarrP [ws' [len' hty]] := hxa.
+move: htv htm; rewrite hty /=.
+case: v hv => //= [n0 t | ty hty0] hv htv; last by subst ty.
+case: m hm => //= [n1 tm | ty' hty1] hm htm; last by subst ty'.
+by case: (Let x := sem_pexpr true gd s i in to_int x) => //= z; eexists.
+Qed.
+
+(* The test of the initialisation of an array evaluates on its mask as on the
+   array. *)
+Lemma arr_init_aE X s1 s2 len e lo n :
+  mask_st_ex X s1 s2 -> no_mask (read_es [:: e; lo; n]) ->
+  check_arr_init gd (PappN_safety (Ois_arr_init len) [:: e; lo; n]) ->
+  sem_eassert gd s1 (PappN_safety (Ois_barr_init len) [:: mask_of e; lo; n]) =
+  sem_eassert gd s2 (PappN_safety (Ois_arr_init len) [:: e; lo; n]).
+Proof using explicit_init_ok spp.
+move=> hst hXs hc; have [hscs hmem hvm] := hst.
+have hsame : forall e0, no_mask (read_e e0) ->
+    sem_pexpr (sm := total) true gd s2 e0 = sem_pexpr (sm := total) true gd s1 e0.
+- by move=> e0 h0; symmetry; apply: prog_eq_sem_pexpr => //; exact: hvm.1.
+have hXe : no_mask (read_e e) by apply: no_maskI hXs; rewrite !read_es_cons; SvD.fsetdec.
+have hXl : no_mask (read_e lo) by apply: no_maskI hXs; rewrite !read_es_cons; SvD.fsetdec.
+have hXn : no_mask (read_e n) by apply: no_maskI hXs; rewrite !read_es_cons; SvD.fsetdec.
+simpl sem_eassert.
+rewrite (hsame e hXe) (hsame lo hXl) (hsame n hXn).
+have := mask_of_arrP s1 hXe hc.
+case hv: (sem_pexpr (sm := total) true gd s1 e) => [v | err] /=; last by move=> ->.
+move=> [m hm hty]; rewrite hm /=.
+case: (sem_pexpr (sm := total) true gd s1 lo) => [vl | ?] //=.
+case: (sem_pexpr (sm := total) true gd s1 n) => [vn | ?] //=.
+apply: barr_init_arr_initV hty _.
+exact: mask_ofP hXe (fun y hy => mask_vm_self hvm hy) hv hm.
+Qed.
+
+(* In a function body, the assertions of the instrumented program evaluate as
+   the original ones. *)
+Lemma explicit_init_aE s1 s2 a :
+  mask_st s1 s2 -> no_mask (read_eassert a) -> check_arr_init gd a ->
+  sem_eassert gd s1 (explicit_init_body_a mask a) = sem_eassert gd s2 a.
+Proof using explicit_init_ok spp.
+move=> hst; have [hscs hmem hvm] := hst.
+have hs : forall e0, no_mask (read_e e0) ->
+    sem_pexpr (sm := total) true gd s1 e0 = sem_pexpr (sm := total) true gd s2 e0.
+- by move=> e0 h0; apply: prog_eq_sem_pexpr => //; exact: hvm.1.
+elim: a => [e | o es | x | e1 e2 | a1 ih1 a2 ih2] hX hc.
+- by rewrite /= hs.
+- have heqs : mapM (sem_pexpr (sm := total) true gd s1) es = mapM (sem_pexpr (sm := total) true gd s2) es.
+  + by apply: (prog_eq_sem_pexprs (sm2 := total)) hvm.1 hmem.
+  have hunch : forall o', sem_eassert gd s1 (PappN_safety o' es) = sem_eassert gd s2 (PappN_safety o' es).
+  + by move=> o'; rewrite /= heqs.
+  case: o hX hc => len hX hc; last by rewrite [explicit_init_body_a _ _]/= hunch.
+  case: es hunch heqs hX hc => [|e [|lo [|n [|? ?]]]] hunch heqs hX hc;
+    try by rewrite [explicit_init_body_a _ _]/= hunch.
+  by apply: arr_init_aE hst _ hc; move: hX; rewrite read_eassert_PappN.
+- have hxU : Sv.In x pvars by apply: hX; rewrite read_eassert_Pis_var_init; SvD.fsetdec.
+  rewrite /= /is_var_init; case ha: (is_arr_var x) => /=.
+  + by rewrite arr_defined.
+  case: hvm => _ [hinv _].
+  have := hinv x hxU; rewrite ha => /(_ isT) /=.
+  by rewrite /get_gvar /= /get_var => ->.
+- rewrite /= !hs ?hmem //; apply: no_maskI hX; rewrite read_eassert_Pis_mem_init; SvD.fsetdec.
+move: hc => /= /andP [hc1 hc2].
+have hX1 : no_mask (read_eassert a1) by apply: no_maskI hX; rewrite read_eassert_Pand; SvD.fsetdec.
+have hX2 : no_mask (read_eassert a2) by apply: no_maskI hX; rewrite read_eassert_Pand; SvD.fsetdec.
+by rewrite /= (ih1 hX1 hc1) (ih2 hX2 hc2).
+Qed.
+
 Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+
+(* Both programs run in keep mode: a failing assumption raises the event
+   [inj (Assume l)], related to itself. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+#[local] Instance keep_inj : KeepAssumes E | 0 := Some inj.
 
 Notation wequiv_m := (wequiv_rec (sm1 := total_init) (sm2 := total) pm p ev ev mask_spec).
 
@@ -2160,21 +2316,18 @@ move=> s1 s2 s1' hst; apply: (res_masksP hst hvar hXv).
 move=> y _ hy; case: hst => _ _ [_ hinv].
 by apply: (mask_inv_var_init hinv); [SvD.fsetdec | apply: hXv].
 Qed.
-(* An assertion reads the masks in place of the initialisation. *)
+(* An assertion reads the masks in place of the initialisation, and evaluates
+   as the original one: an assumption raises the same event. *)
 Lemma assert_instrP ii lbl a :
   no_mask (vars_I (MkI ii (Cassert (lbl, a)))) -> check_arr_init gd a ->
   wequiv_m mask_st (explicit_init_i mask (MkI ii (Cassert (lbl, a)))) [:: MkI ii (Cassert (lbl, a))] mask_st.
-Proof using assert_allowed_wa explicit_init_ok spp.
+Proof using explicit_init_ok hinj spp.
 move=> hX hc.
 have {hX} hXa : no_mask (read_eassert a) by apply: no_maskI hX; rewrite /vars_I read_Ii write_Ii read_i_assert write_i_assert; SvD.fsetdec.
-apply wequiv_assert => _; split => // s1 s2 hst h; split => //.
-apply: (explicit_init_aP hst hXa hc _ h) => x hxr /=; rewrite /is_var_init.
-case ha: (is_arr_var x); first by move=> _; apply: arr_defined; move: ha; rewrite /is_arr_var.
-move=> /=; rewrite /get_gvar /= /get_var; t_xrbindP => _ hm.
-case: hst => _ _ [_ [hinv _]].
-have hxa : ~~ is_arr_var x by rewrite ha.
-by have /= := hinv x (hXa _ hxr) hxa; rewrite hm => -[<-].
+apply wequiv_assert_same; first by move=> _ [<-]; exact: hinj.
+by move=> _ s1 s2 hst; split => //; apply: explicit_init_aE.
 Qed.
+
 Let Pi (i : instr) :=
   no_mask (vars_I i) -> check_i gd i = ok tt -> wequiv_m mask_st (explicit_init_i mask i) [:: i] mask_st.
 Let Pr (ir : instr_r) := forall ii, Pi (MkI ii ir).
@@ -2183,7 +2336,7 @@ Let Pc (c : cmd) :=
 
 (* The body of a function. *)
 Lemma explicit_init_cP c : Pc c.
-Proof using assert_allowed_wa explicit_init_ok spp.
+Proof using assert_allowed_wa explicit_init_ok hinj spp.
 apply: (cmd_rect (Pr := Pr) (Pi := Pi) (Pc := Pc)) => //.
 - by move=> _ _; apply wequiv_nil.
 - move=> i c0 hi hc hX; rewrite /allM /=; t_xrbindP => hci hcc.
@@ -2236,7 +2389,7 @@ Qed.
 Lemma explicit_init_callP fn :
   wiequiv_f (sm1 := total_init) (sm2 := total) p' p ev ev
     (rpreF (eS := mask_spec)) fn fn (rpostF (eS := mask_spec)).
-Proof using assert_allowed_wa explicit_init_ok spp.
+Proof using assert_allowed_wa explicit_init_ok hinj spp.
 have [-> _ _ hchk] := explicit_init_okE.
 apply wequiv_fun_ind_wa => {}fn _ fs1 fs2 [<- hfs] fd1.
 rewrite get_map_prog; case hfd: get_fundef => [fd | ] //= [<-].
@@ -2261,6 +2414,55 @@ exists s21 => //; exists (fun s1 s2 => s1 = s11 /\ s2 = s21), mask_st; split => 
   by rewrite /is_arr_var; case: (vtype x) => // ??; case: Sv.mem.
 - by move=> s1 s2 fr1 hst' hfin; apply: finalize_maskP hst' hXr hfin.
 by have [_ _ hv] := hfs; move=> fr1 fr2 hfr; apply: explicit_init_postP hv hfr.
+Qed.
+
+(* ------------------------------------------------------------------------- *)
+(* The instrumented program tests the initialisation of no variable           *)
+
+(* An assertion rewritten has no [Pis_var_init]. *)
+Lemma explicit_init_a_no_var_init var_init a : no_var_init (explicit_init_a mask var_init a).
+Proof.
+elim: a => //= [[len | len] [ | e [ | lo [ | n [ | ? ?]]]] | a1 -> a2 ->] //.
+Qed.
+
+Lemma explicit_init_c_init_free c : assume_init_free_c (explicit_init_c mask c).
+Proof using explicit_init_ok spp.
+apply (cmd_rect (Pr := fun ir => forall ii, assume_init_free_c (explicit_init_i mask (MkI ii ir)))
+  (Pi := fun i => assume_init_free_c (explicit_init_i mask i))
+  (Pc := fun c => assume_init_free_c (explicit_init_c mask c))) => //.
+- move=> i c0 hi hc; rewrite /explicit_init_c /= -/(explicit_init_c mask c0).
+  have -> : (explicit_init_i mask i ++ explicit_init_c mask c0)%list = explicit_init_i mask i ++ explicit_init_c mask c0 by [].
+  by rewrite /assume_init_free_c all_cat; apply/andP.
+- move=> x tg ty e ii; have := explicit_init_simple (i := MkI ii (Cassgn x tg ty e)) isT.
+  by apply: sub_all => -[? []].
+- move=> xs t o es ii; have := explicit_init_simple (i := MkI ii (Copn xs t o es)) isT.
+  by apply: sub_all => -[? []].
+- move=> xs o es ii; have := explicit_init_simple (i := MkI ii (Csyscall xs o es)) isT.
+  by apply: sub_all => -[? []].
+- by move=> [lbl a] ii; rewrite /assume_init_free_c /= explicit_init_a_no_var_init implybT.
+- move=> e c1 c2; rewrite /assume_init_free_c /explicit_init_c /= => h1 h2 ii.
+  by rewrite h1 h2.
+- by move=> x dir lo hi c0; rewrite /assume_init_free_c /explicit_init_c /= => -> ii.
+- by move=> al c1 e info c2; rewrite /assume_init_free_c /explicit_init_c /= => -> -> ii.
+move=> xs fn es ii; rewrite /assume_init_free_c /=.
+elim: xs => //= lv xs ih.
+have -> : (explicit_init_out mask ii lv true ++ List.flat_map ((explicit_init_out mask ii)^~ true) xs)%list =
+  explicit_init_out mask ii lv true ++ List.flat_map ((explicit_init_out mask ii)^~ true) xs by [].
+rewrite all_cat ih andbT.
+by case: lv => //= x; case: is_arr_var.
+Qed.
+
+(* No assertion of the instrumented program, an assumption in particular,
+   tests the initialisation of a variable. *)
+Lemma explicit_init_init_free : assume_init_free_prog p'.
+Proof using explicit_init_ok spp.
+have [-> _ _ _] := explicit_init_okE.
+rewrite /assume_init_free_prog /map_prog /=; elim: (p_funcs p) => //= -[fn fd] l ih /=; rewrite ih andbT.
+case: fd => fi ci tin params c tout res fev /=.
+have := explicit_init_c_init_free c; rewrite /assume_init_free_c all_cat => ->; rewrite andbT /init_masks.
+elim: Sv.elements => //= x xs ih'.
+rewrite all_cat ih' andbT.
+by case: vtype => //= *; case: Sv.mem.
 Qed.
 
 End EXPLICIT_INIT_PROOF.

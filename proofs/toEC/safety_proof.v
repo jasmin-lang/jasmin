@@ -2,7 +2,8 @@
 
    The instrumented program, run in the total mode (the semantics EasyCrypt
    implements) and with assertions enabled, refines the original program run in
-   the partial mode. *)
+   the partial mode. Both run in keep mode: the assumptions of the source, which
+   the pass copies, raise the same events on both sides. *)
 
 From mathcomp Require Import ssreflect ssrfun ssrbool ssralg eqtype ssrnat word_ssrZ.
 Require Import psem psem_facts compiler_util safety safety_common_proof.
@@ -31,6 +32,13 @@ Context
 #[local] Existing Instance withassert.
 
 Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+
+(* Both programs run in keep mode: a failing assumption raises the event
+   [inj (Assume l)], related to itself. *)
+Context (inj : forall T, AssumeEvent T -> E T)
+  (hinj : forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj _ (Assume l)) (inj _ (Assume l))).
+
+#[local] Instance keep_inj : KeepAssumes E | 0 := Some inj.
 
 Variable (p : uprog) (ev : extra_val_t).
 
@@ -501,7 +509,7 @@ Hypothesis check_dest_body :
 Lemma safety_callP_aux fn :
   wiequiv_f (sm1 := total) (sm2 := partial) psc p ev ev
     (rpreF (eS:=eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using check_dest_body get_global_arr_init.
+Proof using E E0 Pe Qe asm_op assert_allowed_wa ep ev get_global_arr_init hinj inj p psc rE sip spp syscall_state wE wa.
   apply wequiv_fun_ind_wa => {}fn _ fs _ [<- <-] fd hgetsc.
   have : exists fd2, get_fundef (p_funcs p) fn = Some fd2 /\ fd = sc_fun fd2.
   + move: hgetsc; rewrite /psc get_map_prog /=.
@@ -547,7 +555,9 @@ Proof using check_dest_body get_global_arr_init.
         [seq MkI rii (Cassert (safety_lbl, e)) | e <- List.flat_map sc_var fres] =
         [seq MkI rii (Cassert a) | a <- [seq (safety_lbl, e) | e <- List.flat_map sc_var fres]].
       + by rewrite -map_comp.
-      apply wequiv_asserts_left => // si s hst ha; split => // x hx.
+      apply wequiv_asserts_left_keep => // si s hst; split.
+      + by move=> _ /List.in_map_iff [? [<- _]].
+      move=> ha; split => // x hx.
       case harr: (is_arr_var x).
       + move: harr => /is_aarrP [ws [len htx]].
         by apply: (arr_isdef si (x := mk_lvar x) (len := arr_size ws len)); rewrite /= htx.
@@ -628,8 +638,8 @@ Proof using check_dest_body get_global_arr_init.
                    (aands (sc_lvals xs)) = ok true by rewrite sc_lvals_vars.
       by rewrite (sc_lvalsP (fun _ => hvar) hsc hws); exists sf.
 
-    + move=> a ii _; apply wequiv_assert => /= _; split => //.
-      by move=> si s [hst _]; have ? := estate_eq hst; subst si.
+    + move=> [lbl a] ii; apply wequiv_assert_same; first by move=> _ [<-]; exact: hinj.
+      by move=> _ si s [hst _]; have ? := estate_eq hst; subst si.
 
     + move=> e c1 c2 hc1 hc2 ii /=; t_xrbindP => /hc1{}hc1 /hc2{}hc2.
       apply wequiv_if.
@@ -699,8 +709,8 @@ Lemma safety_callP psc2 :
   forall fn,
   wiequiv_f (sm1 := total) (sm2 := partial) psc2 p ev ev
     (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof using.
-  rewrite /sc_prog; t_xrbindP => hall hfuns <- fn.
+Proof using E E0 asm_op assert_allowed_wa ep ev hinj inj p rE sip spp syscall_state wE wa.
+  rewrite /sc_prog; t_xrbindP => hall <- fn.
   apply safety_callP_aux.
   + move=> x len t /get_globalI [gv] [hget hgv hty].
     Opaque ziota.
