@@ -4,18 +4,18 @@ Require Import expr compiler_util normalize_calls safety_common.
 
 Local Open Scope seq_scope.
 
-(* ** The contracts of the functions as assertions
+(* ** The contracts of the functions as assertions and assumptions
 
    The semantics evaluates the precondition of a function at each call, in a
    state where only the parameters of the contract are bound, to the
    arguments of the call; and its postcondition on return, in a state where the
    parameters of the contract are bound to the arguments of the call and its
    results to the results of the function. The pass makes these checks
-   assertions of the program, in two places.
+   assertions and assumptions of the program, in two places.
 
    In the body of a function with a contract:
 
-     iparams := params;  assert pre;  body;  ires := res;  assert post
+     iparams := params;  assume pre;  body;  ires := res;  assert post
 
    The parameters hold the arguments of the call, truncated to the types of the
    parameters, as the contract sees them. The variables of the contract are
@@ -24,7 +24,7 @@ Local Open Scope seq_scope.
 
    Around a call [xs = f(es)] to a function [f] with a contract, in the caller:
 
-     ip := es;  assert pre[iparams := ip];  xs = f(ip);  assert post[iparams := ip, ires := xs]
+     ip := es;  assert pre[iparams := ip];  xs = f(ip);  assume post[iparams := ip, ires := xs]
 
    The arguments are copied into fresh variables [ip]: the call may write a
    variable they read, and the postcondition reads the arguments. The call
@@ -36,10 +36,15 @@ Local Open Scope seq_scope.
    variable. The variables of the contract are renamed in its assertions, which
    read no other local variable.
 
-   Both places check what the semantics of the contracts checks, on the same
-   values: a program whose contracts are not evaluated, but whose assertions
-   are, behaves as the source whose contracts are. The contracts are kept: the
-   extraction prints them as the specifications of the functions. *)
+   The callers prove the precondition and the callee uses it; the callee
+   proves the postcondition and the callers use it. Each condition is thus
+   checked once and assumed once, on the same values as the semantics of the
+   contracts: a program whose contracts are not evaluated, but whose
+   assertions are, behaves as the source whose contracts are. The assumptions
+   carry the label [contracts_lbl]; the source uses no label of the
+   assumptions, neither in its code nor in the preconditions of its
+   contracts. The contracts are kept: the extraction prints them as the
+   specifications of the functions. *)
 
 Module Import E.
 
@@ -58,6 +63,10 @@ Module Import E.
 
   Definition unknown_fun_error (ii : instr_info) :=
     pp_internal_error_s_at pass ii "call to an unknown function".
+
+  Definition assume_label_error :=
+    pp_internal_error_s pass
+      "an assertion of the source uses a label reserved for the assumptions".
 
 End E.
 
@@ -126,6 +135,9 @@ Definition assert_all ii (asrts : assertions) : cmd :=
    contract. *)
 Definition ensures_assertion (a : assertion) : assertion := (ensures_lbl, a.2).
 
+(* The assumption of a condition of a contract. *)
+Definition assume_assertion (a : assertion) : assertion := (contracts_lbl, a.2).
+
 (* A fresh variable of the type of [x], named after it. The tally is the number
    of auxiliary variables already generated in the function: two copies of the
    same instruction receive distinct names from the memoising oracle. *)
@@ -187,7 +199,7 @@ Definition call_with_contract ii (X acc : Sv.t) (lvs : lvals) (f : funname)
       copy_es ii rp.2 tyin es
       ++ assert_all ii (map (rename_assertion mpre) ci.(f_pre))
       ++ MkI ii (Ccall [seq Lvar x | x <- rd.2] f [seq Plvar x | x <- rp.2])
-      :: assert_all ii (map ensures_assertion (map (rename_assertion mpost) ci.(f_post)))).
+      :: assert_all ii (map assume_assertion (map (rename_assertion mpost) ci.(f_post)))).
 
 Context (p : _uprog).
 
@@ -242,7 +254,7 @@ Definition contracts_to_asserts_fd (fd : ufundef) : cexec ufundef :=
     let ii := if body is MkI ii _ :: _ then ii else dummy_instr_info in
     ok (with_body fd
           (copy_es ii ci.(f_iparams) fd.(f_tyin) (map Plvar fd.(f_params))
-           ++ assert_all ii ci.(f_pre)
+           ++ assert_all ii (map assume_assertion ci.(f_pre))
            ++ body
            ++ copy_es ii ci.(f_ires) fd.(f_tyout) (map Plvar fd.(f_res))
            ++ assert_all ii (map ensures_assertion ci.(f_post))))
@@ -270,7 +282,16 @@ Definition check_contract (fd : ufundef) : cexec unit :=
       E.contract_error
   else ok tt.
 
+(* The source uses no label of the assumptions: neither its code nor the
+   preconditions of its contracts, which the callers check. *)
+Definition no_assume_pre (fd : ufundef) : bool :=
+  if fd.(f_contract) is Some ci then all (fun a => ~~ is_assume_label a.1) ci.(f_pre)
+  else true.
+
 Definition contracts_to_asserts_prog : cexec _uprog :=
+  Let _ := assert (no_assume_prog (pT := progUnit) p
+                   && all (fun f => no_assume_pre f.2) p.(p_funcs))
+             E.assume_label_error in
   Let _ := allM (fun f => add_funname f.1 (add_finfo f.2.(f_info) (check_contract f.2)))
                 p.(p_funcs) in
   Let funcs := map_cfprog contracts_to_asserts_fd (p_funcs p) in

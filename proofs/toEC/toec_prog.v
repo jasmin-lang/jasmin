@@ -33,8 +33,10 @@ Definition toec_uprog (wi2i : bool) (p : _uprog) : cexec _uprog :=
   ok (drop_asserts_prog (pT := progUnit) p).
 
 (* The extraction for safety. After the common passes, the contracts become
-   assertions: the postcondition of a callee reads the results of the call,
-   which are in distinct variables. The safety conditions are added next, so
+   assertions and assumptions, each condition checked on one side of a call
+   and assumed on the other: the postcondition of a callee reads the results
+   of the call, which are in distinct variables; the source may not use the
+   labels of the assumptions. The safety conditions are added next, so
    that they describe the instructions that are extracted, those of the
    contracts included. [sc_prog] puts the conditions of a loop
    [while {c1} e {c2}] in [c1], which EasyCrypt does not have: [toec_while]
@@ -43,8 +45,7 @@ Definition toec_uprog (wi2i : bool) (p : _uprog) : cexec _uprog :=
    are simplified with what holds where they are ([simplify_asserts]): the
    constants, among them the masks of the scalars, and the masks of the arrays
    known to be full, the proved conjuncts of a postcondition becoming an
-   assumption (the source has none: its assertions may not use the labels
-   of the assumptions); then the conjuncts that an earlier assertion
+   assumption; then the conjuncts that an earlier assertion
    establishes are removed ([assert_facts]). The result is type checked
    ([check_prog]): [dead_args] is correct on a well typed program. Last, the
    code that computes nothing used is removed, with the parameters and the
@@ -57,11 +58,6 @@ Definition toec_uprog (wi2i : bool) (p : _uprog) : cexec _uprog :=
    assertions, not its contracts. *)
 Context (fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
 
-(* The labels of the assumptions ([assume_labels]) are reserved to the passes
-   that insert them. *)
-Definition assume_label_error :=
-  pp_internal_error_s "toEC" "an assertion of the source uses a label reserved for the assumptions".
-
 Definition toec_uprog_safety (wi2i : bool) (mask : var -> var)
     (protect : funname -> var -> bool)
     (dead_info : (funname -> var -> bool) -> _uprog ->
@@ -72,7 +68,6 @@ Definition toec_uprog_safety (wi2i : bool) (mask : var -> var)
   Let p := sc_prog p in
   let p := toec_while_prog (pT := progUnit) p in
   Let p := explicit_init_prog mask p in
-  Let _ := assert (no_assume_prog (pT := progUnit) p) assume_label_error in
   let p := assert_facts_prog (simplify_asserts_prog p) in
   Let _ := check_prog p in
   dead_args_prog protect (dead_info protect) p.

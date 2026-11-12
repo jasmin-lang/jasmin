@@ -116,21 +116,30 @@ introduce them.
   default mode through the hypothesis `IsDefaultMode`. The rules for the
   labels that are not assumptions are generic in the mode
   (`wequiv_assert_label`).
-- **Composition** (done). `no_assume_prog` is decidable on the code;
-  `wiequiv_f_keep_none` relates a program without assumptions to itself in
-  any pair of modes, so `wiequiv_f_lift_tgt`/`_src` lift the judgements of
-  the passes proved in the default mode, and transitivity gives
-  `wiequiv_f (keep := Some inj) Pn P` for the chain. The EasyCrypt
-  hypothesis is `safe_f (keep := Some inj) Pn` (no error, assumption events
-  allowed); `wiequiv_f_safe_f` gives `safe_f (keep := Some inj) P`, and
-  `safe_f_keep_none` the default-mode safety of `P`, since `P` has no
-  assumption. Still to do: the instantiation in `toec_safety_proof.v`.
+- **Composition** (done). The passes from `contracts_to_asserts` to
+  `dead_args` are proved in keep mode on both sides, but
+  `contracts_to_asserts`, whose source has no assumption
+  (`no_assume_prog` and the preconditions of the contracts, checked by
+  the pass), in the default mode: transitivity gives
+  `wiequiv_f (keep := Some inj) Pn P` for the chain. The relation between
+  the arguments requires the precondition of the source of
+  `contracts_to_asserts` (`safety_spec`): the assumption of the
+  precondition at the entry of a function holds on these arguments only.
+  The EasyCrypt hypothesis is `safe_f (keep := Some inj) Pn`;
+  `wiequiv_f_safe_f` gives the safety of `P` on the arguments that
+  satisfy its precondition (`toec_uprog_safety_safe_all`, the trivial
+  specification).
+- **Policy of `contracts_to_asserts`** (done). The callers prove the
+  precondition (an assertion with the label of the contract) and the
+  callee assumes it at its entry; the callee proves the postcondition (an
+  assertion `ensures_lbl` at its exit) and the callers assume it after
+  the call. The assumptions carry `contracts_lbl`.
 - **Policy of `simplify_asserts`** (done). Inserting an assumption and
   inserting nothing have the same proof obligation, so the choice is a
   policy of the pass (`assume_for`) with no effect on its proof: only the
   postconditions. `contracts_to_asserts` gives the label `ensures_lbl` to
-  the assertions it generates for a postcondition (at the exit of the
-  callee and after a call in the caller); every assertion is handled
+  the assertions it generates for a postcondition, at the exit of the
+  callee; every assertion is handled
   conjunct by conjunct, and for a postcondition the pass emits `assume
   (proved conjuncts); assert (remaining conjuncts)`, the assumption with
   the label `simplify_asserts_lbl`, so that `wp` through `if (!post) raise
@@ -139,8 +148,9 @@ introduce them.
   of the fixpoint (`Afull x` gives `is_barr_init x 0 len`, `Ainit l` a
   conjunction on its intervals, `Aconst c` gives `x = c`), remain an option
   for a remaining assertion that needs a fact of the analysis, not done.
-- **Passes after `simplify_asserts`** (done). `assert_facts` and
-  `dead_args` run on programs with assumptions, so their judgements are in
+- **Passes after `contracts_to_asserts`** (done). `sc_prog`,
+  `toec_while`, `explicit_init`, `assert_facts` and `dead_args` run on
+  programs with assumptions, so their judgements are in
   keep mode on both sides; they copy an assumption (`wequiv_assume`) and
   `assert_facts` takes its facts. `dead_args` needs the invariant
   `assume_init_free_prog`: no assumption tests the initialisation of a
@@ -148,8 +158,11 @@ introduce them.
   initialised implies source initialised", because the pass removes the
   copies `x := x` even when `x` is live and such a copy initialises `x` in
   the mode `total_init`; an assumption `is_var_init x` could then fail in
-  the target and hold in the source. The invariant holds since `simpl_a`
-  never proves `Pis_var_init`. A `dead_code` that keeps such copies in
+  the target and hold in the source. The invariant holds since
+  `explicit_init` leaves no `Pis_var_init` (`explicit_init_init_free`) and
+  `simpl_a` never proves one. `explicit_init` rewrites the assumptions as
+  the other assertions, and its rewriting evaluates exactly as the
+  original (`explicit_init_aE`). A `dead_code` that keeps such copies in
   `total_init` would remove the invariant.
 - **Printer** (done). Two exceptions, `Assertion_failure` and
   `Assumption_failure`, the label deciding which one `ec_assert` raises;
@@ -159,7 +172,7 @@ introduce them.
 - **Infrastructure kept.** Every lemma of the logic files has a user:
   `hoare_assume` and `hoare_assert_label` build `hoare_assert_any`, which
   `it_writeP` needs in every mode; the relations `assume_rels` and the
-  lemmas lifting a judgement by `no_assume_prog` (`LIFT`) had none and are
-  gone, the chain composing `wiequiv_f_keep_none` itself. The EasyCrypt
+  lemmas lifting a judgement by `no_assume_prog` (`LIFT`, then
+  `wiequiv_f_keep_none`) had none and are gone. The EasyCrypt
   hypothesis is `safe_f (keep := Some inj)` with `inj` and `rE` abstract;
   the Hoare form with `InvErr` true on the assumption labels is not used.
