@@ -700,21 +700,20 @@ elim: l S => //= c l ih S hS h; apply: ih; first exact: learn_aP hS (h c (or_int
 by move=> c' hc'; apply h; right.
 Qed.
 
-(* The conjuncts that the facts prove hold; so do the others when their
-   simplifications hold. *)
+(* The conjuncts hold when the simplifications of those that the facts do not
+   prove hold. *)
 Lemma simpl_conjunctsP S s cs :
   ahold S s ->
-  (forall c, List.In c (simpl_conjuncts S cs).1 -> holds gd s c) /\
-  ((forall c, List.In c (simpl_conjuncts S cs).2 -> holds gd s c) ->
-   forall c, List.In c cs -> holds gd s c).
+  (forall c, List.In c (simpl_conjuncts S cs) -> holds gd s c) ->
+  forall c, List.In c cs -> holds gd s c.
 Proof.
-move=> hS; elim: cs => //= c cs [ih1 ih2].
+move=> hS; elim: cs => //= c cs ih.
 have := simpl_aP hS (a := c).
-case: simpl_a => [c' | ] /= h; split => //.
-+ move=> hr c0 [<- | /(ih2 (fun c1 h1 => hr c1 (or_intror h1)))] //.
-  exact: h (hr c' (or_introl erefl)).
-+ by move=> c0 [<- | /ih1] //; apply: h.
-by move=> hr c0 [<- | /(ih2 hr)] //; apply: h.
+case: simpl_a => [c' | ] /= h hr c0 [<- | hin].
++ exact: h (hr c' (or_introl erefl)).
++ exact: ih (fun c1 h1 => hr c1 (or_intror h1)) c0 hin.
++ exact: h I.
+exact: ih hr c0 hin.
 Qed.
 
 (* ------------------------------------------------------------------------- *)
@@ -1119,20 +1118,6 @@ Lemma simpl_i_whileE S ii a c1 e ii_w c2 : simpl_i S (MkI ii (Cwhile a c1 e ii_w
   (s1, [:: MkI ii (Cwhile a c1 e ii_w c2)]).
 Proof. by []. Qed.
 
-(* A proved conjunct tests the initialisation of no variable. *)
-Lemma simpl_a_none S a : simpl_a S a = None -> no_var_init a.
-Proof.
-elim: a => //= a1 h1 a2 h2.
-case: (simpl_a S a1) h1 => [? | ] h1; case: (simpl_a S a2) h2 => [? | ] h2 //= _.
-by rewrite h1 // h2.
-Qed.
-
-Lemma simpl_conjuncts_proved S cs : all no_var_init (simpl_conjuncts S cs).1.
-Proof.
-elim: cs => //= c cs ih; have := @simpl_a_none S c.
-by case: simpl_a => [? | ] //= /(_ erefl) ->.
-Qed.
-
 (* The assumptions that the pass inserts test the initialisation of no
    variable. *)
 Lemma simpl_c_init_free c S :
@@ -1150,12 +1135,7 @@ move: c S; apply (cmd_rect
   by rewrite /assume_init_free_c all_cat; apply/andP.
 + move=> [lbl a] ii S /= ha; case: ifP => hl.
   + by rewrite /assume_init_free_c /= andbT.
-  have := simpl_conjuncts_proved S (conjuncts a).
-  case: simpl_conjuncts => proved remaining /= hpr.
-  rewrite /assume_init_free_c all_cat; apply/andP; split.
-  + case: proved hpr => [ | c cs] //= /andP [hc hcs]; case: assume_for => //=.
-    by rewrite no_var_init_mk_and hc hcs.
-  by case: remaining => [ | c cs] //=; rewrite hl.
+  by case: (simpl_conjuncts S (conjuncts a)) => [ | c cs] //=; rewrite hl.
 + move=> e c1 c2 hc1 hc2 ii S /= /andP [/(hc1 S) {}hc1 /(hc2 S) {}hc2].
   case: simpl_c hc1 => S1 c1' /= hc1; case: simpl_c hc2 => S2 c2' /= hc2.
   by rewrite /assume_init_free_c /= andbT; apply/andP.
@@ -1331,24 +1311,16 @@ case: ifP => hl.
   move=> s _ [<- hS]; split => // h; split => //; apply: learn_aP hS _.
   by move: h; rewrite /sem_assert /=; t_xrbindP => -[] // ->.
 have hP : forall s, ahold gd S s ->
-  (forall c, List.In c (simpl_conjuncts S (conjuncts a)).1 -> holds gd s c) /\
-  ((forall c, List.In c (simpl_conjuncts S (conjuncts a)).2 -> holds gd s c) ->
-   forall c, List.In c (conjuncts a) -> holds gd s c).
-+ by move=> s hS; apply: simpl_conjunctsP.
-case: simpl_conjuncts hP => proved remaining /= hP.
-rewrite -[[:: MkI ii (Cassert (lbl, a))]]cat0s.
-eapply (wequiv_cat (R := R S)).
-+ case: proved hP => [ | c cs] hP; first by eapply wequiv_nil.
-  case: assume_for; last by eapply wequiv_nil.
-  eapply wequiv_assume_left => _ s _ [<- hS]; split => //.
-  by apply/mk_andP; apply: (hP s hS).1.
-case: remaining hP => [ | c cs] hP.
+  (forall c, List.In c (simpl_conjuncts S (conjuncts a)) -> holds gd s c) ->
+  forall c, List.In c (conjuncts a) -> holds gd s c.
++ by move=> s hS; exact: simpl_conjunctsP.
+case: (simpl_conjuncts S (conjuncts a)) hP => [ | c cs] hP.
 + eapply wequiv_assert_right => s _ [<- hS]; split => //.
-  have ha : holds gd s a by apply/conjunctsP; apply: (hP s hS).2 => ? [].
+  have ha : holds gd s a by apply/conjunctsP; apply: (hP s hS) => ? [].
   by rewrite /sem_assert /= ha.
 eapply wequiv_assert_label; first by rewrite hl.
 move=> _; split => // s _ [<- hS] /= /mk_andP hr; split.
-+ by apply/conjunctsP; apply: (hP s hS).2.
++ by apply/conjunctsP; apply: (hP s hS).
 by split => //; apply: (learn_asP (l := c :: cs) hS hr).
 Qed.
 

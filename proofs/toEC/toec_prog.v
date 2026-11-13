@@ -44,8 +44,7 @@ Definition toec_uprog (wi2i : bool) (p : _uprog) : cexec _uprog :=
    explicit ([explicit_init], with the masks given by [mask]); the assertions
    are simplified with what holds where they are ([simplify_asserts]): the
    constants, among them the masks of the scalars, and the masks of the arrays
-   known to be full, the proved conjuncts of a postcondition becoming an
-   assumption; then the conjuncts that an earlier assertion
+   known to be full; then the conjuncts that an earlier assertion
    establishes are removed ([assert_facts]). The result is type checked
    ([check_prog]): [dead_args] is correct on a well typed program. Last, the
    code that computes nothing used is removed, with the parameters and the
