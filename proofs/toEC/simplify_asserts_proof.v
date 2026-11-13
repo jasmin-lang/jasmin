@@ -840,6 +840,13 @@ Proof. by rewrite /ty_fits => /negbTE ->; rewrite orbF => /eqP. Qed.
 Lemma ty_fits_arr ws len tx : ty_fits (aarr ws len) tx -> eval_atype tx = carr (arr_size ws len).
 Proof. by rewrite /ty_fits /=; case: tx => //= ws' len'; case/orP => [/eqP [-> ->] | /eqP ->]. Qed.
 
+(* Fitting types have the same values. *)
+Lemma ty_fits_eval ty tx : ty_fits ty tx -> eval_atype ty = eval_atype tx.
+Proof.
+rewrite /ty_fits; case/orP => [/eqP -> // | ].
+by case: ty => //= ws len; case: tx => //= ws' len' /eqP ->.
+Qed.
+
 (* The size of an array variable is the one of its evaluated type. *)
 Lemma arr_len_eval (x : var) n : eval_atype (vtype x) = carr n -> arr_len x = n.
 Proof. by rewrite /arr_len; case: (vtype x) => //= > []. Qed.
@@ -1039,10 +1046,10 @@ have [hv heq] := write_var_vget hwr erefl (esym (vget_arr_type hx)).
 apply: (aset_ivsP hS heq); rewrite hv.
 have hik : forall k, simpl_e S i = Pconst k -> iv = k
   by move=> k hk; move: hi; rewrite -(simpl_eP _ hS) hk => -[].
-have hle : ffb (Varr b) (if ty == aarr ws len then ivs_of_e S (arr_size ws len) e else [::]).
-+ case: eqP => [? | _]; last exact: ffb_nil.
-  subst ty; have hvf := ivs_of_eP (arr_size ws len) hS he.
-  move: htr => /truncate_val_typeE [t0 ? ?]; subst v v'.
+have hle : ffb (Varr b) (if ty_fits ty (aarr ws len) then ivs_of_e S (arr_size ws len) e else [::]).
++ case: ifP => [hfit | _]; last exact: ffb_nil.
+  have hvf := ivs_of_eP (arr_size ws len) hS he.
+  move: htr; rewrite (ty_fits_eval hfit) => /truncate_val_typeE [t0 ? ?]; subst v v'.
   by move: hb; rewrite to_arrK => -[<-].
 have [h1 h2] := set_sub_ffbw aa iv hf hle.
 case: (simpl_e S i) hik => [k | > | > | > | > | > | > | > | > | > | >] hik.
@@ -1220,7 +1227,7 @@ case: xs hw hk => [ | lv2 xs] hw hk; first exact hk.
 case: lv2 hw hk => [ > | x2 | > | > | >] hw hk; try exact hk.
 case: xs hw hk => [ | ? ?] hw hk; last exact hk.
 case: es hva => [ | e1 [ | e2 [ | ? ?]]] hva; try exact hk.
-case: ifP => [/and3P [/eqP hx1 /eqP hx2 hne] | _]; last exact hk.
+case: ifP => [/and3P [_ _ hne] | _]; last exact hk.
 have [a1 [a2 [? ?]]] := exec_swapE hex; subst va vo.
 move: hva; rewrite /sem_pexprs /=; t_xrbindP.
 move=> v1 hv1 vs2 v2 hv2 ? ? hvs2; subst v1 vs2; case: hvs2 => ?; subst v2.
