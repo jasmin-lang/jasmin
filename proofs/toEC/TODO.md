@@ -46,18 +46,6 @@ Both passes are needed by the plain extraction and by the safety extraction.
   `jasmin2ec` should reject such a name with a message when
   `--safety-specs` is given.
 
-## Safety: contracts
-
-- **Copies around the calls.** `contracts_to_asserts` copies every argument
-  of a call to a function with a contract into a fresh variable (`ip := es`),
-  and the parameters into the contract variables in the callee
-  (`iparams := params`), because the postcondition may read them. With the
-  default contract the postcondition reads only the results, so these copies
-  (`a_0 <- a; xx <- x; b_xx <- b_x;` before `g (a_0, xx, b_xx)`, and
-  `b_x_0 <- b_x` before the requires test) are dead weight. Copy only what
-  the postcondition reads, or nothing when it reads no parameter: a change of
-  the pass and of its proof.
-
 ## Safety: simplification of the assertions
 
 - **Bounds of the array accesses.** The condition of an access `x[i]` with
@@ -79,20 +67,18 @@ Both passes are needed by the plain extraction and by the safety extraction.
     proof: the soundness of the facts a guard gives.
 ## Safety: assumptions
 
-The postcondition a function proves is removed from the code by
-`simplify_asserts`, but the EasyCrypt specification still states it, and the
-EasyCrypt proof has to establish it again: the loop invariant
-`is_init b_x 0 32` of `double_safe` in
-`compiler/examples/extraction-safety-unit-tests/proofs.ec` serves only the
-postcondition of the specification. The design below keeps such a proved
-assertion in the program as an *assumption*: an assertion whose failure
-EasyCrypt may ignore. The source never contains assumptions; only the passes
-introduce them.
+An *assumption* is an assertion whose failure EasyCrypt may ignore. The
+contracts of the source become assumptions where the other side of a call
+checks them: the precondition at the entry of the callee, the postcondition
+after the call in the caller. The EasyCrypt proof of a function then starts
+from its precondition and uses the postconditions of its callees without
+proving them again; the specification of every function is trivial. The
+source never contains assumptions; only the passes introduce them.
 
 - **Labels.** An assumption is an assertion whose label belongs to a closed
-  list of labels, one per pass that introduces assumptions, kept next to
-  `assertion_label` and distinct from the labels of the source (`"safety"`,
-  the labels of the contracts). Its failure is the error `ErrAssert label`
+  list of labels, one per pass that introduces assumptions (only
+  `contracts_to_asserts` does), kept next to `assertion_label` and distinct
+  from the labels of the source (`"safety"`, the labels of the contracts). Its failure is the error `ErrAssert label`
   as for any assertion; nothing changes in `expr.v` nor in the semantics.
 - **Hoare logic.** The hypothesis proved in EasyCrypt,
   `hoare [M.f : pre ==> post | Assert_failure => false]` with
@@ -134,23 +120,14 @@ introduce them.
   callee assumes it at its entry; the callee proves the postcondition (an
   assertion `ensures_lbl` at its exit) and the callers assume it after
   the call. The assumptions carry `contracts_lbl`.
-- **Policy of `simplify_asserts`** (done). Inserting an assumption and
-  inserting nothing have the same proof obligation, so the choice is a
-  policy of the pass (`assume_for`) with no effect on its proof: only the
-  postconditions. `contracts_to_asserts` gives the label `ensures_lbl` to
-  the assertions it generates for a postcondition, at the exit of the
-  callee; every assertion is handled
-  conjunct by conjunct, and for a postcondition the pass emits `assume
-  (proved conjuncts); assert (remaining conjuncts)`, the assumption with
-  the label `simplify_asserts_lbl`. Open: with the trivial specifications,
-  the callers assume the postcondition after the call, so the assumption
-  of its proved conjuncts at the exit of the callee serves no EasyCrypt
-  proof; dropping these conjuncts (`assume_for` always false) is the same
-  proof obligation. The
-  assumptions at the head and at the exit of a loop, translating the state
-  of the fixpoint (`Afull x` gives `is_barr_init x 0 len`, `Ainit l` a
-  conjunction on its intervals, `Aconst c` gives `x = c`), remain an option
-  for a remaining assertion that needs a fact of the analysis, not done.
+- **`simplify_asserts`** (done). Every assertion is handled conjunct by
+  conjunct and the proved conjuncts are removed. Inserting an assumption of
+  them instead has the same proof obligation, but no reader: with the
+  trivial specifications, the callers assume the postcondition after the
+  call, and no EasyCrypt proof reads what the callee establishes at its
+  exit. The pass inserts no assumption; it copies those of
+  `contracts_to_asserts` and takes their facts (the precondition at the
+  entry, the postcondition of a callee after the call).
 - **Passes after `contracts_to_asserts`** (done). `sc_prog`,
   `toec_while`, `explicit_init`, `assert_facts` and `dead_args` run on
   programs with assumptions, so their judgements are in
