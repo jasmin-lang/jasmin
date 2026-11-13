@@ -12,4 +12,5 @@ SBArray8_8.ec
 bug_1557.ec
 cast_in_return.ec
 BArray8.ec
+SBArray8_8.ec
 implicit_truncations.ec
