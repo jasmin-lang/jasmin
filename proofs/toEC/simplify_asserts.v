@@ -44,11 +44,8 @@ Local Open Scope seq_scope.
    and an assertion that becomes [true] is removed.
 
    An assertion is rewritten conjunct by conjunct ([conjuncts]); a conjunct
-   that becomes [true] is proved. The proved conjuncts of a postcondition
-   (the policy [assume_for]) become an assumption, labelled
-   [simplify_asserts_lbl], placed before the assertion of the others: EasyCrypt
-   may use it without proving it. An assumption of an earlier pass is left
-   as it is, and gives its facts.
+   that becomes [true] is proved and removed. An assumption of an earlier
+   pass is left as it is, and gives its facts.
 
    The rewriting drops no subexpression whose evaluation could fail: the
    rewritten expression evaluates exactly as the original one, but for the
@@ -521,17 +518,9 @@ Fixpoint learn_a (s : astate) (a : eassert) : astate :=
   | _ => s
   end.
 
-(* The conjuncts proved by the facts [s], and the simplification of the
-   others. *)
-Definition simpl_conjuncts (s : astate) (cs : seq eassert) : seq eassert * seq eassert :=
-  foldr (fun c acc =>
-           if simpl_a s c is Some c' then (acc.1, c' :: acc.2) else (c :: acc.1, acc.2))
-    ([::], [::]) cs.
-
-(* The policy: an assertion with the label [lbl] whose conjuncts are proved
-   becomes an assumption of them. The postconditions do: EasyCrypt then
-   knows them where the specification states them. *)
-Definition assume_for (lbl : assertion_label) : bool := String.eqb lbl ensures_lbl.
+(* The simplifications of the conjuncts that the facts [s] do not prove. *)
+Definition simpl_conjuncts (s : astate) (cs : seq eassert) : seq eassert :=
+  pmap (simpl_a s) cs.
 
 (* ------------------------------------------------------------------------- *)
 (* Instructions                                                               *)
@@ -692,15 +681,10 @@ Fixpoint simpl_i (s : astate) (i : instr) : astate * cmd :=
   | Cassert (lbl, a) =>
     if is_assume_label lbl then (learn_a s a, [:: i])
     else
-      let: (proved, remaining) := simpl_conjuncts s (conjuncts a) in
-      let assume :=
-        if proved is c :: cs then
-          if assume_for lbl then [:: MkI ii (Cassert (simplify_asserts_lbl, mk_and c cs))]
-          else [::]
-        else [::] in
+      let remaining := simpl_conjuncts s (conjuncts a) in
       let check :=
         if remaining is c :: cs then [:: MkI ii (Cassert (lbl, mk_and c cs))] else [::] in
-      (foldl learn_a s remaining, assume ++ check)
+      (foldl learn_a s remaining, check)
   | Cif e c1 c2 =>
     let: (s1, c1) := simpl_c simpl_i s c1 in
     let: (s2, c2) := simpl_c simpl_i s c2 in

@@ -338,10 +338,6 @@ Fixpoint no_var_init (a : eassert) : bool :=
   | Pexpr _ | PappN_safety _ _ | Pis_mem_init _ _ => true
   end.
 
-Lemma no_var_init_mk_and a as_ :
-  no_var_init (mk_and a as_) = no_var_init a && all no_var_init as_.
-Proof. by elim: as_ a => [ | a' as_ ih] a /=; rewrite ?andbT // ih. Qed.
-
 Section ASSUME_INIT.
 
 Context {asm_op : Type} {asmop : asmOp asm_op} {pT : progT}.
