@@ -514,7 +514,7 @@ have [t ht] := vget_arr s hty.
 have hm : sem s (Pvar x) = ok (Varr t) by rewrite get_lvarP // ht.
 apply: (barr_holds erefl hm hlo hn) => j hj.
 case: h => [? | /and3P [/andP [/ZleP ? /ZleP ?] /ZleP ? /ZleP ?]]; first lia.
-move: hf; rewrite ht /arr_len hty /ivs_of_aval => /(_ j); rewrite iv_interP iv_addP iv_boundsP orbF.
+move: hf; rewrite ht /arr_len hty [atype_len _]/= /ivs_of_aval => /(_ j); rewrite iv_interP iv_addP iv_boundsP orbF.
 case; last by [].
 by apply/andP; split; apply/andP; split; [apply/ZleP | apply/ZltP | apply/ZleP | apply/ZltP]; lia.
 Qed.
@@ -683,7 +683,7 @@ elim: a S => /=.
   have hin : forall j, (lo <= j < lo + k)%Z -> is_initbv (vget s (gv x)) j.
   + by move=> j hj; rewrite ht /=; apply hall; rewrite in_ziota; apply/andP; split; [apply/ZleP | apply/ZltP]; lia.
   case: ifP => [/andP [/ZleP ? /ZleP ?] | _]; last exact: aadd_ivsP.
-  apply: aset_fullP hS _; rewrite /= /arr_len hty ht => j; rewrite iv_boundsP => /andP [/ZleP ? /ZltP ?].
+  apply: aset_fullP hS _; rewrite /= /arr_len hty [atype_len _]/= ht => j; rewrite iv_boundsP => /andP [/ZleP ? /ZltP ?].
   split => //; have := hin j; rewrite ht; apply; lia.
 + by [].
 + by [].
@@ -832,8 +832,20 @@ case: eqP => [// | hyx]; apply: ahold_set hk (ha _ erefl _) => -[] /esym.
 by move=> h; apply hyx; rewrite h.
 Qed.
 
+(* A scalar type fits only itself. *)
+Lemma ty_fits_eq ty tx : ~~ is_aarr ty -> ty_fits ty tx -> ty = tx.
+Proof. by rewrite /ty_fits => /negbTE ->; rewrite orbF => /eqP. Qed.
+
+(* An array type fits the array types of the same size in bytes. *)
+Lemma ty_fits_arr ws len tx : ty_fits (aarr ws len) tx -> eval_atype tx = carr (arr_size ws len).
+Proof. by rewrite /ty_fits /=; case: tx => //= ws' len'; case/orP => [/eqP [-> ->] | /eqP ->]. Qed.
+
+(* The size of an array variable is the one of its evaluated type. *)
+Lemma arr_len_eval (x : var) n : eval_atype (vtype x) = carr n -> arr_len x = n.
+Proof. by rewrite /arr_len; case: (vtype x) => //= > []. Qed.
+
 Lemma write_arr_vget s s' (x : var_i) ws len v v' :
-  vtype x = aarr ws len -> truncate_val (eval_atype (aarr ws len)) v = ok v' ->
+  eval_atype (vtype x) = carr (arr_size ws len) -> truncate_val (eval_atype (aarr ws len)) v = ok v' ->
   write_var true x v' s = ok s' -> vget s' x = v /\ evm s =[\ Sv.singleton x] evm s'.
 Proof.
 move=> hx /truncate_val_typeE [t -> ->] hw.
@@ -841,7 +853,7 @@ by apply: (write_var_vget hw) => //=; rewrite hx.
 Qed.
 
 Lemma aval_of_e_ivs S s s' (x : var_i) ws len e v v' a :
-  ahold S s -> sem s e = ok v -> vtype x = aarr ws len ->
+  ahold S s -> sem s e = ok v -> eval_atype (vtype x) = carr (arr_size ws len) ->
   truncate_val (eval_atype (aarr ws len)) v = ok v' -> write_var true x v' s = ok s' ->
   aof_ivs (arr_len x) (ivs_of_e S (arr_len x) e) = Some a -> afact s' x a.
 Proof.
@@ -850,13 +862,13 @@ apply: afact_aof; rewrite hv; exact: ffb_w (ivs_of_eP _ hS he).
 Qed.
 
 Lemma aval_of_e_fill S s s' (x : var_i) ws len es v v' :
-  ahold S s -> sem s (PappN (Oarr_fill ws len) es) = ok v -> vtype x = aarr ws len ->
+  ahold S s -> sem s (PappN (Oarr_fill ws len) es) = ok v -> eval_atype (vtype x) = carr (arr_size ws len) ->
   truncate_val (eval_atype (aarr ws len)) v = ok v' -> write_var true x v' s = ok s' ->
   (is_full_fill ws len es -> afact s' x Afull) /\
   (forall lo n, is_ones_fill es = Some (lo, n) -> afact s' x (Afill lo n)).
 Proof.
 move=> hS he hx htr hw; have [hv heq] := write_arr_vget hx htr hw.
-have hlen : arr_len x = arr_size ws len by rewrite /arr_len hx.
+have hlen := arr_len_eval hx.
 split.
 + move=> hfull; have : is_full S (arr_size ws len) (PappN (Oarr_fill ws len) es) by rewrite /= eqxx.
   move=> /(is_fullP hS) [k [t [hk hm hall]]]; move: he; rewrite hm => -[hvt].
@@ -873,7 +885,7 @@ move: he; rewrite /=; t_xrbindP => vs vlo hlo' vs' vn hn'.
 move=> <- <- /sem_opN_fillI [a [b [? ? hvf]]]; subst vlo vn.
 have hst : forall e, is_stable_int e -> sem s' e = sem s e.
 + move=> e0 he0; apply: (stable_semP he0) => y hy; symmetry; apply: vget_eq_ex heq _ => /SvD.F.singleton_iff hyx.
-  by have := stable_read he0 hy; rewrite -hyx hx.
+  by have := stable_read he0 hy; rewrite -hyx => h; move: hx; rewrite h.
 split => //; exists a, b; rewrite !hst // hlo' hn'; split => //.
 rewrite hv hvf hlen hz; exact: ffb_fill.
 Qed.
@@ -882,46 +894,45 @@ Lemma aval_of_eP S s s' x ty e v v' a :
   ahold S s -> sem s e = ok v -> truncate_val (eval_atype ty) v = ok v' ->
   write_var true x v' s = ok s' -> aval_of_e S x ty e = Some a -> a <> Acopy x -> afact s' x a.
 Proof.
-move=> hS he htr hw; rewrite /aval_of_e; case: eqP => // hty.
+move=> hS he htr hw; rewrite /aval_of_e; case: ifPn => // /negPn hfit.
 have hw' : forall v'', v' = v'' -> is_defined v'' -> type_of_val v'' = eval_atype (vtype x) ->
   vget s' x = v'' /\ evm s =[\ Sv.singleton x] evm s'.
 + by move=> v'' <-; apply: write_var_vget hw.
 have hne : forall z, z <> v_var x -> vget s' z = vget s z.
 + by move=> z hz; symmetry; apply: vget_eq_ex (vrvP_var hw) _ => /SvD.F.singleton_iff h; apply hz; rewrite h.
-case: e he => [z | b | > | y | > | aa ws slen y i | > | o1 e1 | > | o es | >] he; try by case: ty hty htr.
-+ case: ty hty htr => //= hty; case: he => <- [?] [<-] _; subst v'.
-  have [|hx _] := hw' _ erefl erefl; first by rewrite -hty.
+case: e he => [z | b | > | y | > | aa ws slen y i | > | o1 e1 | > | o es | >] he; try by case: ty hfit htr.
++ case: ty hfit htr => //= hfit; case: he => <- [?] [<-] _; subst v'.
+  have [|hx _] := hw' _ erefl erefl; first by rewrite -(ty_fits_eq _ hfit).
   by rewrite /= hx.
-+ case: ty hty htr => //= hty; case: he => <- [?] [<-] _; subst v'.
-  have [|hx _] := hw' _ erefl erefl; first by rewrite -hty.
++ case: ty hfit htr => //= hfit; case: he => <- [?] [<-] _; subst v'.
+  have [|hx _] := hw' _ erefl erefl; first by rewrite -(ty_fits_eq _ hfit).
   by rewrite /= hx.
-+ case: ty hty htr => //= ws len hty; case: andP => // -[hy /eqP hyty].
++ case: ty hfit htr => //= ws len hfit; case: and3P => // -[hy _ /eqP hlen].
   move: he; rewrite get_lvarP // => -[?]; subst v.
   move=> /truncate_val_typeE [t ht ?]; subst v'.
-  have [|hx heq] := hw' _ erefl erefl; first by rewrite -hty.
-  have hxa : vtype x = aarr ws len by [].
-  have hlen : arr_len x = arr_len (gv y) by rewrite /arr_len hyty hxa.
+  have hxa := ty_fits_arr hfit.
+  have [|hx heq] := hw' _ erefl erefl; first by rewrite hxa.
   case h: (Mvar.get S (gv y)) => [b | ]; last first.
   + move=> [<-] hax /=; rewrite hx hne ?ht // => hyx; apply hax; rewrite hyx.
     by [].
   have hb := hS _ _ h; case: b h hb => [c | | z | lo n | l] h hb // [<-] hax.
-  + by move: hb; rewrite /= hx hlen ht.
+  + by move: hb; rewrite /= hx -hlen ht.
   + by move: hb; rewrite /= hx -ht => ->; rewrite hne // => hzx; apply hax; rewrite hzx.
   + have hst : forall e, is_stable_int e -> sem s' e = sem s e.
     + move=> e0 he0; apply: (stable_semP he0) => z hz; rewrite hne // => hzx.
-      by have := stable_read he0 hz; rewrite hzx hxa.
+      by have := stable_read he0 hz; rewrite hzx => hxi; move: hxa; rewrite hxi.
     move: hb => /= [hlo hn [lo' [n' [h1 h2 hf]]]]; split => //; exists lo', n'.
-    by rewrite !hst // hx hlen -ht.
+    by rewrite !hst // hx -hlen -ht.
   by move: hb; rewrite /= hx ht.
-+ case: ty hty htr => //= ws' len' hty htr h _.
-  exact: (aval_of_e_ivs hS he (esym hty) htr hw h).
-+ case: o1 he => // ws he; case: e1 he => // z he; case: ty hty htr => //= ws' hty; case: eqP => // ?; subst ws'.
++ case: ty hfit htr => //= ws' len' hfit htr h _.
+  exact: (aval_of_e_ivs hS he (ty_fits_arr hfit) htr hw h).
++ case: o1 he => // ws he; case: e1 he => // z he; case: ty hfit htr => //= ws' hfit; case: eqP => // ?; subst ws'.
   move: he; rewrite /= /sem_sop1 /= => -[<-]; rewrite /truncate_val /= truncate_word_u => -[?] [<-] _; subst v'.
-  have [|hx _] := hw' _ erefl erefl; first by rewrite -hty.
+  have [|hx _] := hw' _ erefl erefl; first by rewrite -(ty_fits_eq _ hfit).
   by rewrite /= hx.
-case: o he => // ws len he; case: ty hty htr => //= ws' len' hty htr.
+case: o he => // ws len he; case: ty hfit htr => //= ws' len' hfit htr.
 case: eqP => // -[? ?]; subst ws' len'.
-have [hf ho] := aval_of_e_fill hS he (esym hty) htr hw.
+have [hf ho] := aval_of_e_fill hS he (ty_fits_arr hfit) htr hw.
 case: ifP => [/hf h [<-] // | _].
 by case h: is_ones_fill => [ [lo n] | ] // [<-] _; apply ho.
 Qed.

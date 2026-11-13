@@ -171,9 +171,18 @@ Definition iv_bounds (len : Z) : seq (Z * Z) := iv_add 0 len [::].
 (* The number of intervals kept in a fact. *)
 Definition iv_max := 16%nat.
 
+(* The size in bytes of an array type. *)
+Definition atype_len (ty : atype) : Z :=
+  if ty is aarr ws len then arr_size ws len else 0.
+
 (* The size in bytes of an array variable. *)
-Definition arr_len (x : var) : Z :=
-  if vtype x is aarr ws len then arr_size ws len else 0.
+Definition arr_len (x : var) : Z := atype_len (vtype x).
+
+(* A value assigned at type [ty] is written unchanged to a variable of type
+   [tx]: the types are equal, or both are array types of the same size in
+   bytes, whose values are the same arrays of bytes. *)
+Definition ty_fits (ty tx : atype) : bool :=
+  (ty == tx) || [&& is_aarr ty, is_aarr tx & atype_len ty == atype_len tx].
 
 (* The fact that the bytes of [l] of an array of [len] bytes are 0xFF: none
    when no byte of [l] is in its bounds, [Afull] when [l] covers them. Beyond
@@ -525,15 +534,18 @@ Definition simpl_conjuncts (s : astate) (cs : seq eassert) : seq eassert :=
 (* ------------------------------------------------------------------------- *)
 (* Instructions                                                               *)
 
-(* The fact on [x] after [x := e], [e] simplified, assigned at type [ty]. *)
+(* The fact on [x] after [x := e], [e] simplified, assigned at type [ty],
+   which fits the type of [x]. A local array [y] of the same size in bytes as
+   [x] holds the same value as [x] after [x := y], whatever the types of their
+   elements. *)
 Definition aval_of_e (s : astate) (x : var) (ty : atype) (e : pexpr) : option aval :=
-  if ty != vtype x then None
+  if ~~ ty_fits ty (vtype x) then None
   else
     match e, ty with
     | Pbool _, abool | Pconst _, aint => Some (Aconst e)
     | Papp1 (Oword_of_int ws) (Pconst _), aword ws' => if ws == ws' then Some (Aconst e) else None
     | Pvar y, aarr _ _ =>
-      if is_lvar y && (vtype y.(gv) == ty) then
+      if [&& is_lvar y, is_aarr (vtype y.(gv)) & arr_len y.(gv) == arr_len x] then
         match Mvar.get s y.(gv) with
         | Some (Aconst _) => None
         | Some Afull => Some Afull
