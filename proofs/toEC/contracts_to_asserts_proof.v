@@ -662,6 +662,59 @@ elim: tys vs vargs => [ | ty tys ih] [ | v vs] vargs //=; first by move=> [<-].
 by t_xrbindP => v' /truncate_val_idem hv vargs' /ih hvs <- /=; rewrite hv hvs.
 Qed.
 
+Lemma res_ren_vtype (xs rs : seq var_i) tys :
+  size xs = size rs -> [seq vtype (v_var x) | x <- xs] = tys ->
+  [seq vtype (v_var y) | y <- res_ren xs rs tys] = [seq vtype (v_var x) | x <- xs].
+Proof.
+elim: xs rs tys => [ | x xs ih] [ | r rs] [ | ty tys] //= [/ih{}ih] [hx /ih].
+rewrite /res_ren /= -/(res_ren xs rs tys) => ->; congr cons.
+by case: (vtype r =P ty) => [-> | _].
+Qed.
+
+(* At the exit, the variables that hold the results for the postcondition:
+   the results of the function of the right type, the copies of the others. *)
+Lemma exit_vals Q C (xs rs : seq var_i) tys vs vr (vm : Vm.t) :
+  [seq vtype (v_var x) | x <- xs] = tys ->
+  List.Forall2 (fun (r : var_i) v => Vm.get (sm := partial) vm r = v /\ is_defined v) rs vs ->
+  mapM2 ErrType truncate_val (map eval_atype tys) vs = ok vr ->
+  List.Forall2 (fun (x : var_i) v => Sv.In x C -> Vm.get (sm := partial) vm x = v) xs vr ->
+  Sv.Subset (Sv.inter Q (vars_l (res_cast xs rs tys))) C ->
+  List.Forall2 (fun (xy : var_i * var_i) v => Sv.In xy.1 Q ->
+    Vm.get (sm := partial) vm xy.2 = vm_truncate_val (eval_atype (vtype xy.1)) v)
+    (zip xs (res_ren xs rs tys)) vr.
+Proof using asm_op ep sip sm spp syscall_state wa.
+elim: xs rs tys vs vr => [ | x xs ih] [ | r rs] [ | ty tys] [ | v vs] vr //=.
+1,2: by move=> _ _ [<-].
++ by move=> _ h; inversion h.
+move=> [hx htys] /List.Forall2_cons_iff [[hr hd] hrs]; t_xrbindP => w htr vr' htr' <-.
+move=> /List.Forall2_cons_iff [hw hws] hsub.
+rewrite /res_ren /= -/(res_ren xs rs tys); constructor; last first.
++ apply: ih htys hrs htr' hws _; apply: SvP.MP.subset_trans hsub.
+  by rewrite /res_cast /=; case: ifP => _ /=; SvD.fsetdec.
+case: eqP => [hrt | hrt] /= hxQ.
++ have := Vm.getP vm r; rewrite hr /compat_val /compat_ctype hd /= => /eqP htv.
+  have ? := truncate_val_subctype_eq htr ltac:(by rewrite htv hrt; apply subctype_refl); subst w.
+  by rewrite vm_truncate_val_eq // htv hrt hx.
+rewrite hw; first by rewrite vm_truncate_val_eq // hx; exact: truncate_val_has_type htr.
+apply: hsub; rewrite /res_cast /=; case: eqP => //= _; SvD.fsetdec.
+Qed.
+
+(* The copies write the variables copied alone. *)
+Lemma copy_es_frame (P : uprog) ev ii R xs tys es (t t' : estate) :
+  esem (sm := partial) P ev (copy_es ii R xs tys es) t = ok t' ->
+  [/\ escs t' = escs t, emem t' = emem t &
+      forall z, ~ Sv.In z (vars_l xs) ->
+        Vm.get (sm := partial) (evm t') z = Vm.get (sm := partial) (evm t) z].
+Proof using asm_op ep sip sm spp syscall_state wa.
+elim: xs tys es t => [ | x xs ih] [ | ty tys] [ | e es] t /=; last first.
++ rewrite /copy_es /= -/(copy_es ii R xs tys es); case: ifP => _; last first.
+  + by move=> /ih [h1 h2 h3]; split => // z hz; apply h3; SvD.fsetdec.
+  rewrite /esem /= /sem_assgn; t_xrbindP => t1 v _ v' _ /write_varP [-> _ _] /ih [h1 h2 h3].
+  split => // z hz; rewrite h3 /=; last by SvD.fsetdec.
+  by rewrite Vm.setP_neq //; apply/eqP => ?; subst z; SvD.fsetdec.
+all: by move=> [<-].
+Qed.
+
 End RENAME.
 
 Lemma all2_vtype (xs : seq var_i) tys :
@@ -675,11 +728,11 @@ Context {asm_op : Type} {asmop : asmOp asm_op}.
 Lemma check_contractP (fd : ufundef) ci :
   check_contract fd = ok tt -> f_contract fd = Some ci ->
   [/\ [/\ [seq vtype (v_var x) | x <- f_iparams ci] = f_tyin fd,
-          [seq vtype (v_var x) | x <- f_ires ci] = f_tyout fd,
-          [seq vtype (v_var x) | x <- f_params fd] = f_tyin fd &
-          [seq vtype (v_var x) | x <- f_res fd] = f_tyout fd],
+          [seq vtype (v_var x) | x <- f_ires ci] = f_tyout fd &
+          [seq vtype (v_var x) | x <- f_params fd] = f_tyin fd],
       uniq [seq v_var x | x <- f_params fd],
       uniq [seq v_var x | x <- f_iparams ci],
+      uniq [seq v_var x | x <- f_ires ci],
       size (f_ires ci) = size (f_res fd),
       (forall a, List.In a (f_pre ci) -> Sv.Subset (read_eassert a.2) (vars_l (f_iparams ci))),
       (forall a, List.In a (f_post ci) -> Sv.Subset (read_eassert a.2) (contract_vars ci))
@@ -691,8 +744,8 @@ have hread : forall X (l : seq assertion), Sv.subset (read_easserts [seq a.2 | a
 + move=> X; elim => [ | a l ih] //= /Sv.subset_spec; rewrite read_easserts_cons => hsub a' [<- | hin].
   + by clear -hsub; SvD.fsetdec.
   by apply: ih hin; apply/Sv.subset_spec; clear -hsub; SvD.fsetdec.
-move=> /and5P [/all2_vtype -> /all2_vtype -> /all2_vtype -> /all2_vtype ->].
-move=> /and5P [-> -> _ /eqP -> /and3P [/hread hpre /hread hpost ->]].
+move=> /and5P [/all2_vtype -> /all2_vtype -> /all2_vtype -> -> /and5P [-> -> _ /eqP ->]].
+move=> /and3P [/hread hpre /hread hpost ->].
 by split.
 Qed.
 
@@ -716,8 +769,12 @@ Lemma c2a_fdP (fd fd' : ufundef) :
           ++ assert_all ii (map assume_assertion
                (map (rename_assertion (rename_map ci.(f_iparams) fd.(f_params))) ci.(f_pre)))
           ++ body'
+          ++ copy_es ii (Sv.inter (read_easserts [seq a.2 | a <- ci.(f_post)])
+                          (vars_l (res_cast ci.(f_ires) fd.(f_res) fd.(f_tyout))))
+               ci.(f_ires) fd.(f_tyout) (map Plvar fd.(f_res))
           ++ assert_all ii (map ensures_assertion
-               (map (rename_assertion (rename_map ci.(f_ires) fd.(f_res))) ci.(f_post)))
+               (map (rename_assertion (rename_map ci.(f_ires)
+                  (res_ren ci.(f_ires) fd.(f_res) fd.(f_tyout)))) ci.(f_post)))
         else body'].
 Proof.
 rewrite /contracts_to_asserts_fd; t_xrbindP => -[acc body'] hc hfd.
@@ -890,7 +947,7 @@ Lemma c2a_call_ts X Y ii lvs f es fd ci acc acc' c' :
 Proof using Hp.
 move=> hfd hci hsub hYX /call_with_contractP [acc1 [ys [c [ds [-> hargs htyds hds huds]]]]].
 have [_ _ _ hchk] := c2a_prog_inv Hp.
-have [[htyi htyo htyp htyr] hup huip hsres hpre hpost hdisj] := check_contractP (hchk _ _ hfd) hci.
+have [[htyi htyo htyp] hup huip huir hsres hpre hpost hdisj] := check_contractP (hchk _ _ hfd) hci.
 have hnpre : forall a, List.In a (f_pre ci) -> ~~ is_assume_label a.1.
 + have [_ /(_ _ _ hfd)] := c2a_no_assume Hp; rewrite /no_assume_pre hci.
   by elim: (f_pre ci) => //= a0 l ih /andP [h1 /ih h2] a [<- | /h2].
@@ -1136,7 +1193,7 @@ move: hb hbody hcontr; rewrite /c2a_X; case hci: (f_contract fd) => [ci | ] /= h
     have hfin := finalize_eq_on htyout hres; apply: hfin hf; rewrite hres.
     by apply: st_rel_weaken hts => ??; apply eq_onI; rewrite /vars_fd; clear; SvD.fsetdec.
   by move=> ?? [].
-have [[htyi htyo htyp htyr] hup huip hsres hpreC hpostC hdisj] := check_contractP (hchk _ _ hfd) hci.
+have [[htyi htyo htyp] hup huip huir hsres hpreC hpostC hdisj] := check_contractP (hchk _ _ hfd) hci.
 have [vargs [Sp [hvargs hSp hpreSp]]] := (sem_preE _ hfd hci).1 hpre_s.
 have [_ _ /(_ _ hfd) [htr _]] := hpre.
 move: hinit; rewrite /initialize_funcall htyin hparams /dc_truncate_val /= htr hvargs /= => hinit.
@@ -1211,38 +1268,66 @@ apply wequiv_cat with (fun t s' => st_eq_on (vars_fd (pT := progUnit) fd) t s' /
   move=> /hwr [hw | hX].
   + by apply: (hdz z); rewrite /contract_vars /vars_fd /vars_c; move: hz; rewrite /R1; clear -hw; SvD.fsetdec.
   by apply: hX; move: hz; rewrite /contract_vars /R1; clear; SvD.fsetdec.
-apply wequiv_asserts_left_keep => // t s0 [hts hIP]; split.
+set C := Sv.inter (read_easserts [seq a.2 | a <- f_post ci]) (vars_l (res_cast (f_ires ci) (f_res fd) (f_tyout fd))).
+set rr := res_ren (f_ires ci) (f_res fd) (f_tyout fd).
+rewrite -[[::]]cat0s.
+apply wequiv_cat with (fun t s' => st_eq_on (vars_fd (pT := progUnit) fd) t s' /\
+  forall fr, finalize_funcall fd' t = ok fr -> exists Sq,
+    [/\ exists2 Sp', write_vars true (f_iparams ci) vargs (Estate (fscs fr) (fmem fr) Vm.init) = ok Sp' &
+          write_vars true (f_ires ci) (fvals fr) Sp' = ok Sq,
+        emem t = emem Sq &
+        forall a, List.In a (f_post ci) ->
+          sem_eassert (p_globs p') t (rename_eassert (rename_map (f_ires ci) rr) a.2) =
+          sem_eassert (p_globs p) Sq a.2]).
++ apply wequiv_basic_esem; first by rewrite /copy_es; elim: [seq _ <- _ | _].
+  move=> t s0 t' [hts hIP] hcp; exists s0 => //.
+  have [hs' hm' hf'] := copy_es_frame hcp.
+  have hfdz : forall z, Sv.In z (vars_fd (pT := progUnit) fd) ->
+      Vm.get (sm := partial) (evm t') z = Vm.get (sm := partial) (evm t) z.
+  + move=> z hz; apply: hf' => hz'; apply: (hdz z) hz; rewrite /contract_vars; SvD.fsetdec.
+  split.
+  + case: hts => h1 h2 h3; split; [by rewrite hs' | by rewrite hm' | move=> z hz].
+    by rewrite hfdz //; apply h3.
+  move=> fr hf.
+  move: (hf); rewrite /finalize_funcall hres htyout; t_xrbindP => vs hvs vr htrr hfr; subst fr => /=.
+  move: htrr; rewrite /dc_truncate_val /= => htrr.
+  have hvst' : sem_pexprs true (p_globs p') t' [seq Plvar y | y <- f_res fd] = ok vs by rewrite sem_pexprs_get_var.
+  have hvst : sem_pexprs true (p_globs p') t [seq Plvar y | y <- f_res fd] = ok vs.
+  + rewrite -hvst'; apply: eq_on_sem_pexprs => // z; rewrite vars_l_read_es => hz.
+    by rewrite hfdz //; rewrite /vars_fd; SvD.fsetdec.
+  have hdisr : forall x, Sv.In x (vars_l (f_ires ci)) -> ~ Sv.In x (read_es [seq Plvar i | i <- f_res fd]).
+  + move=> x hx; rewrite vars_l_read_es => hx'.
+    apply: (hdz x); rewrite /contract_vars /vars_fd; clear -hx hx'; SvD.fsetdec.
+  have [t'' hc'' [_ _ _ hsel]] := copy_es_sel (P := p') (wa := withassert_nocontract) ev ii C huir hdisr htyo hvst htrr.
+  move: hc''; rewrite hcp => -[?]; subst t''.
+  have htyvr : map type_of_val vr = [seq eval_atype (vtype (v_var x)) | x <- f_ires ci].
+  + by rewrite (truncate_types htrr) -htyo -map_comp.
+  have [Sp' hSp'] := write_vars_typed (Estate (escs t') (emem t') Vm.init) htyv (mapM2_truncate_defined hvargs).
+  have [Sq hSq] := write_vars_typed Sp' htyvr (mapM2_truncate_defined htrr).
+  exists Sq; split; first by exists Sp'.
+  + by have [_ ->] := write_vars_scs_mem hSq; have [_ ->] := write_vars_scs_mem hSp'.
+  have [_ _ hfc] := copy_es_frame hcp.
+  have hR1 : ren_on (Mvar.empty var) (Sv.diff R1 (vars_l (f_ires ci))) (evm t') (evm Sp').
+  + apply: ren_on_empty => z hz; rewrite hfc; last by SvD.fsetdec.
+    rewrite hIP; last by SvD.fsetdec.
+    have := write_vars_eq_on2 (Z := Sv.empty) hSp hSp' (fun z (h : Sv.In z Sv.empty) => ltac:(SvD.fsetdec)).
+    by move=> h; apply h; move: hz; rewrite /R1; SvD.fsetdec.
+  have hsubC : Sv.Subset (Sv.inter rpost (vars_l (res_cast (f_ires ci) (f_res fd) (f_tyout fd)))) C.
+  + by rewrite /C /rpost; SvD.fsetdec.
+  have hF := exit_vals (spp := spp) (sip := sip) (wa := withassert) (sm := partial) (ep := ep) htyo (sem_pexprs_lvars hvst') htrr hsel hsubC.
+  have hren := ren_on_write (spp := spp) (sip := sip) hR1 (res_ren_vtype hsres htyo) hSq hF.
+  move=> a ha; rewrite eq_globs_ts /rename_map (rename_eassertP _ _ hren) //.
+  + by have [_ ->] := write_vars_scs_mem hSq; have [_ ->] := write_vars_scs_mem hSp'.
+  have hrp : Sv.Subset (read_eassert a.2) rpost.
+  + rewrite /rpost; elim: (f_post ci) ha => //= a0 l ih [<- | /ih]; rewrite read_easserts_cons; SvD.fsetdec.
+  by have := hpostC _ ha; rewrite /R1 /contract_vars; clear -hrp; SvD.fsetdec.
+apply wequiv_asserts_left_keep => // t s0 [hts hR]; split.
 + by move=> _ /List.in_map_iff [a [<- _]].
 move=> hasserts; split => // fr hf.
-move: (hf); rewrite /finalize_funcall hres htyout; t_xrbindP => vs hvs vr htrr hfr.
-have hvsr : mapM2 ErrType truncate_val [seq eval_atype i | i <- f_tyout fd] vs = ok vs.
-+ by rewrite -htyr -map_comp; exact: (get_var_is_typed hvs).
-move: htrr; rewrite /dc_truncate_val /= hvsr => -[?]; subst vr.
-have htyo' : map type_of_val vs = [seq eval_atype (vtype (v_var x)) | x <- f_ires ci].
-+ by rewrite (truncate_types hvsr) -htyo -map_comp.
-have [Sp' hSp'] := write_vars_typed (Estate (fscs fr) (fmem fr) Vm.init) htyv (mapM2_truncate_defined hvargs).
-have [Sq hSq] := write_vars_typed Sp' htyo' (mapM2_truncate_defined hvsr).
-subst fr; apply (sem_postE (fvals fs) _ hfd hci); exists vargs, Sp', Sq; split => // a ha.
-have hR1 : ren_on (Mvar.empty var) R1 (evm t) (evm Sp').
-+ apply: ren_on_empty => z hz; rewrite hIP //.
-  have := write_vars_eq_on2 (Z := Sv.empty) hSp hSp' (fun z (h : Sv.In z Sv.empty) => ltac:(SvD.fsetdec)).
-  by move=> h; apply h; move: hz; rewrite /R1; SvD.fsetdec.
-have htyri : [seq vtype (v_var y) | y <- f_res fd] = [seq vtype (v_var x) | x <- f_ires ci].
-+ by rewrite htyr htyo.
-have hP' : List.Forall2 (fun _ _ : var_i => True) (f_ires ci) (f_res fd).
-+ by elim: (f_ires ci) (f_res fd) htyri => [ | x xs ih] [ | y ys] //= [_ /ih h]; constructor.
-have hvs' : sem_pexprs true (p_globs p') t [seq Plvar y | y <- f_res fd] = ok vs by rewrite sem_pexprs_get_var.
-have htyo2 : map type_of_val vs = [seq eval_atype (vtype (v_var y)) | y <- f_res fd].
-+ by rewrite (truncate_types hvsr) -htyr -map_comp.
-have hF := forall2_zip_get (Q := vars_l (f_ires ci)) (vt0 := evm t) (vt := evm t) htyri hP'
-  (fun _ _ _ _ => erefl) (forall2_trunc (sem_pexprs_lvars hvs') htyo2).
-have hren := ren_on_write (spp := spp) (sip := sip) hR1 htyri hSq hF.
-have := hasserts _ (List.in_map ensures_assertion _ _ (List.in_map (rename_assertion (rename_map (f_ires ci) (f_res fd))) _ _ ha)).
-rewrite eq_globs_ts /= /rename_map (rename_eassertP _ _ hren) //.
-+ by have [_ ->] := write_vars_scs_mem hSq; have [_ ->] := write_vars_scs_mem hSp'.
-have hrp : Sv.Subset (read_eassert a.2) rpost.
-+ rewrite /rpost; elim: (f_post ci) ha {hasserts} => //= a0 l ih [<- | /ih]; rewrite read_easserts_cons; SvD.fsetdec.
-by have := hpostC _ ha; rewrite /R1 /contract_vars; clear -hrp; SvD.fsetdec.
+have [Sq [[Sp' hSp' hSq] hm heq]] := hR fr hf.
+apply (sem_postE (fvals fs) fr hfd hci); exists vargs, Sp', Sq; split => // a ha.
+rewrite -heq //.
+exact: (hasserts _ (List.in_map ensures_assertion _ _ (List.in_map (rename_assertion (rename_map (f_ires ci) rr)) _ _ ha))).
 Qed.
 
 
@@ -1428,7 +1513,7 @@ Lemma c2a_call_st X Y ii lvs f es fd ci acc acc' c' :
 Proof using Hp.
 move=> hfd hci hsub hYX /call_with_contractP [acc1 [ys [c [ds [-> hargs htyds hds huds]]]]].
 have [_ _ _ hchk] := c2a_prog_inv Hp.
-have [[htyi htyo htyp htyr] hup huip hsres hpreC hpostC hdisj] := check_contractP (hchk _ _ hfd) hci.
+have [[htyi htyo htyp] hup huip huir hsres hpreC hpostC hdisj] := check_contractP (hchk _ _ hfd) hci.
 rewrite vars_I_call /vars_lvals in hsub.
 have hesX : Sv.Subset (read_es es) X by SvD.fsetdec.
 have hlvX : Sv.Subset (vrvs lvs) X by SvD.fsetdec.
@@ -1616,7 +1701,7 @@ move: hb hbody hcontr; rewrite /c2a_X; case hci: (f_contract fd) => [ci | ] /= h
   move=> s1 s2 fr1 hst hf _; exists s2 => //; exists fr1 => //.
   have hfin := finalize_eq_on (esym htyout) (esym hres); apply: hfin hf.
   by apply: st_rel_weaken hst => ??; apply eq_onI; rewrite /vars_fd; clear; SvD.fsetdec.
-have [[htyi htyo htyp htyr] hup huip hsres hpreC hpostC hdisj] := check_contractP (hchk _ _ hfd) hci.
+have [[htyi htyo htyp] hup huip huir hsres hpreC hpostC hdisj] := check_contractP (hchk _ _ hfd) hci.
 have hdz : forall z, Sv.In z (contract_vars ci) -> ~ Sv.In z (vars_fd (pT := progUnit) fd) by apply/disjointP.
 have [vargs [Sp [hvargs hSp hpreSp]]] := (sem_preE _ hfd hci).1 hpre_s.
 move: hinit; rewrite /initialize_funcall /dc_truncate_val /= hvargs /= => hinit.
@@ -1629,8 +1714,11 @@ exists (fun s1 s2 => s1 = s /\ s2 = s),
   (copy_es ii rpost (f_iparams ci) (f_tyin fd) [seq Plvar i | i <- f_params fd]
      ++ assert_all ii (map assume_assertion
           (map (rename_assertion (rename_map (f_iparams ci) (f_params fd))) (f_pre ci))) ++ body'),
-  (assert_all ii (map ensures_assertion
-     (map (rename_assertion (rename_map (f_ires ci) (f_res fd))) (f_post ci)))).
+  (copy_es ii (Sv.inter rpost (vars_l (res_cast (f_ires ci) (f_res fd) (f_tyout fd))))
+     (f_ires ci) (f_tyout fd) [seq Plvar i | i <- f_res fd]
+   ++ assert_all ii (map ensures_assertion
+     (map (rename_assertion (rename_map (f_ires ci) (res_ren (f_ires ci) (f_res fd) (f_tyout fd))))
+        (f_post ci)))).
 split => //; first by rewrite hb -!catA.
 + rewrite catA -[f_body fd]cat0s.
   apply wequiv_cat with (fun s1 s2 => st_eq_on (vars_fd (pT := progUnit) fd) s1 s2 /\ evm s2 =[R1] evm Sp).
@@ -1693,36 +1781,40 @@ have hvsr2 : sem_pexprs true (p_globs p') s2 [seq Plvar i | i <- f_res fd] = ok 
   have hxe : Vm.get (sm := partial) (evm s2) x = Vm.get (sm := partial) (evm s1) x.
   + by apply Vm.get_eq_mode => //; symmetry; apply hx; rewrite /=; clear; SvD.fsetdec.
   by rewrite /get_var hxe.
-have hvsrt : mapM2 ErrType truncate_val [seq eval_atype i | i <- f_tyout fd] vsr = ok vsr.
-+ by rewrite -htyr -map_comp; exact: (get_var_is_typed hvsr).
-move: hvres; rewrite /dc_truncate_val /= hvsrt => -[?]; subst vres.
+move: hvres; rewrite /dc_truncate_val /= => hvres.
 have [vargs2 [Sp2 [Sq [hvargs2 hSp2 hSq hpostSq]]]] := (sem_postE _ _ hfd hci).1 hpo.
 move: hvargs2; rewrite hvargs => -[?]; subst vargs2.
 rewrite -hfr /= in hSq hSp2.
-have hR1 : ren_on (Mvar.empty var) R1 (evm s2) (evm Sp2).
-+ apply: ren_on_empty => z hz; rewrite hIP //.
+have hdisr : forall x, Sv.In x (vars_l (f_ires ci)) -> ~ Sv.In x (read_es [seq Plvar i | i <- f_res fd]).
++ move=> x hx; rewrite vars_l_read_es => hx'.
+  apply: (hdz x); rewrite /contract_vars /vars_fd; clear -hx hx'; SvD.fsetdec.
+set C := Sv.inter rpost (vars_l (res_cast (f_ires ci) (f_res fd) (f_tyout fd))).
+have [t3 hc [hs3 hm3 hf3 hsel]] := copy_es_sel (P := p') (wa := withassert_nocontract) ev ii C huir hdisr htyo hvsr2 hvres.
+have hvsr3 : sem_pexprs true (p_globs p') t3 [seq Plvar i | i <- f_res fd] = ok vsr.
++ rewrite -hvsr2; apply: eq_on_sem_pexprs => // z; rewrite vars_l_read_es => hz.
+  apply: Vm.get_eq_mode => //; apply: hf3 => hz'; apply: (hdz z); rewrite /contract_vars /vars_fd; SvD.fsetdec.
+have hR1 : ren_on (Mvar.empty var) (Sv.diff R1 (vars_l (f_ires ci))) (evm t3) (evm Sp2).
++ apply: ren_on_empty => z hz; rewrite hf3; last by SvD.fsetdec.
+  rewrite hIP; last by SvD.fsetdec.
   have := write_vars_eq_on2 (Z := Sv.empty) hSp hSp2 (fun z (h : Sv.In z Sv.empty) => ltac:(SvD.fsetdec)).
   by move=> h; apply h; move: hz; rewrite /R1; SvD.fsetdec.
-have htyri : [seq vtype (v_var y) | y <- f_res fd] = [seq vtype (v_var x) | x <- f_ires ci].
-+ by rewrite htyr htyo.
-have hP' : List.Forall2 (fun _ _ : var_i => True) (f_ires ci) (f_res fd).
-+ by elim: (f_ires ci) (f_res fd) htyri => [ | x xs ih] [ | y ys] //= [_ /ih h]; constructor.
-have htyo2 : map type_of_val vsr = [seq eval_atype (vtype (v_var y)) | y <- f_res fd].
-+ by rewrite (truncate_types hvsrt) -htyr -map_comp.
-have hF := forall2_zip_get (Q := vars_l (f_ires ci)) (vt0 := evm s2) (vt := evm s2) htyri hP'
-  (fun _ _ _ _ => erefl) (forall2_trunc (sem_pexprs_lvars hvsr2) htyo2).
-have hren := ren_on_write (spp := spp) (sip := sip) hR1 htyri hSq hF.
-exists s2.
-+ apply esem_asserts_ok => _ /List.in_map_iff [a1 [<- /List.in_map_iff [a [<- ha]]]] /=.
+have hsubC : Sv.Subset (Sv.inter rpost (vars_l (res_cast (f_ires ci) (f_res fd) (f_tyout fd)))) C.
++ by rewrite /C; SvD.fsetdec.
+have hF := exit_vals (spp := spp) (sip := sip) (wa := withassert) (sm := partial) (ep := ep) htyo (sem_pexprs_lvars hvsr3) hvres hsel hsubC.
+have hren := ren_on_write (spp := spp) (sip := sip) hR1 (res_ren_vtype hsres htyo) hSq hF.
+exists t3.
++ rewrite esem_cat hc /=; apply esem_asserts_ok => _ /List.in_map_iff [a1 [<- /List.in_map_iff [a [<- ha]]]] /=.
   have hrp : Sv.Subset (read_eassert a.2) rpost.
   + rewrite /rpost; elim: (f_post ci) ha => //= a0 l ih [<- | /ih]; rewrite read_easserts_cons; SvD.fsetdec.
   rewrite eq_globs_st /rename_map (rename_eassertP _ _ hren); first exact: hpostSq ha.
   + have [_ ->] := write_vars_scs_mem hSq; have [_ ->] := write_vars_scs_mem hSp2.
-    by rewrite -hst2.
+    by rewrite hm3 -hst2.
   by have := hpostC _ ha; rewrite /R1 /contract_vars; clear -hrp; SvD.fsetdec.
 exists fr1 => //.
 have hfin := finalize_eq_on (esym htyout) (esym hres); apply: hfin hf.
-by apply: st_rel_weaken (And3 hst1 hst2 hst3) => ??; apply eq_onI; rewrite /vars_fd; clear; SvD.fsetdec.
+split; [by rewrite hs3 | by rewrite hm3 | move=> z hz].
+rewrite hf3; first by apply: hst3; rewrite /vars_fd; SvD.fsetdec.
+move=> hz'; apply: (hdz z); rewrite /contract_vars /vars_fd; SvD.fsetdec.
 Qed.
 
 Lemma c2a_src_tgt fn :

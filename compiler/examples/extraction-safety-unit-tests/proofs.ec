@@ -101,7 +101,7 @@ qed.
 lemma test2_safe : Test_init_pos_func_specs.test2_spec.
 proof.
   rewrite /Test_init_pos_func_specs.test2_spec; proc; auto.
-  ecall (init_pos_safe b_x0 ix); auto => /> &m hx r h _.
+  ecall (init_pos_safe b_x i); auto => /> &m hx r h _.
   move: hx; rewrite /BArray5.is_init; smt().
 qed.
 
@@ -109,7 +109,7 @@ lemma test_safe : Test_init_pos_func_specs.test_spec.
 proof.
   rewrite /Test_init_pos_func_specs.test_spec; proc; auto.
   while (0 <= i <= 5 /\ BArray5.is_init b_x 0 i).
-  + wp; ecall (init_pos_safe b_x0 ix); auto => /> &m h0 _ hx h5 r h.
+  + wp; ecall (init_pos_safe b_x i); auto => /> &m h0 _ hx h5 r h.
     move: hx; rewrite /BArray5.is_init; smt().
   by auto => /> /#.
 qed.

@@ -17,7 +17,8 @@ Local Open Scope seq_scope.
    that the postcondition reads:
 
      iparams := params (those in rpost);  assume pre[iparams := params];
-     body;  assert post[ires := res]
+     body;  ires := res (those in rpost, of another type);
+     assert post[ires := res (the others)]
 
    At the entry, the parameters hold the arguments of the call, truncated to
    the types of the parameters, as the contract sees them: the precondition
@@ -25,9 +26,10 @@ Local Open Scope seq_scope.
    postcondition reads are copied, since the body may change the parameters;
    the variables of the contract are not variables of the function
    ([check_contract]), so the body leaves the copies unchanged. At the exit,
-   the results have the types of the results of the function: they hold the
-   values that the call returns, which the postcondition reads under the
-   renaming.
+   a result of the type of the result of the function holds the value that
+   the call returns, which the postcondition reads under the renaming; a
+   result of another type (an array of the same size) is copied, truncated to
+   that type, when the postcondition reads it.
 
    Around a call [xs = f(es)] to a function [f] with a contract, in the caller:
 
@@ -63,7 +65,7 @@ Module Import E.
 
   Definition contract_error :=
     pp_internal_error_s pass
-      "a contract does not match the signature of its function, reads a variable it does not bind, or binds a variable of the function, or binds a parameter twice, or the parameters of the function are not distinct variables of the types of its arguments, or its results are not of the types of its results".
+      "a contract does not match the signature of its function, reads a variable it does not bind, or binds a variable of the function, or binds a parameter or a result twice, or the parameters of the function are not distinct variables of the types of its arguments".
 
   Definition fresh_error (ii : instr_info) :=
     pp_internal_error_s_at pass ii "fresh auxiliary variable is not fresh".
@@ -276,6 +278,17 @@ Fixpoint c2a_i (X acc : Sv.t) (i : instr) : cexec (Sv.t * cmd) :=
 Definition contract_vars (ci : fun_contract) : Sv.t :=
   Sv.union (vars_l ci.(f_iparams)) (vars_l ci.(f_ires)).
 
+(* At the exit of a function, the results [ires] of the contract whose
+   results [res] have another type than the type [tys] of the result, and the
+   variables that hold the results for the postcondition: the result of the
+   function when its type is that of the result, the result of the contract
+   otherwise. *)
+Definition res_cast (ires res : seq var_i) (tys : seq atype) : seq var_i :=
+  [seq xrt.1 | xrt <- zip ires (zip res tys) & vtype (v_var xrt.2.1) != xrt.2.2].
+
+Definition res_ren (ires res : seq var_i) (tys : seq atype) : seq var_i :=
+  [seq if vtype (v_var xrt.2.1) == xrt.2.2 then xrt.2.1 else xrt.1 | xrt <- zip ires (zip res tys)].
+
 (* The checks of the contract of the function, then its own assertions around
    the body whose calls check the contracts of their callees. *)
 Definition contracts_to_asserts_fd (fd : ufundef) : cexec ufundef :=
@@ -286,22 +299,24 @@ Definition contracts_to_asserts_fd (fd : ufundef) : cexec ufundef :=
     let ii := if body is MkI ii _ :: _ then ii else dummy_instr_info in
     let rpost := read_easserts [seq a.2 | a <- ci.(f_post)] in
     let mpre := rename_map ci.(f_iparams) fd.(f_params) in
-    let mpost := rename_map ci.(f_ires) fd.(f_res) in
+    let rcast := res_cast ci.(f_ires) fd.(f_res) fd.(f_tyout) in
+    let mpost := rename_map ci.(f_ires) (res_ren ci.(f_ires) fd.(f_res) fd.(f_tyout)) in
     ok (with_body fd
           (copy_es ii rpost ci.(f_iparams) fd.(f_tyin) (map Plvar fd.(f_params))
            ++ assert_all ii (map assume_assertion (map (rename_assertion mpre) ci.(f_pre)))
            ++ body
+           ++ copy_es ii (Sv.inter rpost (vars_l rcast)) ci.(f_ires) fd.(f_tyout)
+                (map Plvar fd.(f_res))
            ++ assert_all ii (map ensures_assertion (map (rename_assertion mpost) ci.(f_post)))))
   else ok (with_body fd body).
 
-(* The contract binds one variable per parameter, pairwise distinct, and one
-   per result, of its type; its precondition reads only its parameters, its
-   postcondition only its parameters and results; its variables are not
-   variables of the function. The parameters of the function are pairwise
-   distinct and of the types of its arguments: after the initialisation of the
-   function, each of them holds its argument, as the parameter of the contract
-   does. Its results are of the types of its results: they hold the values that
-   the function returns. *)
+(* The contract binds one variable per parameter and one per result, of its
+   type, pairwise distinct among the parameters and among the results; its
+   precondition reads only its parameters, its postcondition only its
+   parameters and results; its variables are not variables of the function.
+   The parameters of the function are pairwise distinct and of the types of
+   its arguments: after the initialisation of the function, each of them holds
+   its argument, as the parameter of the contract does. *)
 Definition check_contract (fd : ufundef) : cexec unit :=
   if fd.(f_contract) is Some ci then
     let iparams := vars_l ci.(f_iparams) in
@@ -309,9 +324,9 @@ Definition check_contract (fd : ufundef) : cexec unit :=
       [&& all2 (fun (x : var_i) ty => vtype x == ty) ci.(f_iparams) fd.(f_tyin),
           all2 (fun (x : var_i) ty => vtype x == ty) ci.(f_ires) fd.(f_tyout),
           all2 (fun (x : var_i) ty => vtype x == ty) fd.(f_params) fd.(f_tyin),
-          all2 (fun (x : var_i) ty => vtype x == ty) fd.(f_res) fd.(f_tyout),
           uniq [seq v_var x | x <- fd.(f_params)],
           uniq [seq v_var x | x <- ci.(f_iparams)],
+          uniq [seq v_var x | x <- ci.(f_ires)],
           size ci.(f_iparams) == size fd.(f_params),
           size ci.(f_ires) == size fd.(f_res),
           Sv.subset (read_easserts [seq a.2 | a <- ci.(f_pre)]) iparams,
