@@ -129,7 +129,7 @@ Proof using hinj rE_trans.
   move=> h2 h3.
   apply: (wkequiv_io_trans _ _
             (safety_callP (spp := spp) (wa := withassert_nocontract) (rE := rE) erefl hinj ev h3 (fn := fn))
-            (contracts_to_asserts_tgt_src (sm := partial) (rE := rE) inj ev h2 (fn := fn))).
+            (contracts_to_asserts_tgt_src (rE := rE) inj ev h2 (fn := fn))).
   - by move=> fs3 fs [[_ <-] hpre]; exists fs3.
   by move=> > [_ <-] _ [o2 /= -> ->].
 Qed.
