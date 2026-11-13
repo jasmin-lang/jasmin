@@ -617,7 +617,7 @@ Definition aassgn (s : astate) (lv : lval) (ty : atype) (e : pexpr) : astate :=
   | Lasub aa ws len x i =>
     let n := arr_size ws len in
     let l := ivs_of_var s x in
-    let le := if ty == aarr ws len then ivs_of_e s n e else [::] in
+    let le := if ty_fits ty (aarr ws len) then ivs_of_e s n e else [::] in
     let l :=
       if simpl_e s i is Pconst k then
         let off := (k * mk_scale aa ws)%Z in
@@ -628,7 +628,7 @@ Definition aassgn (s : astate) (lv : lval) (ty : atype) (e : pexpr) : astate :=
   | Lnone _ _ | Lmem _ _ _ _ => s
   end.
 
-(* After [x1, x2 := swap(e1, e2)] on arrays of the type of the swap, [x1] holds
+(* After [x1, x2 := swap(e1, e2)] on arrays of the size of the swap, [x1] holds
    the value of [e2] and [x2] that of [e1], both evaluated before the writes:
    the facts on [e2] and [e1] in the state before, that the writes preserve.
    Any other instruction forgets what is known of the variables it writes. *)
@@ -637,7 +637,7 @@ Definition aopn (s : astate) (lvs : lvals) (o : sopn) (es : pexprs) : astate :=
   let s' := akill s xs in
   match o, lvs, es with
   | Opseudo_op (Oswap (aarr _ _ as ty)), [:: Lvar x1; Lvar x2], [:: e1; e2] =>
-    if [&& vtype x1 == ty, vtype x2 == ty & x1.(v_var) != x2.(v_var)] then
+    if [&& ty_fits ty (vtype x1), ty_fits ty (vtype x2) & x1.(v_var) != x2.(v_var)] then
       let add x e s1 :=
         if aval_of_e s x ty (simpl_e s e) is Some a then
           if akeep xs a then Mvar.set s1 x a else s1
