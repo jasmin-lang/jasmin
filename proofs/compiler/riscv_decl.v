@@ -257,6 +257,8 @@ Definition riscv_internal_call_conv : internal_calling_convention :=
 Class riscv32_core :=
   {
     riscv32_core_has_M: bool;
+    riscv32_core_has_Zknd: bool;
+    riscv32_core_has_Zkne: bool;
   }.
 
 (* A default instance with all know extensions enabled. *)
@@ -264,4 +266,6 @@ Class riscv32_core :=
 Instance riscv32_core_full : riscv32_core :=
   {
     riscv32_core_has_M := true;
+    riscv32_core_has_Zknd := true;
+    riscv32_core_has_Zkne := true;
   }.
