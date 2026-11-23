@@ -179,6 +179,44 @@ Definition InvShiftRows (s : u128) :=
      s20, s21, s22, s23,
      s30, s31, s32, s33).
 
+(* Auxiliary functions for performing GF multiplication *)
+Definition xt2 (x: u8) : u8 :=
+  wxor (wshl x 1) (if msb x then wrepr U8 0x1b else 0%w).
+
+Definition xt3 (x: u8) : u8 := wxor x (xt2 x).
+
+(* Multiply 8-bit field element by 4-bit value for AES MixCols step *)
+(* y little-endian *)
+Definition gfmul (x: u8) (y: seq bool) : u8 :=
+  (foldl (fun '(r, x) b => (if b then wxor r x else r, xt2 x)) (0%w, x) y).1.
+
+#[local] Notation gfmul_9 := (fun x => gfmul x [:: true; false; false; true ]).
+#[local] Notation gfmul_B := (fun x => gfmul x [:: true; true; false; true ]).
+#[local] Notation gfmul_D := (fun x => gfmul x [:: true; false; true; true ]).
+#[local] Notation gfmul_E := (fun x => gfmul x [:: false; true; true; true ]).
+
+(* 32-bit to 32-bit forward MixColumn *)
+Definition mix_column_fwd (x: u32) : u32 :=
+  if split_vec VE8 x is [:: a; b; c; d ] then
+    make_vec U32 [::
+      foldl wxor 0%w [:: xt2 a; xt3 b; c; d];
+      foldl wxor 0%w [:: a; xt2 b; xt3 c; d];
+      foldl wxor 0%w [:: a; b; xt2 c; xt3 d];
+      foldl wxor 0%w [:: xt3 a; b; c; xt2 d]
+    ]
+  else 0%w (* dummy value *).
+
+(* 32-bit to 32-bit inverse MixColumn *)
+Definition mix_column_inv (x: u32) : u32 :=
+  if split_vec VE8 x is [:: a; b; c; d ] then
+    make_vec U32 [::
+      foldl wxor 0%w [:: gfmul_E a; gfmul_B b; gfmul_D c; gfmul_9 d];
+      foldl wxor 0%w [:: gfmul_9 a; gfmul_E b; gfmul_B c; gfmul_D d];
+      foldl wxor 0%w [:: gfmul_D a; gfmul_9 b; gfmul_E c; gfmul_B d];
+      foldl wxor 0%w [:: gfmul_B a; gfmul_D b; gfmul_9 c; gfmul_E d]
+    ]
+  else 0%w (* dummy value *).
+
 (* TODO: Implement these *)
 Parameter MixColumns : u128 -> u128.
 Parameter InvMixColumns : u128 -> u128.
