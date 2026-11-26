@@ -28,8 +28,26 @@ Both passes are needed by the plain extraction and by the safety extraction.
 
 ## Printer
 
-- **`witness` only where needed.** `toec_fun` initialises every local array
-  to `witness`, sorted by name. Compute instead the variables live at the
+- **The default value instead of `witness`.** The printer writes `witness`
+  for the value of an array that nothing has initialised: `Parr_init`, as an
+  expression and as the right-hand side of an assignment (`toec_expr`,
+  `toec_instr`), and every local array at the entry of a function
+  (`toec_fun`). Nothing in the Jasmin model corresponds to `witness`.
+  `Parr_init` and an undefined local evaluate to `WArray.empty`, and in the
+  total mode, the one the extraction for safety models, every cell of such
+  an array reads as 0 (`get8_total`). `witness` is a fixed but unknown
+  value: the extracted program agrees with the Jasmin semantics only on the
+  programs that never read an uninitialised cell, and a correctness
+  statement of the printer cannot say that `witness` is the default value.
+  No pass justifies these `witness`: `explicit_init` gives `Parr_init` the
+  empty mask (`eempty_mask`) and keeps its value; the other passes do not
+  touch it. The printer should write the array of the default value,
+  `Array<n>.create W<ws>.zero`, at the three sites. The default
+  `witness<:W<ws>.t>` that `of_list_dfl` gives to `Array.of_list` for the
+  array literals and the global arrays is harmless: the lists have the
+  length of the array, the default is never read.
+- **Initialisation of the local arrays only where needed.** `toec_fun`
+  initialises every local array, sorted by name. Compute instead the variables live at the
   entry of the function (the liveness of `dead_code`, with the results and
   the memory live at exit), and initialise only the local arrays of that set
   that are not parameters. Writing a cell (`Laset`, `Lasub`) reads the array,
