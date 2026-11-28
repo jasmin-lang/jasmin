@@ -1,0 +1,35 @@
+/* In the "declassify" leakage model of the EasyCrypt extraction, a function
+   that declassifies nothing, neither directly nor through a call, returns no
+   leakage; a function that calls a declassifying one returns its leakage.
+*/
+
+fn leak_free_leaf(reg u32 x) -> reg u32 {
+  x += 1;
+  return x;
+}
+
+fn leak_free_caller(reg u32 x) -> reg u32 {
+  reg u32 y;
+  y = leak_free_leaf(x);
+  y = leak_free_leaf(y);
+  return y;
+}
+
+fn declassifying(reg u32 x) -> reg u32 {
+  #declassify(x);
+  return x;
+}
+
+fn calls_declassifying(reg u32 x) -> reg u32 {
+  reg u32 y;
+  y = leak_free_caller(x);
+  y = declassifying(y);
+  return y;
+}
+
+export fn top(reg u32 x) -> reg u32 {
+  reg u32 y z;
+  y = leak_free_caller(x);
+  z = calls_declassifying(y);
+  return z;
+}

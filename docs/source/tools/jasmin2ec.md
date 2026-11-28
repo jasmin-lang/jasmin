@@ -47,7 +47,9 @@ is constant time, see the [Constant-time verification](ct) page.
 The `--model=declassify` allows to only leak declassified (via the `#declassify`
 pseudo-operator) values in a flat list. Along with the CT checker, this allows
 to prove security of an implementation by focusing solely on its declassified
-values, instead of the whole CT leakage.
+values, instead of the whole CT leakage. A function that declassifies nothing,
+neither directly nor through a call, returns no leakage: it is extracted as in
+the `normal` model.
 
 The `--global-model` parameter selects how global variables are extracted: as
 abbreviations (`abbrev`, the default), as operators (`op`), or as operators
