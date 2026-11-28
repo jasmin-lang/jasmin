@@ -44,3 +44,23 @@ Then:
 - the moves of vectors that the compiler introduces (spilling) need `avx`, and
   the stack zeroization with a vector size needs the flags of `VPXOR` and
   `VMOVDQU` (`avx`, and `avx2` on 256 bits).
+
+## Instructions that run as others
+
+Most instructions raise an invalid opcode exception on a processor that does
+not have their flag: the VEX-encoded ones (`avx`, `avx2`, `bmi1` and `bmi2`
+but `TZCNT`), and the others, whose opcodes do not exist without the flag.
+Two do not: `TZCNT` is encoded as `BSF` with a `REP` prefix, and `LZCNT` as
+`BSR` with a `REP` prefix, so that a processor without `bmi1` (respectively
+`lzcnt`) ignores the prefix and runs `BSF` (respectively `BSR`) instead:
+
+- `BSF` agrees with `TZCNT` on a non-zero argument, but on zero it leaves its
+  destination undefined, where `TZCNT` gives the size of the operand, and it
+  sets the flags differently;
+- `BSR` gives the index of the most significant bit set, that is the size of
+  the operand minus one minus what `LZCNT` gives.
+
+The program then computes something else than its semantics, without any
+error. A program compiled for such a processor must therefore not use `TZCNT`
+or `LZCNT`, which `-cpuid-flags` enforces; it can use `BSF` and `BSR`, whose
+semantics is defined on a non-zero argument only.

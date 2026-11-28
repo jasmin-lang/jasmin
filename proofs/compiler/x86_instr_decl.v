@@ -42,6 +42,7 @@ Variant x86_op : Type :=
 | LZCNT  of wsize             (* number of leading zero *)
 | TZCNT  of wsize             (* number of trailing zero *)
 | BSR    of wsize             (* bit scan reverse *)
+| BSF    of wsize             (* bit scan forward *)
 
   (* Flag *)
 | SETcc                           (* Set byte on condition *)
@@ -978,6 +979,26 @@ Definition Ox86_BSR_instr :=
        (pp_iname "bsr" sz) (x86_BSR_wf sz)
 
   , ("BSR"%string, prim_16_64 BSR)).
+
+(* The index of the least significant bit set, i.e., TZCNT on a non-zero
+   argument. *)
+Definition x86_BSF_t sz (w: word sz) : sem_ltuple_t (b5w_ty sz) :=
+  flags_w ((:: undefined_flag, undefined_flag, undefined_flag, undefined_flag & false) : sem_ltuple_t b5_ty)
+    (trailing_zero w).
+
+(* BSF, like BSR, is safe only on a non-zero argument. *)
+Definition Ox86_BSF_instr :=
+  (fun sz =>
+     mk_instr
+       (pp_sz "BSF" sz)
+       [:: lword sz ] (b5w_ty sz) [:: Eu 1 ] (implicit_flags ++ [:: Ea 0 ])
+       (reg_msb_flag sz)
+       (@x86_BSF_t sz) init_bsr
+       [:: r_rm ] 2
+       [:: sc_not_zero sz 0 ] ErrArith (size_16_64 sz) NOT_DOIT
+       (pp_iname "bsf" sz) (x86_BSR_wf sz)
+
+  , ("BSF"%string, prim_16_64 BSF)).
 
 Definition check_setcc := [:: [::c; rm]].
 
@@ -2234,6 +2255,7 @@ Definition x86_instr_desc_base o : instr_desc_t :=
   | LZCNT sz           => Ox86_LZCNT_instr.1 sz
   | TZCNT sz           => Ox86_TZCNT_instr.1 sz
   | BSR sz             => Ox86_BSR_instr.1 sz
+  | BSF sz             => Ox86_BSF_instr.1 sz
   | SETcc              => Ox86_SETcc_instr.1
   | BT sz              => Ox86_BT_instr.1 sz
   | CLC                => Ox86_CLC_instr.1
@@ -2482,6 +2504,7 @@ Definition x86_prim_string :=
    Ox86_LZCNT_instr.2;
    Ox86_TZCNT_instr.2;
    Ox86_BSR_instr.2;
+   Ox86_BSF_instr.2;
    Ox86_SETcc_instr.2;
    Ox86_BT_instr.2;
    Ox86_CLC_instr.2;
