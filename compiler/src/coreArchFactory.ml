@@ -34,6 +34,8 @@ let core_arch_x86 call_conv :
         and type asm_op = X86_instr_decl.x86_op
         and type extra_op = X86_extra.x86_extra_op) =
   let module Lowering_params = struct
+    let cpu = X86_decl.x86_cpu_full
+
     let call_conv =
       match call_conv with
       | Linux -> x86_linux_call_conv

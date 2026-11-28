@@ -13,7 +13,7 @@ Require Import compiler_util.
 
 Section STACK_ZEROIZATION.
 
-Context {atoI : arch_toIdent}.
+Context {cpu : x86_cpu} {atoI : arch_toIdent}.
 
 Let vflags := map (fun f => mk_var_i (to_var f)) [:: OF; CF; SF; PF; ZF ].
 Let flags_lexprs := map LLvar vflags.
@@ -257,6 +257,24 @@ End RSP.
 
 Definition x86_stack_zero_cmd
   (szs : stack_zero_strategy) rspn (lbl : label) ws_align ws (stk_max : Z) : cexec (lcmd * Sv.t) :=
+  let err_cpu :=
+    {|
+      pel_msg := compiler_util.pp_s
+        "Stack zeroization with a vector size needs the CPUID flags of VPXOR and VMOVDQU"%string;
+      pel_fn := None;
+      pel_fi := None;
+      pel_ii := None;
+      pel_vi := None;
+      pel_pass := Some "stack zeroization"%string;
+      pel_internal := false;
+    |}
+  in
+  (* The large strategies clear a register with VPXOR and store it with
+     VMOVDQU. *)
+  Let _ :=
+    assert ((ws <= U64)%CMP ||
+            all cpu_has (x86_op_cpuid (VPXOR ws) ++ x86_op_cpuid (VMOVDQU ws)))
+      err_cpu in
   match szs with
   | SZSloop => ok (x86_stack_zero_loop rspn lbl ws_align ws stk_max)
   | SZSloopSCT => ok (x86_stack_zero_loopSCT rspn lbl ws_align ws stk_max)
