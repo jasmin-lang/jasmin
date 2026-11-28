@@ -1596,11 +1596,13 @@ module type EcLeakage = sig
   val ec_leaks_lvs: Env.t -> lvals -> ec_stmt
   val global_leakage_vars: Env.t -> (ec_modty * ec_modty) list
   val leakage_imports: Env.t -> ec_item list
-  val ec_fun_leak_init: Env.t -> ec_stmt
-  val ec_leak_ret: Env.t -> ec_expr list -> ec_expr list
-  val ec_leak_rty: Env.t -> ec_ty list -> ec_ty list
-  val ec_leak_call_lvs: Env.t -> ec_lvalues
-  val ec_leak_call_acc: Env.t -> ec_stmt
+  (* The next five hooks take the name of the function that is defined or
+     called. *)
+  val ec_fun_leak_init: Env.t -> funname -> ec_stmt
+  val ec_leak_ret: Env.t -> funname -> ec_expr list -> ec_expr list
+  val ec_leak_rty: Env.t -> funname -> ec_ty list -> ec_ty list
+  val ec_leak_call_lvs: Env.t -> funname -> ec_lvalues
+  val ec_leak_call_acc: Env.t -> funname -> ec_stmt
   val ec_leak_declassify: Env.t -> expr -> ec_stmt
   val ec_leak_declassify_mem: Env.t -> BinNums.coq_Z -> expr -> ec_stmt
 end
@@ -1614,11 +1616,11 @@ module EcLeakNormal(EE: EcExpression): EcLeakage = struct
   let ec_leaks_lvs _env _lvs = []
   let global_leakage_vars _env = []
   let leakage_imports _env = []
-  let ec_fun_leak_init _env = []
-  let ec_leak_ret _env ret = ret
-  let ec_leak_rty _env rtys = rtys
-  let ec_leak_call_lvs _env = []
-  let ec_leak_call_acc _env = []
+  let ec_fun_leak_init _env _f = []
+  let ec_leak_ret _env _f ret = ret
+  let ec_leak_rty _env _f rtys = rtys
+  let ec_leak_call_lvs _env _f = []
+  let ec_leak_call_acc _env _f = []
   let ec_leak_declassify _env _e = []
   let ec_leak_declassify_mem _env _len _e = []
 end
@@ -1681,15 +1683,15 @@ module EcLeakConstantTimeGlobal(EE: EcExpression): EcLeakage = struct
 
   let leakage_imports _env = [IfromRequireImport ("Jasmin", ["JLeakage"])]
 
-  let ec_fun_leak_init _env = []
+  let ec_fun_leak_init _env _f = []
 
-  let ec_leak_ret _env ret = ret
+  let ec_leak_ret _env _f ret = ret
 
-  let ec_leak_rty _env rtys = rtys
+  let ec_leak_rty _env _f rtys = rtys
 
-  let ec_leak_call_lvs _env = []
+  let ec_leak_call_lvs _env _f = []
 
-  let ec_leak_call_acc _env = []
+  let ec_leak_call_acc _env _f = []
 
   let ec_leak_declassify _env _e = []
 
@@ -1755,7 +1757,7 @@ module EcLeakAccCommon (EE: EcExpression) = struct
 
   let leakage_imports _env = [IfromRequireImport ("Jasmin", ["JLeakage"])]
 
-  let ec_fun_leak_init env = start_leakacc env
+  let ec_fun_leak_init env _f = start_leakacc env
 
   let ec_leak_declassify _env _e = []
 
@@ -1832,26 +1834,31 @@ module EcLeakConstantTime (EA: EcArray) (EE: EcExpression): EcLeakage = struct
     )] @
     push_leak (leakacc env) (leaklist ([leaklistv vleak_cond; leaklistv leak_c]))
 
-  let ec_leak_ret env ret =
+  let ec_leak_ret env _f ret =
     (env |> leakacc |> leaklistv) :: ret
 
   let leak_ret_ty = "JLeakage.leakage"
   let leak_ret_prefix = "leak_c"
 
-  let ec_leak_rty _env rtys = leak_ret_ty :: rtys
+  let ec_leak_rty _env _f rtys = leak_ret_ty :: rtys
 
-  let ec_leak_call_lvs env = [LvIdent [Env.create_aux env leak_ret_prefix leak_ret_ty]]
+  let ec_leak_call_lvs env _f = [LvIdent [Env.create_aux env leak_ret_prefix leak_ret_ty]]
 
-  let ec_leak_call_acc env =
+  let ec_leak_call_acc env _f =
     push_leak (leakacc env) (ec_ident (Env.reuse_aux env leak_ret_prefix leak_ret_ty))
 end
 
 (* Only leaks explicitly-declassified values.
-   Values are accumulated in a flat list. *)
-module EcLeakDeclassify (EA: EcArray) (EE: EcExpression): EcLeakage = struct
+   Values are accumulated in a flat list. Only the functions of [D.leaking],
+   those that declassify a value, return a leakage. *)
+module EcLeakDeclassify (EA: EcArray) (EE: EcExpression) (D: sig val leaking: Sf.t end): EcLeakage = struct
   include EcLeakAccCommon (EE)
   open EE
   module LV = LeakValue(EA)(EE)
+
+  let leaks f = Sf.mem f D.leaking
+
+  let ec_fun_leak_init env f = if leaks f then ec_fun_leak_init env f else []
 
   let ec_leaks_es _env _es = []
   let ec_leaks_lvs _env _lvs = []
@@ -1860,16 +1867,19 @@ module EcLeakDeclassify (EA: EcArray) (EE: EcExpression): EcLeakage = struct
   let ec_leaking_if env e c1 c2 = [ESif (toec_expr env e, c1 env, c2 env)]
   let ec_leaking_while env e c = [ESwhile (toec_expr env e, c env)]
 
-  let ec_leak_ret env ret = ec_ident (leakacc env) :: ret
+  let ec_leak_ret env f ret = if leaks f then ec_ident (leakacc env) :: ret else ret
 
-  let ec_leak_rty _env rtys = leakv_ty :: rtys
+  let ec_leak_rty _env f rtys = if leaks f then leakv_ty :: rtys else rtys
 
   let leak_ret_prefix = "leak_c"
 
-  let ec_leak_call_lvs env = [LvIdent [Env.create_aux env leak_ret_prefix leakv_ty]]
+  let ec_leak_call_lvs env f =
+    if leaks f then [LvIdent [Env.create_aux env leak_ret_prefix leakv_ty]] else []
 
-  let ec_leak_call_acc env =
-    append_leaks (leakacc env) (ec_ident (Env.reuse_aux env leak_ret_prefix leakv_ty))
+  let ec_leak_call_acc env f =
+    if leaks f then
+      append_leaks (leakacc env) (ec_ident (Env.reuse_aux env leak_ret_prefix leakv_ty))
+    else []
 
   let ec_leak_declassify env e = append_leaks (leakacc env) (Elist (LV.leak_val env e))
 
@@ -1993,11 +2003,11 @@ struct
           let env = Env.new_aux_range env in
           let otys, itys = Env.get_funtype env f in
           let args = List.map (toec_cast env) (List.combine itys es) in
-          let leak_lvs = ec_leak_call_lvs env in
+          let leak_lvs = ec_leak_call_lvs env f in
           let dests, _ = ec_dests env lvs otys otys in
           (ec_leaks_es env es) @
           [EScall (leak_lvs @ dests, [Env.get_funname env f], args)] @
-          (ec_leak_call_acc env)
+          (ec_leak_call_acc env f)
       | Csyscall (lvs, o, es) ->
           let s = Syscall.syscall_sig_u o in
           let otys = List.map Conv.ty_of_cty s.scs_tout in
@@ -2027,7 +2037,7 @@ struct
       let env = List.fold_left Env.set_var env (f.f_args @ locals) in
       (* Limit the scope of changes for aux variables to the current function. *)
       let env = Env.new_fun env in
-      let init = ec_fun_leak_init env in
+      let init = ec_fun_leak_init env f.f_name in
       let stmts = init @ (toec_cmd asmOp env f.f_body) in
       let ec_locals = (Env.aux_vars env) @ (List.map (var2ec_var env) locals) in
       let aux_locals_init = locals
@@ -2038,7 +2048,7 @@ struct
       let ret =
           let ret = List.map (fun x -> Pvar (gkvar x)) f.f_ret in
           let ret = List.map (toec_cast env) (List.combine f.f_tyout ret) in
-          match ec_leak_ret env ret with
+          match ec_leak_ret env f.f_name ret with
           | [x] -> ESreturn x
           | xs -> ESreturn (Etuple xs)
       in
@@ -2046,7 +2056,7 @@ struct
           decl = {
               fname = (Env.get_funname env f.f_name);
               args = List.map (var2ec_var env) f.f_args;
-              rtys = ec_leak_rty env (List.map (toec_ty env) f.f_tyout);
+              rtys = ec_leak_rty env f.f_name (List.map (toec_ty env) f.f_tyout);
           };
           locals = ec_locals;
           stmt = aux_locals_init @ stmts @ [ret];
@@ -2203,6 +2213,24 @@ and used_func_i used i =
   | Cwhile(_, c1, _, _, c2) -> used_func_c (used_func_c used c1) c2
   | Ccall (_,f,_)   -> Ss.add f.fn_name used
 
+(* The functions that declassify a value, directly or through a call. *)
+let leaking_funcs funcs =
+  let rec leaks_c s c = List.exists (leaks_i s) c
+  and leaks_i s i =
+    match i.i_desc with
+    | Copn (_, _, Sopn.Opseudo_op (Pseudo_operator.Odeclassify _ | Odeclassify_mem _), _) -> true
+    | Cassgn _ | Copn _ | Csyscall _ | Cassert _ -> false
+    | Cif (_, c1, c2) | Cwhile (_, c1, _, _, c2) -> leaks_c s c1 || leaks_c s c2
+    | Cfor (_, _, c) -> leaks_c s c
+    | Ccall (_, f, _) -> Sf.mem f s
+  in
+  let rec fix s =
+    let s' =
+      List.fold_left (fun s' f -> if leaks_c s' f.f_body then Sf.add f.f_name s' else s') s funcs in
+    if Sf.equal s s' then s else fix s'
+  in
+  fix Sf.empty
+
 let extract ((globs,funcs):('info, 'asm) prog) arch pd msfsz asmOp (model: model) amodel (global_options: global_options) fnames array_dir fmt =
   let save_array_theories array_theories =
     match array_dir with
@@ -2241,7 +2269,9 @@ let extract ((globs,funcs):('info, 'asm) prog) arch pd msfsz asmOp (model: model
         warning Deprecated Location.i_dummy
           "EasyCrypt extraction for constant-time in CTG mode is deprecated. Use the CT mode instead.";
         (module EcLeakConstantTimeGlobal(EE): EcLeakage)
-    | Declassify -> (module EcLeakDeclassify(EA)(EE): EcLeakage)
+    | Declassify ->
+        let module D = struct let leaking = leaking_funcs funcs end in
+        (module EcLeakDeclassify(EA)(EE)(D): EcLeakage)
   ) in
   let module E = Extraction(EA)(EL) in
   let prog = E.pp_prog env asmOp global_options fmt globs funcs in
