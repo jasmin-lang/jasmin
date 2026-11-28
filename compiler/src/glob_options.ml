@@ -121,6 +121,29 @@ let set_idirs s =
   in
   idirs := idir :: !idirs
 
+(* The CPUID flags of the x86-64 processor; all of them by default. *)
+let x86_cpuid_flags = ref X86_decl.x86_cpuid_flags
+
+let x86_cpuid_flag_names =
+  List.map X86_decl.x86_cpuid_flag_to_string X86_decl.x86_cpuid_flags
+
+let set_x86_cpuid_flags s =
+  let flag name =
+    match
+      List.find_opt
+        (fun f -> X86_decl.x86_cpuid_flag_to_string f = name)
+        X86_decl.x86_cpuid_flags
+    with
+    | Some f -> f
+    | None ->
+        raise
+          (Arg.Bad
+             (Printf.sprintf "unknown CPUID flag %s (expected one of %s)" name
+                (String.concat ", " x86_cpuid_flag_names)))
+  in
+  x86_cpuid_flags :=
+    if s = "" then [] else List.map flag (String.split_on_char ',' s)
+
 type call_conv = Linux | Windows
 
 let call_conv = ref Linux (* Default value is chosen on start-up in `main_compiler` *)
@@ -219,6 +242,10 @@ let options = [
     "-arch", Arg.String set_target_arch,
       Printf.sprintf "{%s} Select target arch (default is x86-64)"
         (String.concat "|" (List.map fst architectures));
+    "-cpuid-flags", Arg.String set_x86_cpuid_flags,
+      Printf.sprintf
+        "{flag,...} Select the CPUID flags of the x86-64 processor among %s (default is all of them)"
+        (String.concat ", " x86_cpuid_flag_names);
     "-system", Arg.Symbol (["macosx"; "linux"], set_target_system), " Select target system (default is "^ Config.target_system^")";
     "-function-sections", Arg.Set function_sections, " Place each function in its own section (ELF only)";
     "-stack-zero",

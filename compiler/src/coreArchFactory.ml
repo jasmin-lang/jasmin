@@ -34,7 +34,7 @@ let core_arch_x86 call_conv :
         and type asm_op = X86_instr_decl.x86_op
         and type extra_op = X86_extra.x86_extra_op) =
   let module Lowering_params = struct
-    let cpu = X86_decl.x86_cpu_full
+    let cpu f = List.mem f !Glob_options.x86_cpuid_flags
 
     let call_conv =
       match call_conv with

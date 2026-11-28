@@ -64,6 +64,37 @@ module X86_core (C : X86_cpu) = struct
   (* All of the extra ops compile into CT instructions (no DIV). *)
   let is_ct_asm_extra (_o : extra_op) = true
 
+  let pp_cpuid_flags fs =
+    String.concat ", " (List.map X86_decl.x86_cpuid_flag_to_string fs)
+
+  let unavailable_asm_op (o : asm_op) =
+    match X86_instr_decl.x86_op_missing_cpuid C.cpu o with
+    | [] -> None
+    | fs -> Some ("it needs the CPUID flags " ^ pp_cpuid_flags fs)
+
+  (* The instructions [o] is compiled to that the processor does not have,
+     with the flags each of them needs. *)
+  let unavailable_extra_op (o : extra_op) =
+    let missing (i : asm_op) =
+      match X86_instr_decl.x86_op_missing_cpuid C.cpu i with
+      | [] -> None
+      | fs ->
+          let name = ((X86_instr_decl.x86_instr_desc_base i).id_pp_asm []).pp_aop_name in
+          Some
+            (Format.asprintf "%s, which needs the CPUID flags %s"
+               (String.uppercase_ascii name) (pp_cpuid_flags fs))
+    in
+    match List.filter_map missing (X86_extra.x86_extra_op_instrs o) with
+    | [] -> None
+    | l -> Some ("it is compiled to " ^ String.concat "; " l)
+
+  (* The protection of a vector is compiled to [Ox86SLHprotect]. *)
+  let unavailable_slh_op (o : Slh_ops.slh_op) =
+    match o with
+    | SLHprotect ((U128 | U256) as ws) ->
+        unavailable_extra_op (X86_extra.Ox86SLHprotect (Normal, ws))
+    | _ -> None
+
 end
 
 

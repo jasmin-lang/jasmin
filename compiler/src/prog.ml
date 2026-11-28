@@ -130,6 +130,9 @@ type 'asm arch_info = {
   pd : Wsize.wsize;
   asmOp : 'asm Sopn.sopn Sopn.asmOp;
   zero_extend_op : 'asm -> Wsize.wsize -> 'asm option;
+  (* Why the processor does not have the operator, if it does not *)
+  unavailable_op : 'asm -> string option;
+  unavailable_slh_op : Slh_ops.slh_op -> string option;
   known_implicits : (CoreIdent.Name.t * string) list;
   flagnames: CoreIdent.Name.t list;
 }
