@@ -13,10 +13,10 @@ From ITree Require Import
      MonadState.
 Import Basics.Monads.
 
-Require psem one_varmap sem_one_varmap it_sems_core.
+Require psem one_varmap it_sems_core.
 Import Utf8.
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype.
-Export one_varmap sem_one_varmap.
+Export one_varmap.
 Import psem it_sems_core var.
 Import low_memory.
 
@@ -49,6 +49,30 @@ The semantic predicates are indexed by a set of variables which is *precisely* t
 #[local] Existing Instance progStack.
 #[local] Existing Instance noassert.
 
+Definition kill_var (x: var) (vm: Vm.t) : Vm.t :=
+  Vm.set vm x (undef_addr (eval_atype (vtype x))).
+
+Notation kill_vars := (Sv.fold kill_var).
+
+Definition vm_after_syscall {ovm_i : one_varmap_info} {vinfo : veneer_info} (vm:Vm.t) :=
+  kill_vars syscall_kill vm.
+
+Lemma kill_varE vm y x :
+  (kill_var x vm).[y] = if x == y then undef_addr (eval_atype (vtype y)) else vm.[y].
+Proof.
+  rewrite /kill_var Vm.setP; case: eqP => // ?; subst y.
+  by rewrite vm_truncate_val_undef.
+Qed.
+
+Lemma kill_varsE vm xs x :
+  (kill_vars xs vm).[x] = if Sv.mem x xs then undef_addr (eval_atype (vtype x)) else vm.[x].
+Proof.
+  rewrite Sv_elems_eq Sv.fold_spec.
+  elim: (Sv.elements xs) vm => // {xs} f xs ih vm /=.
+  rewrite ih {ih} inE kill_varE eq_sym.
+  by case: eqP => //= ->; case: ifP => // _; case: vm.[_] => // _; case: pundef_addr.
+Qed.
+
 Section SEM.
 
 Context
@@ -57,6 +81,42 @@ Context
   {spp : SemPexprParams}
   {sip : SemInstrParams asm_op syscall_state}
   {ovm_i : one_varmap_info} {vinfo : veneer_info}.
+
+Section WITH_PROG.
+
+Context (p : sprog).
+
+Let vgd : var := vid p.(p_extra).(sp_rip).
+Let vrsp : var := vid p.(p_extra).(sp_rsp).
+
+Definition ra_valid fd (k: Sv.t) : bool :=
+  match fd.(f_extra).(sf_return_address) with
+  | RAstack ra_call ra_return _ _ =>
+    (if ra_call is Some ra_call then (ra_call != vgd) && (ra_call != vrsp)
+    else true)
+    &&
+    (if ra_return is Some ra_return then (ra_return != vgd) && (ra_return != vrsp)
+    else true)
+  | RAreg ra _ =>
+    [&& ra != vgd, ra != vrsp & ~~ Sv.mem ra k ]
+  | RAnone => true
+  end.
+
+Definition set_RSP m vm : Vm.t :=
+  Vm.set vm vrsp (Vword (top_stack m)).
+#[global] Arguments set_RSP _ _%_vm_scope.
+
+Definition kill_tmp_call f s :=
+  with_vm s (kill_vars (fd_tmp_call p f) (evm s)).
+
+End WITH_PROG.
+
+Definition ra_undef_vm fd vm (tmp: Sv.t) : Vm.t :=
+  kill_vars (ra_undef fd tmp) vm.
+
+Definition top_stack_aligned fd m : bool :=
+  is_RAnone (fd.(f_extra).(sf_return_address))
+  || is_align (top_stack m) fd.(f_extra).(sf_align).
 
 Section SEM_C.
 

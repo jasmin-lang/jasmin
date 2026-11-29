@@ -10,8 +10,7 @@ Require Import
   fexpr_facts
   psem
   psem_facts
-  one_varmap
-  sem_one_varmap.
+  one_varmap.
 Require Import
   linearization
   it_linearization_proof

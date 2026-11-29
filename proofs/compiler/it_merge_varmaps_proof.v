@@ -10,8 +10,7 @@ From ITree Require Import
   Eq.RuttFacts.
 
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssralg.
-Require Import sem_one_varmap it_sems_one_varmap merge_varmaps psem_facts core_logics relational_logic.
-Require sem_one_varmap_facts.
+Require Import it_sems_one_varmap merge_varmaps psem_facts core_logics relational_logic.
 Require Import seq_extra.
 Import Utf8.
 Import word_ssrZ.
@@ -936,7 +935,7 @@ Proof using ok_p.
   rewrite -hmem hal /valid_RSP hrsp value_eqb_refl //=.
   have -> /= : saved_stack_valid_init p fd.
   + rewrite /saved_stack_valid_init; move: hvalra.
-    rewrite /valid_writefun /write_fd /saved_stack_valid /=.
+    rewrite /valid_writefun /write_fd /=.
     case: sf_save_stack checked_save_stack => // r; t_xrbindP => _ /Sv_memP r_not_written.
     rewrite /magic_variables /= => /Sv_memP.
     rewrite Sv.union_spec Sv.add_spec Sv.singleton_spec => ? /Sv.subset_spec ?.
