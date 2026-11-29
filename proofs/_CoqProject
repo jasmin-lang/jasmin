@@ -213,11 +213,9 @@ lang/relational_logic.v
 lang/safety_common.v
 lang/safety_cond.v
 lang/safety_cond_facts.v
-lang/sem_one_varmap.v
 lang/sem_op_total.v
 lang/sem_op_typed.v
 lang/sem_op_typed_facts.v
-lang/sem_one_varmap_facts.v
 lang/sem_params.v
 lang/sem_type.v
 lang/sha256.v

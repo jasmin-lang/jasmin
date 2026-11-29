@@ -1162,10 +1162,6 @@ Section PROOF.
   Notation linear_c fn := (linear_c (linear_i fn)).
   Notation linear_fd := (linear_fd liparams p).
 
-(*  Notation sem_I := (sem_one_varmap.sem_I p var_tmp).
-  Notation sem_i := (sem_one_varmap.sem_i p var_tmp).
-  Notation sem := (sem_one_varmap.sem p var_tmp). *)
-
   Notation valid_c fn c :=
     (linear_has_valid_labels p liparams c fn).
   Notation valid_i fn i :=
@@ -4310,7 +4306,7 @@ Qed.
     rewrite /check_to_save in ok_to_save.
     rewrite /ra_undef /ra_vm.
     rewrite /saved_stack_vm.
-    rewrite /finalize_funcall /ra_valid /saved_stack_valid => {ra}.
+    rewrite /finalize_funcall /ra_valid => {ra}.
 
     have ih := @linear_cP fn (f_body fd).
     case EQ: sf_return_address ok_to_save ok_callee_saved ok_save_stack ok_ret_addr X ok_lret ih ok_sp

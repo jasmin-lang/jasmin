@@ -16,7 +16,7 @@ Require Import
   psem_facts
   label
   lea_proof
-  one_varmap sem_one_varmap
+  one_varmap it_sems_one_varmap
   linear
   linear_sem
   linear_facts

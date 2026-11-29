@@ -19,7 +19,6 @@ Require Import
   one_varmap
   psem
   psem_facts
-  sem_one_varmap
   hoare_logic
 .
 

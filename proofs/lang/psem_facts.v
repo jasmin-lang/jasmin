@@ -63,7 +63,6 @@ Proof.
 Qed.
 
 (* sem_stack_stable and sem_validw_stable both for uprog and sprog *)
-(* inspired by sem_one_varmap_facts *)
 
 Lemma write_lval_stack_stable (wdb: enforce_defined_variables) gd x v s s' :
   write_lval gd x v s = ok s' →

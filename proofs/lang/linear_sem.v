@@ -14,7 +14,7 @@ From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat ssralg eqtype.
 From Coq Require Import ZArith Utf8.
 Import Relations.
 Require oseq.
-Require Import while it_sems_core psem fexpr_sem compiler_util label one_varmap linear sem_one_varmap mix_to_small_steps.
+Require Import while it_sems_core psem fexpr_sem compiler_util label one_varmap linear it_sems_one_varmap mix_to_small_steps.
 Require Import xrutt xrutt_facts.
 
 Import Memory.
