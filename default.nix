@@ -42,10 +42,10 @@ let coqPackages =
     })
   else coqPackages_9_0.overrideScope (self: super: {
       coq-elpi = super.coq-elpi.override {
-        version = "2.5.2";
-        elpi-version = "2.0.7";
+        version = "3.3.0";
+        elpi-version = "3.6.1";
       };
-      hierarchy-builder = super.hierarchy-builder.override { version = "1.9.1"; };
+      hierarchy-builder = super.hierarchy-builder.override { version = "1.10.3"; };
       mathcomp = super.mathcomp.override { version = "2.4.0"; };
       mathcomp-word = callPackage scripts/mathcomp-word.nix { inherit super; };
     })
