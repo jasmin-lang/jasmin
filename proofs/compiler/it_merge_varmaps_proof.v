@@ -117,12 +117,6 @@ Lemma var_tmp_not_magic :
   disjoint var_tmps (magic_variables p).
 Proof using ok_p. by move: ok_p; rewrite /check; t_xrbindP. Qed.
 
-(* A register a linker veneer may clobber is a scratch register, never RSP or
-   the global-data pointer. *)
-Lemma call_kill_not_magic :
-  disjoint call_kill (magic_variables p).
-Proof using ok_p. by move: ok_p; rewrite /check; t_xrbindP. Qed.
-
 Lemma not_written_magic W :
   disjoint W (magic_variables p) →
   ¬ Sv.In vgd W ∧ ¬ Sv.In vrsp W.
@@ -184,11 +178,6 @@ Proof.
   by move=> xs fn es s; rewrite /write_i /write_i_rec; clear; SvD.fsetdec.
 Qed.
 
-Lemma write_I_recE ii i s :
-  Sv.Equal (write_I_rec s (MkI ii i))
-           (write_i_rec s i).
-Proof. by []. Qed.
-
 Lemma write_c_cons i c :
   Sv.Equal (write_c (i :: c)) (Sv.union (write_I i) (write_c c)).
 Proof. by rewrite /write_c /= write_c_recE. Qed.
@@ -236,11 +225,6 @@ Proof.
   by move /Sv.subset_spec: hle => ->.
 Qed.
 
-Lemma check_instrP sz ii i D D' :
-  check_instr sz D (MkI ii i) = ok D' →
-  check_instr_r sz ii D i = ok D'.
-Proof. by []. Qed.
-
 Remark vrvs_vars vs xs :
   mapM get_lvar vs = ok (map v_var xs) →
   vrvs vs = sv_of_list v_var xs.
@@ -262,12 +246,6 @@ Instance match_estate_m : Proper (Sv.Equal ==> eq ==> eq ==> iff) match_estate.
 Proof.
   by move => x y x_eq_y s _ <- t _ <-; split => - [] ?; rewrite ?x_eq_y => ?; constructor => //; rewrite x_eq_y.
 Qed.
-
-Lemma match_estateI X X' s t :
-  Sv.Subset X X' →
-  match_estate X s t →
-  match_estate X' s t.
-Proof. by move => hle [?? hvm]; split => //; apply: uincl_exI hle hvm. Qed.
 
 (* Precondition for function *)
 Definition preF (fn1 fn2 : funname) (fs:fstate) (s:estate) :=

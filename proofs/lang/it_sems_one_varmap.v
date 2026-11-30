@@ -306,19 +306,6 @@ Definition isem_ir_rec (p : sprog) (i : instr_r) (s : estate)
   : itree (recCallK +' E) (Sv.t * estate) :=
   isem_ir (sem_F := sem_funK_rec E) p i s.
 
-Definition isem_i_rec (p : sprog) (i : instr) (s : estate)
-  : itree (recCallK +' E) (Sv.t * estate) :=
-  isem_i (sem_F := sem_funK_rec E) p i s.
-
-
-Definition isem_cmd_rec (p : sprog) (c : cmd) (s : estate)
-  : itree (recCallK +' E) (Sv.t * estate) :=
-  isem_cmd (sem_F := sem_funK_rec E) p c s.
-
-Definition isem_fun_rec (p : sprog)
-   (fn : funname) (fs : estate) : itree (recCallK +' E) (Sv.t * estate) :=
-  isem_fun_body (sem_F := sem_funK_rec E) p fn fs.
-
 (* handler of recCallK events *)
 Definition handle_recCallK {sem_F : funname -> sem_FunK (recCallK +' E)}
   (p : sprog) :
