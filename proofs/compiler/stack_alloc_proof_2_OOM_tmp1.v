@@ -4027,12 +4027,35 @@ Lemma wk_alloc_stack_complete m ws sz ioff sz' :
     ] →
     ∃ m', alloc_stack m ws sz ioff sz' = ok m'.
 *)
+(*
+wequiv_fun_ind
+     : ∀ (sem_F1 sem_F2 : funname → sem_Fun (Sum.sum1 recCall E)) 
+         (p1 p2 : prog) (ev1 ev2 : extra_val_t) (spec : EquivSpec),
+         (∀ fn1 fn2 : funname,
+            wequiv_fun_body_hyp_rec sem_F1 sem_F2 p1 p2 ev1 ev2 spec rpreF fn1
+              fn2 rpostF)
+         → ∀ fn1 fn2 : funname,
+             wkequiv_io (rpreF fn1 fn2) (isem_fun_def p1 ev1 fn1)
+               (isem_fun_def p2 ev2 fn2) (rpostF fn1 fn2)
+*)
+
+
+Parameter wk_alloc_stack_complete : forall m ws sz ioff sz',
+(*  let: old_size := wunsigned (stack_root m) - wunsigned (top_stack m) in
+  let: max_size := wunsigned (stack_root m) - wunsigned (stack_limit m) in
+  let: available := max_size - old_size in
+  [&& 0 <=? ioff, ioff <=? sz, 0 <=? sz' &
+  if is_align (top_stack m) ws
+  then round_ws ws (sz + sz') <=? available (* tight bound *)
+  else sz + sz' + wsize_size ws - 1 <=? available (* loose bound, exact behavior is under-specified *)
+  ] → *)
+  exists m', alloc_stack m ws sz ioff sz' = ok m'.
 
 (* HERE: this is where things must change: the bisimulation needs to
    account for OOM. depends on xrutt through wequiv. *)
 Lemma it_check_cP fn : wiequiv_f P P' tt rip (rpreF (eS:=sa_spec)) fn fn (rpostF (eS:=sa_spec)).
 Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP Halloc_fd rip_rsp_neq.
-  apply wequiv_fun_ind => {}fn _ [scs1 m1 vargs1] [_ m2 vargs2] [<- /= <-]
+  apply wequiv_fun_ind => {} fn _ [scs1 m1 vargs1] [_ m2 vargs2] [<- /= <-]
                             hext hargs heqinmem_args hok fd hfd.  
   have [fd2 halloc hfd2] := Halloc_fd hfd.
   exists fd2 => //.
@@ -4055,12 +4078,16 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
   have hptreq := mapM2_truncate_val_ptr_eq heqinmem_args hvargs2'.
 
   (* init_state. HERE: the critical hyp is halloc_stk. Actually, we
-     should abstract from this, take it an hypothesis. *)
+     should abstract from this, take it as an hypothesis. 
+     BUT: crucially, we need to weaken alloc_stackP. 
+     alloc_stack_spec is too strong. *)
   have [m2' halloc_stk]: exists m2',
       alloc_stack m2 (sao_align (local_alloc fn))
         (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
         (sao_extra_size (local_alloc fn)) = ok m2'.
+  { apply wk_alloc_stack_complete. }
 
+(*  
   { apply Memory.alloc_stack_complete.
     (* seems to refer to the frame:
        Print stk_alloc_oracle_t. *)
@@ -4086,19 +4113,25 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
     admit. (* 2CHECK *) 
     (* by lia. *)
   } 
-
+*)
   (* HERE: hass: alloc_stack_spec; it relies on halloc_stk. alloc_stk
   in itself is not critical, but alloc_stack_spec is. Check
   ass_above_limit.*)  
   have hass := Memory.alloc_stackP halloc_stk.
 
-  (* HERE: problem in fex, and already in hfd2: too strong *)
+  simpl in *.
+  (* HERE: problem in fex: stk_fun_extra (with sf_stk_max) *)
   set fex := {| sf_align := _ |} in hfd2.
   set rsp := top_stack m2'.
+  
   set vrsp' := {| vtype := spointer; vname := P'.(p_extra).(sp_rsp); |}.
   set vrip' := {| vtype := spointer; vname := P'.(p_extra).(sp_rip); |}.
 
-  (* HERE: hinit relies on halloc_stk *)  
+  (* HERE: hinit relies on halloc_stk. halloc_stk set alloc_stack to a
+  value. more generally, init_stk_state relies on alloc_stack. this is
+  not problematic in itself. But then alloc_stackP allows us to derive
+  alloc_stack_spec, which is too strong. Indeed, init_stk_state
+  depends on stk_fun_extra.  *)  
   have hinit:
     init_stk_state fex (p_extra P') rip
                    {| escs := scs1; emem := m2; evm := Vm.init |} =
@@ -4115,8 +4148,7 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
            /= write_var_eq_type //= write_var_eq_type. }
   
   have hover := ass_no_overflow hass.
-  (* HERE: double check. 
-     Print no_overflow. *)  
+  (* HERE: double check - this seems to be simply about alignment. *)  
   have hargs'' := alloc_stack_spec_wf_args hargs' hass.
   have heqinmem_args'' :=
     alloc_stack_spec_value_eq_or_in_mem heqinmem_args' hass.
@@ -4168,18 +4200,19 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
   have hsub := write_vars_subtype (init_params_aarr hparams) hs1. (* 'backported' from write_vars of args *)
   set vxlen := (fresh_reg _ _ _) in halloc.
 
-  (* HERE: could be problematic.   
-     Check @init_stk_state_valid_state. *) 
+  (* HERE: valid_state does not seem problematic. wf_pmap (used by
+     init_params_wf_pmap) is harder to read, but probably not
+     problematic.  Check @init_stk_state_valid_state. *) 
   have /= hvs := init_stk_state_valid_state hlayout hover
     scs1 hargs' hsub hlocal_map hparams hext hass refl_equal rip_rsp_neq.
   have hpmap := init_params_wf_pmap hlayout rsp vargs1' vargs2'
                   hlocal_map hparams.
   have hslots := Hwf_Slots hlayout hover hdisj_glob_locals hext.(em_align)
     hass.(ass_align_stk) hargs' hsub hparams hdisj_locals_params.
-
-
+  (* Print wf_pmap. *)
   (* Check @valid_state_init_params. *)
-  (* write_vars of args *)
+  (* HERE: s2 is the output state. it is valid (hvs') BUT only in a
+  weak sense *)
   have [s2 hs2 hvs'] := valid_state_init_params hlayout heqinmem_args''
                           hlocal_map hparams hvs hs1.
   have hext'': extend_mem (emem s1) (emem s2) rip global_data.
@@ -4187,7 +4220,7 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
     by have /= <- := write_vars_memP hs2.
   }
 
-  (* HERE: now basically trivial *)
+  (* HERE: now basically trivial; only depends on alignment *)
   have hsao: is_align rsp (local_alloc fn).(sao_align).
   { by apply hass.(ass_align_stk). }
   
@@ -4206,27 +4239,31 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
             m2 (emem s2) (emem s1) (emem s2) empty_table table3 rmap3 Vm.init).
   (* unfold st_sa_pre.
      Print extend_mem. *)
-  (* Print valid_state. seems ok ?? *)
+  (* Print valid_state. seems ok. *)
   (* unfold st_sa_post, st_sa_pre. *)
   
   split => //.
   
   { (* HERE: we come to wequiv, that is to xrutt; we should be able to
-     distinguish the OOM case. *)
+     distinguish the OOM case, but here it does not matter, because we
+     have weakened it_check_cP_aux *)
     unfold wequiv, wkequiv, wkequiv_io. 
     (* execution of the body. HERE: need to weaken it_check_cP_aux. 
       NOTICE: this eliminates xrutt  *)
     apply: it_check_cP_aux => //.
     + exact hsao. 
     + exact halloc.
+      (* depends on wf_table_vars, which does not seem problematic *)
       by apply: valid_state_wf_table_vars hvs'.
   }
-
-  (* HERE: still to be analysed. but in principle, we should need to
-     discharge it easily in case of OOM. basically, this should be done
-     by using st_sa_pre. *)
+  
+  (* HERE: notice that s2 is only weakly valid. that is: hass is
+     weaker (ass_above_limit may not hold). in principle, we should
+     discharge easily in case of OOM, and this should be done by using
+     st_sa_pre. *)
   unfold wrequiv, wrequiv_io. unfold st_sa_post, st_sa_pre.
   move=> s1' s2' fr1 [vme] [hvs''' hstable hext''' hvalw hvalw'] _.
+
   rewrite /finalize_funcall; t_xrbindP =>
             vres1 hvres1 vres1' hvres1' <- {fr1} /=.
   (* get_var of results *)
@@ -4243,18 +4280,19 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
   have hresults' := mapM2_truncate_val_wf_results hvres1' hvres2' heqinmem_res hresults.
   have hnnone: List.Forall (fun oi => forall i, oi = Some i -> nth None (sao_params (local_alloc fn)) i <> None)
                            (sao_return (local_alloc fn)).
-  + apply: List.Forall_impl (check_results_alloc_params_not_None hcresults).
+  { apply: List.Forall_impl (check_results_alloc_params_not_None hcresults).
     move=> oi hnnone i ?; subst oi.
     move: hnnone => /(_ _ refl_equal).
     case hsr: nth => [sr|//] _.
     apply (Forall2_nth (init_params_alloc_params_not_None hparams) None None (nth_not_default hsr ltac:(discriminate))).
     by rewrite hsr.
+  }  
   have [/esym hsize _] := Forall3_size heqinmem_args.
   have hresults'' :=
     value_uincl_wf_results hsize heqinmem_args1 hptreq hnnone hresults'.
   rewrite hvres2' /=.
   (* finalize *)
-  have hfss := Memory.free_stackP (emem s2').
+  have hfss := Memory.free_stackP (emem s2').  
   have hvalideq1: validw m1 =3 validw (emem s1').
   + by have /= -> := write_vars_memP hs1.
   have hvalideq2: validw m2 =3 validw (free_stack (emem s2')).
@@ -4276,19 +4314,19 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
     + by rewrite -hvalideq1.
     apply (disjoint_from_writable_params_all_slots hlayout hover hargs'' hsub hparams).
     + by apply (value_uincl_disjoint_from_writable_params heqinmem_args1 hptreq hdisjp).
+    (* HERE: ass_fresh. does not seem problematic *)  
     have ? := hass.(ass_fresh) hvalid1.
     split.
     + by apply hover.
     + apply is_align_no_overflow.
-      by apply is_align8.
+      by apply is_align8. 
     by apply or_comm.
   rewrite /finalize_stk_mem.
   apply: (alloc_free_stack_stable hass _ hfss).
   apply: stack_stable_trans hstable.
   rewrite (@write_vars_lvals _ _ _ _ _ [::]) in hs2.
   apply: write_lvals_stack_stable hs2.
-Admitted. 
-(* Qed. *)
+Qed. 
 
 End IT.
 
@@ -4370,8 +4408,13 @@ Section IT.
 
 Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
 
+Context (oracle_ok: stk_alloc_oracle_t -> bool).
+
+
+
 (* Print wiequiv_f. Print wkequiv_io. -> uses xrutt *)
 
+(* HERE: in the end, the distinction should come from here *)
 Theorem it_alloc_progP nrip nrsp data oracle_g oracle (P: uprog) (SP: sprog) fn :
   alloc_prog shparams saparams is_move_op fresh_var_ident pp_sr nrip nrsp data oracle_g oracle P = ok SP ->
   forall ev rip,
@@ -4400,23 +4443,28 @@ Proof using hshparams hsaparams is_move_opP.
   t_xrbindP=> mglob hmap /eqP hneq.
   t_xrbindP=> fds hfds.
   set P' := {| p_funcs := _ |} => ?; subst SP.
-  have hpre : sa_pre data rip P' oracle fn fn fs1 fs2 by done.
-  have := [elaborate
-   it_check_cP
-      hext.(em_no_overflow)
-      hmap
-      (P':=P')
-      refl_equal
-      hshparams
-      hsaparams
-      is_move_opP
-      (get_alloc_fd hfds)
-      hneq
-      (fn := fn)
-      hpre].
-  case: ev.
-  by apply xrutt_facts.xrutt_weaken => // ?? [].
-Qed.
+
+  destruct (oracle_ok (oracle fn)) eqn: ook.  
+  
+  - have hpre : sa_pre data rip P' oracle fn fn fs1 fs2 by done.
+    have := [elaborate
+     it_check_cP
+        hext.(em_no_overflow)
+        hmap
+        (P':=P')
+        refl_equal
+        hshparams
+        hsaparams
+        is_move_opP
+        (get_alloc_fd hfds)
+        hneq
+        (fn := fn)
+        hpre].
+    case: ev.
+    by apply xrutt_facts.xrutt_weaken => // ?? [].
+  - admit.
+    (* OOM: right cutoff *)
+Admitted. 
 
 End IT.
 
