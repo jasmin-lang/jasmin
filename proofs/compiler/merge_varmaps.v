@@ -30,9 +30,6 @@ Definition gen_error (internal:bool) (ii:option instr_info) (msg:pp_error) :=
 Definition internal_error ii msg :=
   gen_error true (Some ii) (pp_s msg).
 
-Definition error ii msg :=
-  gen_error false (Some ii) (pp_s msg).
-
 Definition ii_loop_iterator :=
   ii_loop_iterator pass_name.
 

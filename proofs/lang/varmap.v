@@ -889,14 +889,6 @@ Section REL_EQUIV.
     vm1 =[\s1] vm2 -> vm1 =[\Sv.union s1 s2] vm2.
   Proof. apply: eq_exI; SvD.fsetdec. Qed.
 
-  Lemma eq_exTI s1 s2 vm1 vm2 vm3 :
-    vm1 =[\s1] vm2 ->
-    vm2 =[\s2] vm3 ->
-    vm1 =[\Sv.union s1 s2] vm3.
-  Proof.
-    move => h12 h23; apply: (@eq_exT vm2); apply: eq_exI; eauto; SvD.fsetdec.
-  Qed.
-
   Lemma eq_ex_eq_on x y z e o :
     x =[\e]  y →
     z =[o] y →
