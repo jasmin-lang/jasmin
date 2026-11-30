@@ -142,6 +142,12 @@ Module WArray.
     Lemma valid8_set sm m i w m' i' : set8 sm m i w = ok m' -> in_bound m' i' = in_bound m i'.
     Proof. by []. Qed.
 
+    Lemma get_noerrty m p e : get8 partial m p = Error e -> e <> ErrType.
+    Proof. rewrite /get8 /assert. repeat case: ifP => _ //=; congruence. Qed.
+
+    Lemma set_noerrty m p e w : set8 partial m p w = Error e -> e <> ErrType.
+    Proof. rewrite /set8 /assert. repeat case: ifP => _ //=; congruence. Qed.
+
     Lemma set8P m i w i' m' :
       set8 partial m i w = ok m' ->
       get8 partial m' i' = if i == i' then ok w else get8 partial m i'.
@@ -198,6 +204,8 @@ Module WArray.
       memory_model.valid8_set_total := @valid8_set total;
       memory_model.valid8_set_dom := valid8_set_dom;
       memory_model.set_dom_set := set_dom_set;
+      memory_model.get_noerrty := get_noerrty;
+      memory_model.set_noerrty := set_noerrty;
     |}.
 
     Lemma is_ok_get8 m i : is_ok (get8 partial m i) = in_bound m i && is_init m i.

@@ -208,6 +208,12 @@ Module MemoryI : MemoryT.
   Lemma valid8_set_dom m p : is_alloc m p -> set_dom m p.
   Proof. by []. Qed.
 
+  Lemma get_noerrty m p e : get partial m p = Error e -> e <> ErrType.
+  Proof. rewrite /get /assert. case: ifP => _ //= h. congruence. Qed.
+  
+  Lemma set_noerrty m p e w : set partial m p w = Error e -> e <> ErrType.
+  Proof. rewrite /set /assert. case: ifP => _ //= h. congruence. Qed.
+
   #[ global ]
   Instance CM : coreMem pointer mem := {|
     memory_model.get := get;
@@ -226,6 +232,8 @@ Module MemoryI : MemoryT.
     memory_model.valid8_set_total := @is_alloc_set total;
     memory_model.valid8_set_dom := valid8_set_dom;
     memory_model.set_dom_set := set_dom_set;
+    memory_model.get_noerrty := get_noerrty;
+    memory_model.set_noerrty := set_noerrty;
   |}.
 
   Lemma is_align_wunsigned_add ptr ws i :

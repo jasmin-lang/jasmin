@@ -40,6 +40,7 @@ val csv_of_sv : Sv.t -> Var0.SvExtra.Sv.t
 val sv_of_csv : Var0.SvExtra.Sv.t -> Sv.t
 
 val lval_of_clval : Expr.lval -> Prog.lval
+val clval_of_lval : Prog.lval -> Expr.lval
 
 val cexpr_of_expr : Prog.expr -> Expr.pexpr
 val expr_of_cexpr : Expr.pexpr -> expr
