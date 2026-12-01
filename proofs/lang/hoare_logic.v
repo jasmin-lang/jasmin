@@ -32,6 +32,7 @@ Require Import psem_core.
 Require Import it_sems_core core_logics.
 
 Notation PredT := (fun=>True).
+Notation PredF := (fun=>False).
 
 (* Definition of a relational logic over program *)
 
@@ -431,6 +432,41 @@ Proof. move=> ??? hP hQ; apply khoare_io_weaken => // > _; apply hQ. Qed.
 
 End KHOARE_WEAKEN.
 
+Section FUN_BODY_HYP.
+
+Context {iEr : InvErr}.
+Context (p : prog) (ev : extra_val_t).
+
+Definition hoare_fun_body_hyp hoare_ contract_Qerr (Pf : PreF) fn (Qf : PostF) (Qerr : Pred_err) :=
+  forall fs,
+  Pf fn fs ->
+  (forall e, Qerr e -> rInvErr (estate0 fs) e) /\
+  match get_fundef (p_funcs p) fn with
+  | None => Qerr ErrType
+  | Some fd =>
+    [/\ forall e, sem_pre p  fn fs = Error e -> contract_Qerr e
+      , forall fr e, Qf fn fs fr -> sem_post p fn fs.(fvals) fr = Error e -> contract_Qerr e
+      & exists (P Q : Pred_c),
+        [/\ rhoare (Pf fn) (initialize_funcall p ev fd) P Qerr
+          , hoare_ P fd.(f_body) Q
+          , (forall s e, Q s -> Qerr e -> rInvErr (estate0 fs) e)
+          & rhoare Q (finalize_funcall fd) (Qf fn fs) Qerr]]
+  end.
+
+Lemma fun_body_hyp_weaken_pp hoare_ (contract_Qerr contract_Qerr' : Pred_err) Pf fn Qf Qerr :
+  (forall e, contract_Qerr e -> contract_Qerr' e) ->
+  hoare_fun_body_hyp hoare_ contract_Qerr  Pf fn Qf Qerr ->
+  hoare_fun_body_hyp hoare_ contract_Qerr' Pf fn Qf Qerr.
+Proof.
+  move=> hsub h fs hP.
+  have [h1 h2] := h fs hP; split => //; move: h2.
+  case: get_fundef => // fd [hpre hpost hex]; split => //.
+  + by move=> e /hpre /hsub.
+  by move=> fr e hQ /(hpost _ _ hQ) /hsub.
+Qed.
+
+End FUN_BODY_HYP.
+
 Section HOARE_CORE.
 
 Context {E E0: Type -> Type}  {sem_F : sem_Fun E} {wE: with_Error E E0} {iE0 : InvEvent E0} {iEr : InvErr}.
@@ -760,82 +796,11 @@ Proof.
     by exists vs.
 Qed.
 
-Definition hoare_fun_body_hyp (Pf : PreF) fn (Qf : PostF) Qerr :=
-  forall fs,
-  Pf fn fs ->
-  (forall e, Qerr e -> rInvErr (estate0 fs) e) /\
-  match get_fundef (p_funcs p) fn with
-  | None => Qerr ErrType
-  | Some fd =>
-    [/\ sem_pre p  fn fs = ok tt
-      , forall fr, Qf fn fs fr -> sem_post p fn fs.(fvals) fr = ok tt
-      & exists (P Q : Pred_c),
-        [/\ rhoare (Pf fn) (initialize_funcall p ev fd) P Qerr
-          , hoare P fd.(f_body) Q
-          , (forall s e, Q s -> Qerr e -> rInvErr (estate0 fs) e)
-          & rhoare Q (finalize_funcall fd) (Qf fn fs) Qerr]]
-  end.
-
-Definition hoare_fun_body_hyp_pre_post_noQerr (Pf : PreF) fn (Qf : PostF) Qerr :=
-  forall fs,
-  Pf fn fs ->
-  (forall e, Qerr e -> rInvErr (estate0 fs) e) /\
-  match get_fundef (p_funcs p) fn with
-  | None => Qerr ErrType
-  | Some fd =>
-    [/\ forall e, sem_pre p  fn fs = Error e -> Qerr e
-      , forall fr e, Qf fn fs fr -> sem_post p fn fs.(fvals) fr = Error e -> Qerr e
-      & exists (P Q : Pred_c),
-        [/\ rhoare (Pf fn) (initialize_funcall p ev fd) P Qerr
-          , hoare P fd.(f_body) Q
-          , (forall s e, Q s -> Qerr e -> rInvErr (estate0 fs) e)
-          & rhoare Q (finalize_funcall fd) (Qf fn fs) Qerr]]
-  end.
-
 Lemma preInv_Throw e : preInv (subevent void (Throw e)) = invErr e.
 Proof. by rewrite /preInv /subevent /resum /fromErr mid12. Qed.
 
-Lemma hoare_fun_body Pf fn Qf Qerr :
-  hoare_fun_body_hyp Pf fn Qf Qerr ->
-  hoare_f_body Pf fn Qf.
-Proof.
-  move=> hf; rewrite /hoare_f_body /isem_fun_body.
-  apply khoare_ioP => fs hPf; have [herr {}hf] := hf _ hPf.
-  apply khoare_read with (fun fd => get_fundef (p_funcs p) fn = Some fd).
-  + rewrite /kget_fundef => ??.
-    case: get_fundef hf => /= [fd | ] h; first by apply lutt_Ret.
-    apply lutt_Vis => //.
-    by rewrite preInv_Throw; apply herr.
-  move=> fd hfd; move: hf; rewrite hfd => -[Pre Post [P] [Q] [hinit hbody hQerr hfin]].
-  apply khoare_read with PredT.
-  + move => ? ?; subst.
-    rewrite /isem_pre Pre => //=.
-    by apply lutt_Ret.
-  move => _ _.
-  apply khoare_read with P.
-  + move=> _ ->; have := hinit _ hPf.
-    case: initialize_funcall => [s | e] h; first by apply lutt_Ret.
-    apply lutt_Vis => //.
-    by rewrite preInv_Throw; apply herr.
-    move => s1 hs1.
-  eapply khoare_read.
-  + move => s hpre'.
-    by apply hbody.
-  move => s hQ.
-  eapply khoare_read.
-  + move => s' hpre'.
-    by apply: (khoare_iresult hQerr hfin).
-  move => s' hQf.
-  apply khoare_read with PredT.
-  + move => ? ?; subst.
-    rewrite /isem_post Post => //=.
-    by apply lutt_Ret.
-  move => ????; subst.
-  by apply lutt_Ret.
-Qed.
-
-Lemma hoare_fun_body_pre_post_noQerr Pf fn Qf Qerr :
-  hoare_fun_body_hyp_pre_post_noQerr Pf fn Qf Qerr ->
+Lemma hoare_fun_body_nocontractQerr Pf fn Qf Qerr :
+  hoare_fun_body_hyp p ev hoare Qerr Pf fn Qf Qerr ->
   hoare_f_body Pf fn Qf.
 Proof.
   move=> hf; rewrite /hoare_f_body /isem_fun_body.
@@ -873,6 +838,15 @@ Proof.
     apply lutt_Vis => //. rewrite preInv_Throw. apply: herr (Post _ _ hQf hsem).
   move => ????; subst.
   by apply lutt_Ret.
+Qed.
+
+Lemma hoare_fun_body Pf fn Qf Qerr :
+  hoare_fun_body_hyp p ev hoare PredF Pf fn Qf Qerr ->
+  hoare_f_body Pf fn Qf.
+Proof.
+  move => h.
+  apply: (hoare_fun_body_nocontractQerr).
+  apply: (fun_body_hyp_weaken_pp _ h) => ? [].
 Qed.
 
 End HOARE_CORE.
@@ -914,38 +888,6 @@ Definition hoare_f_rec Pf ii fn Qf :=
 Definition hoare_rec P c Q :=
   hoare (iE0 := invEvent_recCall spec) p ev P c Q.
 
-Definition hoare_fun_body_hyp_rec Pf fn Qf Qerr :=
-  forall fs,
-  Pf fn fs ->
-  (forall e, Qerr e -> rInvErr (estate0 fs) e) /\
-  match get_fundef (p_funcs p) fn with
-  | None => Qerr ErrType
-  | Some fd =>
-    [/\ sem_pre p  fn fs = ok tt
-      , forall fr, Qf fn fs fr -> sem_post p fn fs.(fvals) fr = ok tt
-      & exists (P Q : Pred_c),
-        [/\ rhoare (Pf fn) (initialize_funcall p ev fd) P Qerr
-          , hoare_rec P fd.(f_body) Q
-          , (forall s e, Q s -> Qerr e -> rInvErr (estate0 fs) e)
-          & rhoare Q (finalize_funcall fd) (Qf fn fs) Qerr]]
-  end.
-
-Definition hoare_fun_body_hyp_rec_pre_post_noQerr Pf fn Qf Qerr :=
-  forall fs,
-  Pf fn fs ->
-  (forall e, Qerr e -> rInvErr (estate0 fs) e) /\
-  match get_fundef (p_funcs p) fn with
-  | None => Qerr ErrType
-  | Some fd =>
-    [/\ forall e, sem_pre p  fn fs = Error e -> Qerr e
-      , forall fr e, Qf fn fs fr -> sem_post p fn fs.(fvals) fr = Error e -> Qerr e
-      & exists (P Q : Pred_c),
-        [/\ rhoare (Pf fn) (initialize_funcall p ev fd) P Qerr
-          , hoare_rec P fd.(f_body) Q
-          , (forall s e, Q s -> Qerr e -> rInvErr (estate0 fs) e)
-          & rhoare Q (finalize_funcall fd) (Qf fn fs) Qerr]]
-  end.
-
 Lemma weak_pre  (T : Type) (e : (recCall +' E) T) :
   preInv (iE0 := invEvent_recCall spec) e ->
   sum_prepred (preD spec) preInv e.
@@ -967,32 +909,27 @@ Qed.
 Lemma hoare_fun_rec ii fn : hoare_f_rec preF ii fn postF.
 Proof. by move=> fs hpre /=; apply lutt_trigger. Qed.
 
-Lemma ihoare_fun Qerr :
-  (forall fn, hoare_fun_body_hyp_rec preF fn postF Qerr) ->
+Lemma ihoare_fun_nocontractQerr Qerr :
+  (forall fn, hoare_fun_body_hyp p ev hoare_rec Qerr preF fn postF Qerr) ->
   forall fn, ihoare_f p ev preF fn postF.
 Proof.
   move=> hbody fn fs hpre.
   apply interp_mrec_lutt with (DPEv := preD spec) (DPAns := postD spec).
   + move=> {hpre fn fs}.
     move=> ? [ii_ fn fs] /= hpre.
-    have := hoare_fun_body (iE0 := invEvent_recCall spec) (hbody fn) hpre.
+    have := hoare_fun_body_nocontractQerr (iE0 := invEvent_recCall spec) (hbody fn) hpre.
     apply lutt_weaken; auto using weak_pre, weak_post.
-  have := hoare_fun_body (iE0 := invEvent_recCall spec) (hbody fn) hpre.
+  have := hoare_fun_body_nocontractQerr (iE0 := invEvent_recCall spec) (hbody fn) hpre.
   apply lutt_weaken; auto using weak_pre, weak_post.
 Qed.
 
-Lemma ihoare_fun_pre_post_noQerr Qerr :
-  (forall fn, hoare_fun_body_hyp_rec_pre_post_noQerr preF fn postF Qerr) ->
+Lemma ihoare_fun Qerr :
+  (forall fn, hoare_fun_body_hyp p ev hoare_rec PredF preF fn postF Qerr) ->
   forall fn, ihoare_f p ev preF fn postF.
 Proof.
-  move=> hbody fn fs hpre.
-  apply interp_mrec_lutt with (DPEv := preD spec) (DPAns := postD spec).
-  + move=> {hpre fn fs}.
-    move=> ? [ii_ fn fs] /= hpre.
-    have := hoare_fun_body_pre_post_noQerr (iE0 := invEvent_recCall spec) (hbody fn) hpre.
-    apply lutt_weaken; auto using weak_pre, weak_post.
-  have := hoare_fun_body_pre_post_noQerr (iE0 := invEvent_recCall spec) (hbody fn) hpre.
-  apply lutt_weaken; auto using weak_pre, weak_post.
+  move => h.
+  apply: (ihoare_fun_nocontractQerr) => fn.
+  apply: (fun_body_hyp_weaken_pp _ (h fn)) => ? [].
 Qed.
 
 End HOARE_FUN.
@@ -1136,7 +1073,9 @@ Proof.
   move=> h; apply ihoare_fun with PredT.
   move=> fn fs /h{}h; split => //.
   case heq : get_fundef => [fd | ] //.
-  have [Pre Post [P [Q [???]]]] := h _ heq; split => //.
+  have [Pre Post [P [Q [???]]]] := h _ heq; split.
+  + by move=> e; rewrite Pre.
+  + by move=> fr e hQ; rewrite (Post _ hQ).
   by exists P, Q.
 Qed.
 

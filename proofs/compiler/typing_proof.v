@@ -154,7 +154,7 @@ Qed.
 (* Inversion lemmas for the type checker *)
 
 Lemma check_typeP err te ty : check_type err te ty = ok tt -> subatype ty te.
-Proof. by rewrite /check_type; case: ifP => // /negbFE. Qed.
+Proof. by rewrite /check_type/assert; case: ifP => // /negbFE. Qed.
 
 Lemma check_ptrP e t :
   check_ptr e t = ok tt ->
@@ -1031,8 +1031,8 @@ Proof.
   rewrite /check_prog.
   t_xrbindP=>Hgd Hfns' _.
   have Hfns := check_funsP Hfns'.
-  apply: (ihoare_fun_pre_post_noQerr (Qerr := noerrty)).
-  rewrite /hoare_fun_body_hyp_rec_pre_post_noQerr.
+  apply: (ihoare_fun_nocontractQerr (Qerr := noerrty)).
+  rewrite /hoare_fun_body_hyp.
   move=> fn fs [fd [Hfnp Hargs_ty]]. split; move=> //.
   move: (Hfns _ _ Hfnp).
   move => [/check_lvals_vars_subctype Hf_params Hf_res Hf_body Hf_contract].

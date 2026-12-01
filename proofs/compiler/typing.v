@@ -10,8 +10,6 @@ Module Import E.
 
   Definition pass : string := "type checking".
 
-  Definition ii_loop_iterator := ii_loop_iterator pass.
-
   Definition typing_error (pp : pp_error) := {|
     pel_msg := pp;
     pel_fn := None;
@@ -78,9 +76,8 @@ Definition check_array (x : gvar) (te : atype) : cexec unit :=
   if te is aarr _ _ then ok tt else Error (E.array_expected (Pvar x) te).
 
 Definition check_type (err : pp_error_loc) (te : atype (*actual type*)) (ty : atype (*expected type*)) (*expected wsize <= actual wsize*): cexec unit :=
-  let b := subatype ty te in
-  if negb b then Error err
-  else ok tt.
+  Let _ := assert (subatype ty te) err in
+  ok tt.
 
 Section GLOBALS.
 
