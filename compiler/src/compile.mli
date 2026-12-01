@@ -2,13 +2,11 @@ open Prog
 open Wsize
 open Sopn
 
-val preprocess :
-  wsize -> wsize -> 'asm asmOp -> (unit, 'asm) pprog -> (unit, 'asm) prog
+val preprocess : wsize -> (unit, 'asm) pprog -> (unit, 'asm) prog
 (** Preprocessing before translation to Coq representation:
     - substitution of parameters;
     - inserts `#copy` operators where needed;
-    - fixes the length information in `Ocopy` operations;
-    - typechecks the result.
+    - fixes the length information in `Ocopy` operations.
 
     Raises `Typing.TyError`. *)
 

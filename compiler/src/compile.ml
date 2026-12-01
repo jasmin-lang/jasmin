@@ -2,12 +2,8 @@ open Utils
 open Prog
 open Glob_options
 
-let preprocess pd msfsize asmOp p =
-  let p =
-    p |> Subst.remove_params |> Insert_copy_and_fix_length.doit pd
-  in
-  Typing_wrapper.check_prog pd msfsize asmOp p;
-  p
+let preprocess pd p =
+  p |> Subst.remove_params |> Insert_copy_and_fix_length.doit pd
 
 (* -------------------------------------------------------------------- *)
 

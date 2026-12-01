@@ -3,7 +3,7 @@ From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat all_ssreflec
 From Coq Require Import ZArith Uint63.
 Require Import values sopn pseudo_operator expr psem compiler_util word sem_op_typed_facts.
 
-Require Export typing.
+Require Export type_checking.
 Local Open Scope seq_scope.
 
 (* -------------------------------------------------------------------------- *)

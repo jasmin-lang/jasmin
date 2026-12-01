@@ -2060,7 +2060,9 @@ stack allocation: this write is trivially out-of-bounds
 
 fail/typing/x86-64/arg_wrong_size.jazz:
 
-"fail/typing/x86-64/arg_wrong_size.jazz", line 14 (2-15): the expression tab has type u64[2] while u64[1] is expected
+"fail/typing/x86-64/arg_wrong_size.jazz", line 14 (2-15):
+compilation error in function test:
+type checking: the expression tab has type u64[2] while u64[1] is expected
 
 fail/typing/x86-64/array_expected.jazz:
 
@@ -2081,7 +2083,9 @@ fail/typing/x86-64/bug_69.jazz:
 
 fail/typing/x86-64/conditional_not_bool.jazz:
 
-"fail/typing/x86-64/conditional_not_bool.jazz", line 3 (2-16): the expression x has type u64 while bool is expected
+"fail/typing/x86-64/conditional_not_bool.jazz", line 3 (2-16):
+compilation error in function main:
+type checking: the expression x has type u64 while bool is expected
 
 fail/typing/x86-64/conditional_op_mismatch.jazz:
 
@@ -2109,11 +2113,15 @@ typing error: x has kind stack, only reg or reg ptr are allowed in result of non
 
 fail/typing/x86-64/flags_not_bool.jazz:
 
-"fail/typing/x86-64/flags_not_bool.jazz", line 4 (2-22): the expression x has type u64 while bool is expected
+"fail/typing/x86-64/flags_not_bool.jazz", line 4 (2-22):
+compilation error in function main:
+type checking: the expression x has type u64 while bool is expected
 
 fail/typing/x86-64/for_not_int.jazz:
 
-"fail/typing/x86-64/for_not_int.jazz", line 2 (2) to line 3 (3): the expression a has type u32 while int is expected
+"fail/typing/x86-64/for_not_int.jazz", line 2 (2) to line 3 (3):
+compilation error in function main:
+type checking: the expression a has type u32 while int is expected
 
 fail/typing/x86-64/global_in_global_def.jazz:
 
@@ -2149,7 +2157,9 @@ fail/typing/x86-64/is_var_init.jazz:
 
 fail/typing/x86-64/lval_mismatch.jazz:
 
-"fail/typing/x86-64/lval_mismatch.jazz", line 4 (2-26): the left value b has type bool while u64 is expected
+"fail/typing/x86-64/lval_mismatch.jazz", line 4 (2-26):
+compilation error in function f:
+type checking: the left value b has type bool while u64 is expected
 
 fail/typing/x86-64/lval_param.jazz:
 
@@ -2214,7 +2224,9 @@ stack allocation: cannot write to the constant pointer px targetting px
 
 fail/typing/x86-64/xchg_128.jazz:
 
-"fail/typing/x86-64/xchg_128.jazz", line 5 (2-25): invalid operator, please report
+"fail/typing/x86-64/xchg_128.jazz", line 5 (2-25):
+compilation error in function main:
+type checking: invalid operator, please report
 
 fail/unroll/x86-64/bug_150.jazz:
 
@@ -2412,6 +2424,6 @@ Statistics:
 	Annots:      7
 	Pretyping:  88
 	Parsing:     7
-	Typing:      7
+	Typing:      1
 	Asm print:   1
-	Compile:   266
+	Compile:   272

@@ -1,7 +1,7 @@
 (* -------------------------------------------------------------------- *)
 open Utils
 open Prog
-module T = Typing
+module T = Type_checking
 
 (* -------------------------------------------------------------------- *)
 exception TyError of L.i_loc * string
@@ -74,7 +74,4 @@ let ty_lval pd gd loc x =
   Conv.ty_of_cty
     (cexec_unwrapper loc (T.ty_lval pd (cglob_decls gd) (Conv.clval_of_lval x)))
 
-let check_prog pd msfsz asmOp p =
-  let prog = Expr.to_uprog asmOp (Conv.cuprog_of_prog p) in
-  cexec_unwrapper L.i_dummy (T.check_prog asmOp pd msfsz prog)
 (* -------------------------------------------------------------------- *)

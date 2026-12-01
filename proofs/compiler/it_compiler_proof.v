@@ -581,7 +581,7 @@ Lemma it_compiler_first_part {entries p p' ev fn} :
     (dc1 := indirect_c) (dc2 := direct_c)
     p p' ev ev pre_eq fn fn post_incl.
 Proof using haparams.
-rewrite /compiler_first_part; t_xrbindP => _ paw.
+rewrite /compiler_first_part; t_xrbindP => _ _ paw.
 move=> ok_paw _ _ pa0.
 move=> ok_pa0 _ _ pb.
 move=> ok_pb _ pa ok_pa pc ok_pc ok_puc ok_puc'.

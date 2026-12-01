@@ -245,12 +245,12 @@ Definition check_contract (tyins tyouts : list atype) (fc : fun_contract) : cexe
 Definition check_fun (p : ufun_decls) (func : ufun_decl) : cexec unit := 
   let fd := snd func in
   let res := map (Pvar \o mk_lvar) fd.(f_res) in
-  add_finfo fd.(f_info) (
+  add_finfo fd.(f_info) (add_funname (fst func) (
   Let _ := check_lvals (map Lvar fd.(f_params)) fd.(f_tyin) in
   Let _ := check_exprs res fd.(f_tyout) in
   Let _ := check_cmd check_instr p fd.(f_body) in
   Let _ := oapp (check_contract fd.(f_tyin) fd.(f_tyout)) (ok tt) fd.(f_contract) in
-  ok tt).
+  ok tt)).
 
 End GLOBALS.
 

@@ -75,8 +75,8 @@ let main () =
     eprint Compiler.Typing (Printer.pp_pprog ~debug:true Arch.pointer_data Arch.msf_size Arch.asmOp) pprog;
 
     let prog =
-      try Compile.preprocess Arch.pointer_data Arch.msf_size Arch.asmOp pprog
-      with Typing_wrapper.TyError(loc, code) ->
+      try Compile.preprocess Arch.pointer_data pprog
+      with Typing.TyError(loc, code) ->
         hierror ~loc:(Lmore loc) ~kind:"typing error" "%s" code
     in
 
