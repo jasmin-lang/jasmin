@@ -247,6 +247,8 @@ toEC/toec_cast.v
 toEC/toec_cast_proof.v
 toEC/toec_for.v
 toEC/toec_for_proof.v
+toEC/toec_norm_cond.v
+toEC/toec_norm_cond_proof.v
 toEC/toec_prog.v
 toEC/toec_proof.v
 toEC/toec_while.v

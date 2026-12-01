@@ -728,8 +728,9 @@ let fmt_op2 fmt op =
 
   | Oeq   _ -> Format.fprintf fmt "="
   | Oneq  _ -> Format.fprintf fmt "<>"
-  | Olt s| Ogt s -> fmt_signed fmt "lt" "<" s
-  | Ole s | Oge s -> fmt_signed fmt "le" "<=" s
+  | Olt s -> fmt_signed fmt "lt" "<" s
+  | Ole s -> fmt_signed fmt "le" "<=" s
+  | Ogt _ | Oge _ -> assert false (* removed by toec_norm_cond *)
 
   | Ovadd(ve,ws) -> fmt_vop2 fmt ("add", ve, ws)
   | Ovsub(ve,ws) -> fmt_vop2 fmt ("sub", ve, ws)
@@ -1545,10 +1546,6 @@ module EcExpression(EA: EcArray): EcExpression = struct
           let t1, t2 = fst (Operators.type_of_op2 op2) in
           let te1 = (Conv.ty_of_cty t1, e1) in
           let te2 = (Conv.ty_of_cty t2, e2) in
-          let te1, te2 = match op2 with
-            | Ogt _ | Oge _ -> te2, te1
-            | _ -> te1, te2
-          in
           let op = Infix (Format.asprintf "%a" fmt_op2 op2) in
           Eop2 (op, (toec_cast env te1), (toec_cast env te2))
       | PappN (op, es) ->
