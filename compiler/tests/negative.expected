@@ -1657,6 +1657,10 @@ fail/x86-64/bug_1441.jazz:
 
 "fail/x86-64/bug_1441.jazz", line 3 (11-15): invalid operator >>s 4u32
 
+fail/x86-64/bug_1688.jazz:
+
+"fail/x86-64/bug_1688.jazz", line 3 (3-4): parse error
+
 fail/x86-64/cast_msb_merge.jazz:
 
 "fail/x86-64/cast_msb_merge.jazz", line 3 (2-30): primitive operator ADD_16 does not support zero-extension to 32
@@ -1811,6 +1815,6 @@ Allowed args are:
 Statistics:
 	Annots:      4
 	Pretyping:  59
-	Parsing:     4
+	Parsing:     5
 	Typing:      5
 	Compile:   221
