@@ -1,0 +1,3 @@
+// The extra ';' is at column 3 of the line where the string ends
+u8[3] s = "a
+b";;
