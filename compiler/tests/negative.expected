@@ -2062,6 +2062,10 @@ fail/typing/x86-64/arg_wrong_size.jazz:
 
 "fail/typing/x86-64/arg_wrong_size.jazz", line 14 (2-15): the expression tab has type u64[2] while u64[1] is expected
 
+fail/typing/x86-64/bug_1687.jazz:
+
+"fail/typing/x86-64/bug_1687.jazz", line 2 (2-16): invalid number of arguments, 0 provided instead of 1
+
 fail/typing/x86-64/bug_488.jazz:
 
 "fail/typing/x86-64/bug_488.jazz", line 2 (7-18): primitive “VPMULH” only accepts the following size annotations: _8u16,
@@ -2390,7 +2394,7 @@ Allowed args are:
 
 Statistics:
 	Annots:      7
-	Pretyping:  85
+	Pretyping:  86
 	Parsing:     7
 	Typing:      5
 	Asm print:   1
