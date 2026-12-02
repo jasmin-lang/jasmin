@@ -21,7 +21,7 @@ let load_file name =
       name
       |> tt_file Arch.arch_info Env.empty None None
       |> fst |> Env.decls
-      |> Compile.preprocess Arch.pointer_data
+      |> Compile.preprocess Arch.pointer_data Arch.msf_size Arch.asmOp
     with TyError (loc, e) ->
       Format.eprintf "%a: %a@." Location.pp_loc loc pp_tyerror e;
       assert false

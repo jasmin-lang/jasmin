@@ -26,13 +26,13 @@ let config path =
       ("fail/x86-64/popcnt.jazz", "off_by_one>;");
     ]
 
-let load_file arch_info pointer_data name =
+let load_file arch_info pointer_data msf_size asmOp name =
   try
     let open Pretyping in
     name
     |> tt_file arch_info Env.empty None None
     |> fst |> Env.decls
-    |> Compile.preprocess pointer_data
+    |> Compile.preprocess pointer_data msf_size asmOp
   with Syntax.ParseError (loc, msg) ->
     Format.eprintf "%a: %s@." Location.pp_loc loc
       (Option.default "parse error" msg);
@@ -42,7 +42,7 @@ let load_and_analyze ~fmt ~safety_param expect path arch =
   let (module P) = SafetyMain.get_arch_with_analyze arch Linux in
   let module Arch = P.A in
   Format.fprintf fmt "File %s (on arch %s):@." path (architecture_to_string arch);
-  let ((_, fds) as p) = load_file Arch.arch_info Arch.pointer_data path in
+  let ((_, fds) as p) = load_file Arch.arch_info Arch.pointer_data Arch.msf_size Arch.asmOp path in
   List.iter
     (fun fd ->
       if FInfo.is_export fd.Prog.f_cc then

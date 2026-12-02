@@ -2093,7 +2093,9 @@ fail/typing/x86-64/conditional_op_mismatch.jazz:
 
 fail/typing/x86-64/declassify_not_bool.jazz:
 
-"fail/typing/x86-64/declassify_not_bool.jazz", line 2 (2-25): the expression x has type u64 while bool is expected
+"fail/typing/x86-64/declassify_not_bool.jazz", line 2 (2-25):
+compilation error:
+type checking: the expression x has type u64 while bool is expected
 
 fail/typing/x86-64/export_reg_array_res.jazz:
 
@@ -2424,6 +2426,6 @@ Statistics:
 	Annots:      7
 	Pretyping:  88
 	Parsing:     7
-	Typing:      1
+	Typing:      0
 	Asm print:   1
-	Compile:   272
+	Compile:   273

@@ -2,13 +2,16 @@ open Prog
 open Wsize
 open Sopn
 
-val preprocess : wsize -> (unit, 'asm) pprog -> (unit, 'asm) prog
+val preprocess :
+  wsize -> wsize -> 'asm asmOp -> (unit, 'asm) pprog -> (unit, 'asm) prog
 (** Preprocessing before translation to Coq representation:
     - substitution of parameters;
     - inserts `#copy` operators where needed;
-    - fixes the length information in `Ocopy` operations.
+    - fixes the length information in `Ocopy` operations;
+    - typechecks the result.
 
-    Raises `Typing.TyError`. *)
+    Raises `Typing.TyError` (while inserting `#copy`) or `Utils.HiError`
+    (type error). *)
 
 val parse_file :
   'asm arch_info ->

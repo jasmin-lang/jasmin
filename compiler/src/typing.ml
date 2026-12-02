@@ -50,28 +50,26 @@ let type_of_expr e =
 
 (* -------------------------------------------------------------------- *)
 
-let loc_of_error loc (e : Compiler_util.pp_error_loc) =
-  match e.Compiler_util.pel_ii, e.Compiler_util.pel_fi with
-  | Some (i_loc, _), _ -> i_loc
-  | None, Some (f_loc, _, _, _) -> L.i_loc0 f_loc
-  | None, None -> loc
-
-let cexec_unwrapper loc res =
+let cexec_unwrapper ?loc res =
   match res with
   | Utils0.Ok x -> x
-  | Utils0.Error s ->
-      error (loc_of_error loc s) "%a"
-        (Printer.pp_err ~debug:false) s.Compiler_util.pel_msg
+  | Utils0.Error e ->
+      let err = Conv.error_of_cerror (Printer.pp_err ~debug:false) e in
+      let err = match loc with None -> err | Some loc -> add_iloc err loc in
+      raise (HiError err)
 
 let cglob_decls (gd : global_decl list) : Global.glob_decl list =
   List.map (fun (x, g) -> (Conv.cvar_of_var x, g)) gd
 
 let ty_expr pd gd loc e =
   Conv.ty_of_cty
-    (cexec_unwrapper loc (T.ty_expr pd (cglob_decls gd) (Conv.cexpr_of_expr e)))
+    (cexec_unwrapper ~loc (T.ty_expr pd (cglob_decls gd) (Conv.cexpr_of_expr e)))
 
 let ty_lval pd gd loc x =
   Conv.ty_of_cty
-    (cexec_unwrapper loc (T.ty_lval pd (cglob_decls gd) (Conv.clval_of_lval x)))
+    (cexec_unwrapper ~loc (T.ty_lval pd (cglob_decls gd) (Conv.clval_of_lval x)))
 
+let check_prog pd msfsz asmOp p =
+  let prog = Expr.to_uprog asmOp (Conv.cuprog_of_prog p) in
+  cexec_unwrapper (T.check_prog asmOp pd msfsz prog)
 (* -------------------------------------------------------------------- *)
