@@ -146,9 +146,6 @@ Module MemoryI : MemoryT.
           stk_freeP   := m.(stk_freeP);
        |}.
 
-  (* A write in the total mode is effective everywhere. *)
-  Definition set_dom (_:mem) (_:pointer) := true.
-
   Lemma is_allocP m p w : reflect (exists m', set partial m p w = ok m') (is_alloc m p).
   Proof.
     by (rewrite /set or_is_total_partial; case:is_alloc => /=; constructor) => [ | []//];
@@ -197,17 +194,6 @@ Module MemoryI : MemoryT.
   Lemma set_totalE m p w m' : set partial m p w = ok m' -> set total m p w = ok m'.
   Proof. by rewrite /set or_is_total_partial or_is_total_total; t_xrbindP => _ ->. Qed.
 
-  Lemma setP_total m p w p' m' :
-    set total m p w = ok m' ->
-    get total m' p' = if (p == p') && set_dom m p then ok w else get total m p'.
-  Proof. by move=> /setP_gen ->; rewrite andbT. Qed.
-
-  Lemma set_dom_set m p w m' p' : set total m p w = ok m' -> set_dom m' p' = set_dom m p'.
-  Proof. by []. Qed.
-
-  Lemma valid8_set_dom m p : is_alloc m p -> set_dom m p.
-  Proof. by []. Qed.
-
   Lemma get_noerrty m p e : get partial m p = Error e -> e <> ErrType.
   Proof. rewrite /get /assert. case: ifP => _ //= h. congruence. Qed.
   
@@ -219,7 +205,6 @@ Module MemoryI : MemoryT.
     memory_model.get := get;
     memory_model.set := set;
     memory_model.valid8 := is_alloc;
-    memory_model.set_dom := set_dom;
     memory_model.setP := setP;
     memory_model.valid8P := is_allocP;
     memory_model.get_valid8 := get_valid8;
@@ -228,10 +213,7 @@ Module MemoryI : MemoryT.
     memory_model.set_total_ok := set_total_ok;
     memory_model.get_totalE := get_totalE;
     memory_model.set_totalE := set_totalE;
-    memory_model.setP_total := setP_total;
     memory_model.valid8_set_total := @is_alloc_set total;
-    memory_model.valid8_set_dom := valid8_set_dom;
-    memory_model.set_dom_set := set_dom_set;
     memory_model.get_noerrty := get_noerrty;
     memory_model.set_noerrty := set_noerrty;
   |}.
@@ -567,13 +549,10 @@ Module MemoryI : MemoryT.
       all: Lia.lia.
     Qed.
 
-  Lemma set_dom_mem (m:mem) (p:pointer) : set_dom m p.
-  Proof. by []. Qed.
-
   #[ global ]
   Instance M : memory CM  :=
     Memory stk_root stk_limit stack_frames alloc_stack free_stack init_mem stack_region_is_free
-      top_stack_below_root set_dom_mem.
+      top_stack_below_root.
 
   Lemma top_stackE (m: mem) :
     memory_model.top_stack m = top_stack m.
