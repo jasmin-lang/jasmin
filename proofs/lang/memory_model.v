@@ -148,14 +148,11 @@ Lemma is_align8 p : is_align p U8.
 Proof. by rewrite is_alignE Zmod_1_r. Qed.
 
 (* The accesses are parameterised by the mode of the semantics: in the
-   [partial] mode they may fail, in the [total] mode they always succeed.
-   [set_dom] describes where a write in the total mode is effective: a memory
-   is written everywhere, an array only inside its bounds. *)
+   [partial] mode they may fail, in the [total] mode they always succeed. *)
 Class coreMem (core_mem: Type) := CoreMem {
   get : forall {sm : SemMode}, core_mem -> pointer -> exec u8;
   set : forall {sm : SemMode}, core_mem -> pointer -> u8 -> exec core_mem;
   valid8 : core_mem -> pointer -> bool;
-  set_dom : core_mem -> pointer -> bool;
 
   (* The partial mode *)
   setP :
@@ -167,18 +164,12 @@ Class coreMem (core_mem: Type) := CoreMem {
   valid8_set : forall m p w m' p', set (sm := partial) m p w = ok m' -> valid8 m' p' = valid8 m p';
 
   (* The total mode never fails and agrees with the partial mode on its
-     successes; a write is effective on [set_dom] only. *)
+     successes. *)
   get_total_ok : forall m p, is_ok (get (sm := total) m p);
   set_total_ok : forall m p w, is_ok (set (sm := total) m p w);
   get_totalE : forall m p w, get (sm := partial) m p = ok w -> get (sm := total) m p = ok w;
   set_totalE : forall m p w m', set (sm := partial) m p w = ok m' -> set (sm := total) m p w = ok m';
-  setP_total :
-    forall m p w p' m',
-      set (sm := total) m p w = ok m' ->
-      get (sm := total) m' p' = if (p == p') && set_dom m p then ok w else get (sm := total) m p';
   valid8_set_total : forall m p w m' p', set (sm := total) m p w = ok m' -> valid8 m' p' = valid8 m p';
-  valid8_set_dom : forall m p, valid8 m p -> set_dom m p;
-  set_dom_set : forall m p w m' p', set (sm := total) m p w = ok m' -> set_dom m' p' = set_dom m p';
   get_noerrty: forall m p e, get m p = Error e -> e <> ErrType;
   set_noerrty: forall m p e w, set m p w = Error e -> e <> ErrType;
 }.
@@ -904,11 +895,9 @@ Class memory (mem: Type) (CM: coreMem pointer mem) : Type :=
 
     ; stack_region_is_free : ∀ (m: mem) (p: pointer), wunsigned (stack_limit m) <= wunsigned p < wunsigned (head (stack_root m) (frames m)) → ~~ validw m Aligned p U8
     ; top_stack_below_root: ∀ (m: mem), wunsigned (head (stack_root m) (frames m)) <= wunsigned (stack_root m)
-      (* a write in the total mode is always effective on a memory *)
-    ; set_dom_mem : ∀ (m: mem) (p: pointer), set_dom m p
     }.
 
-#[ global ] Arguments Memory {mem CM} _ _ _ _ _ _ _ _.
+#[ global ] Arguments Memory {mem CM} _ _ _ _ _ _ _.
 #[ global ] Arguments top_stack_below_root {mem CM} _.
 
 Definition top_stack {mem: Type} {CM: coreMem pointer mem} {M: memory CM} (m: mem) : pointer :=
