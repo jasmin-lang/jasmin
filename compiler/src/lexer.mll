@@ -5,11 +5,18 @@
   module L = Location
   module S = Syntax
 
-  let increment_newline s lexbuf =
-    let newlines = String.count_char s '\n' in
-    for _ = 1 to newlines do
-      Lexing.new_line lexbuf
-    done
+  (* Update the current position for the newlines in the lexeme just read,
+     as if [Lexing.new_line] had been called right after each of them. *)
+  let increment_newline lexbuf =
+    let s = Lexing.lexeme lexbuf in
+    match String.rindex_opt s '\n' with
+    | None -> ()
+    | Some i ->
+      let pos = lexbuf.Lexing.lex_curr_p in
+      lexbuf.Lexing.lex_curr_p <-
+        { pos with
+          Lexing.pos_lnum = pos.Lexing.pos_lnum + String.count_char s '\n';
+          Lexing.pos_bol = Lexing.lexeme_start lexbuf + i + 1 }
 
 
   let unterminated_comment loc =
@@ -164,7 +171,7 @@ rule main = parse
   | "//" [^'\n']* newline { Lexing.new_line lexbuf; main lexbuf }
   | "//" [^'\n']* eof     { main lexbuf }
 
-  | '"' (([^'"' '\\']|'\\' _)* as s) '"' { increment_newline s lexbuf; STRING (unescape (L.of_lexbuf lexbuf) s) }
+  | '"' (([^'"' '\\']|'\\' _)* as s) '"' { increment_newline lexbuf; STRING (unescape (L.of_lexbuf lexbuf) s) }
 
   | (digit+(('_')+ digit+)*) as s
 
