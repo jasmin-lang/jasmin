@@ -2101,6 +2101,7 @@ let rec tt_instr arch_info (env : 'asm Env.env) ((pannot,pi) : S.pinstr) : 'asm 
   | (ls, xs), `Raw, { pl_desc = PEPrim (f, args) }, None when L.unloc f = "declassify" ->
       let loc = L.loc pi in
       if ls <> None || xs <> [] then rs_tyerror ~loc (string_error "declassify returns no value");
+      if List.length args <> 1 then rs_tyerror ~loc (InvalidArgCount (List.length args, 1));
       let es = tt_exprs arch_info.pd env_rhs args |> List.map fst in
       let op = Sopn.Opseudo_op (Odeclassify Type.Coq_abool) in
       [mk_i (P.Copn([], AT_keep, op, es))]
