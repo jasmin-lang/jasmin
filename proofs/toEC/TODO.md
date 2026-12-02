@@ -26,6 +26,26 @@ variant (`jasmin2ec --safety`).
 
 Both passes are needed by the plain extraction and by the safety extraction.
 
+## Order of the passes
+
+- **`normalize_calls` before `wint_int`.** `wint_int` runs first, on the
+  source program (`do_wint_int` in `commonCLI.ml`; `wi2i_prog` before
+  `normalize_calls_prog` in `toec_prog.v`), so when it runs, a call, a system
+  call or an operator with several destinations may still write an array
+  cell, a sub-array or the memory. The conditions that `wint_int` attaches to
+  such a destination (the overflow conditions of the `wint` operators of its
+  index) are asserted before the instruction, and `check_xs` checks that they
+  read nothing the instruction writes before them and, for a call, that they
+  do not use the memory (`eq_ex_sem_aands` in `safety_common_proof.v`). With
+  `normalize_calls` first, these destinations are variables, their conditions
+  are empty, and `check_xs`, `okmem` and `eq_ex_sem_aands` disappear:
+  `sc_prog` already relies on that normal form (`check_dest_i`). The
+  obstacle: a fresh variable of `normalize_calls` takes the type of the
+  result it copies, while `wint_int` reads the signedness of a word variable
+  from its `wint` annotation through the oracle (`toec_wint_info`); the fresh
+  variable of a `wint` result must carry the annotation, or `normalize_calls`
+  must be told the signedness and the oracle must know its fresh variables.
+
 ## Printer
 
 - **The default value instead of `witness`.** The printer writes `witness`
