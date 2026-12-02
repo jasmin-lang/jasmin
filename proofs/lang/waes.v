@@ -217,9 +217,10 @@ Definition mix_column_inv (x: u32) : u32 :=
     ]
   else 0%w (* dummy value *).
 
-(* TODO: Implement these *)
-Parameter MixColumns : u128 -> u128.
-Parameter InvMixColumns : u128 -> u128.
+Definition MixColumns (s : u128) :=
+  make_vec U128 (map mix_column_fwd (split_vec U32 s)).
+Definition InvMixColumns (s : u128) :=
+  make_vec U128 (map mix_column_inv (split_vec U32 s)).
 
 Definition wAESDEC (state rkey : u128) :=
   let state := InvShiftRows state in
