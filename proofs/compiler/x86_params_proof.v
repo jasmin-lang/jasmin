@@ -22,6 +22,7 @@ Require Import
 Require
   arch_sem.
 Require Import
+  label
   arch_decl
   arch_extra
   asm_gen
@@ -43,7 +44,8 @@ Set SsrOldRewriteGoalsOrder.  (* change Set to Unset when porting the file, then
 #[local] Existing Instance do_enforce_defined_variables.
 
 Section Section.
-Context {atoI : arch_toIdent} {syscall_state : Type} {sc_sem : syscall_sem syscall_state}.
+Context {atoI : arch_toIdent} {syscall_state : Type} {sc_sem : syscall_sem syscall_state}
+  {lbll: label_layout}.
 
 
 (* ------------------------------------------------------------------------ *)

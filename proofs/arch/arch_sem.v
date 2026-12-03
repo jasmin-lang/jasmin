@@ -525,7 +525,7 @@ Definition eval_PUSH (w: wreg) (s: asm_state) : exec asm_state :=
 Section PROG.
 
 
-Context  (p: asm_prog).
+Context  {lbll: label_layout} (p: asm_prog).
 
 Definition label_in_asm (body: asm_code) : seq label :=
   pmap (λ i, if asmi_i i is LABEL ExternalLabel lbl then Some lbl else None) body.
@@ -790,7 +790,7 @@ End PROG.
 (* -------------------------------------------------------------------- *)
 Section ITREE.
 
-Context {E E0} {wE : with_Error E E0}.
+Context {E E0} {wE : with_Error E E0} {lbll: label_layout}.
 
 Import MonadNotation.
 Local Open Scope monad_scope.

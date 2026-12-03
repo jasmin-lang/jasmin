@@ -11,6 +11,7 @@ Require Import
   arch_params_proof
   compiler
   compiler_util
+  label
   psem
   psem_facts
   core_logics
@@ -68,7 +69,7 @@ Section SHARED.
 Context
   {syscall_state : Type} {sc_sem : syscall.syscall_sem syscall_state}
   `{asm_e : asm_extra} {call_conv : calling_convention} {asm_scsem : asm_syscall_sem}
-  {vregs : veneer_regs_info} {avs : asm_veneer_sem}
+  {vregs : veneer_regs_info} {avs : asm_veneer_sem} {lbll: label_layout}
   (aparams : architecture_params)
   (haparams : h_architecture_params aparams)
   (cparams : compiler_params).
@@ -207,7 +208,7 @@ Section PROOF.
 Context
   {syscall_state : Type} {sc_sem : syscall.syscall_sem syscall_state}
   `{asm_e : asm_extra} {call_conv : calling_convention} {asm_scsem : asm_syscall_sem}
-  {vregs : veneer_regs_info} {avs : asm_veneer_sem}
+  {vregs : veneer_regs_info} {avs : asm_veneer_sem} {lbll: label_layout}
   (aparams : architecture_params)
   (haparams : h_architecture_params aparams)
   (cparams : compiler_params).
@@ -425,7 +426,7 @@ Context
      IS [veneer_regs] mapped through [to_var] (asm_gen.veneer_i).  With
      -function-sections off the list is empty and no register is havoced at a
      call. *)
-  {vregs : veneer_regs_info} {avs : asm_veneer_sem}
+  {vregs : veneer_regs_info} {avs : asm_veneer_sem} {lbll: label_layout}
   (aparams : architecture_params)
   (haparams : h_architecture_params aparams)
   (cparams : compiler_params)

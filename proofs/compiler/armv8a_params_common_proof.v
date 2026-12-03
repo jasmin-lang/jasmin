@@ -24,6 +24,7 @@ Require Import
   linear_facts
   psem.
 Require Import
+  label
   arch_decl
   arch_extra
   sem_params_of_arch_extra.
@@ -45,7 +46,8 @@ Context
   {atoI  : arch_toIdent}
   {syscall_state : Type}
   {sc_sem : syscall_sem syscall_state}
-  {call_conv : calling_convention}.
+  {call_conv : calling_convention}
+  {lbll: label_layout}.
 
 #[local] Existing Instance withsubword.
 #[local] Existing Instance do_enforce_defined_variables.

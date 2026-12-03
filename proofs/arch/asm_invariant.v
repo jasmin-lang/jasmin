@@ -38,6 +38,7 @@ Context
   {asm_scsem : asm_syscall_sem} {vregs : veneer_regs_info} {avs : asm_veneer_sem}
   {E E0 : Type -> Type}
   {wE : with_Error E E0}
+  {lbll: label_layout}
 .
 
 #[local] Existing Instance asmsem_invariant_Equiv.

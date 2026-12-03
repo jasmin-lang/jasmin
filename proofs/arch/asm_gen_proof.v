@@ -43,7 +43,7 @@ Section ASM_EXTRA.
 Context {syscall_state : Type} {sc_sem : syscall_sem syscall_state}
         `{asm_e : asm_extra} {call_conv: calling_convention}
          {asm_scsem : asm_syscall_sem} {vregs : veneer_regs_info}
-         {avs : asm_veneer_sem}.
+         {avs : asm_veneer_sem} {lbll: label_layout}.
 
 (* The registers a veneer destroys are the same on both sides of the
    translation, by construction and not by assumption: [call_kill], the set
