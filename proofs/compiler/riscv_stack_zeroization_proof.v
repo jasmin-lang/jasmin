@@ -14,6 +14,7 @@ Require Import
   low_memory.
 Require stack_zeroization_proof.
 Require Import
+  label
   arch_decl
   arch_extra
   sem_params_of_arch_extra.
@@ -54,6 +55,7 @@ Context {vinfo : one_varmap.veneer_info}.
 
 Context {atoI : arch_toIdent} {syscall_state : Type} {sc_sem : syscall_sem syscall_state}.
 Context {call_conv : calling_convention}.
+Context {lbll: label_layout}.
 
 Section RSP.
 

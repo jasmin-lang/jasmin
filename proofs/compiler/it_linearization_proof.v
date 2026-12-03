@@ -39,7 +39,8 @@ Context
   {ep : EstateParams syscall_state}
   {spp : SemPexprParams}
   {sip : SemInstrParams asm_op syscall_state}
-  {ovm_i : one_varmap_info} {vinfo : veneer_info}.
+  {ovm_i : one_varmap_info} {vinfo : veneer_info}
+  {lbll: label_layout}.
 
 (* TODO: move and also move low_memory.wunsigned_sub_small *)
 Lemma wunsigned_sub_small (p: pointer) (n: Z) :
@@ -3576,7 +3577,7 @@ End ILSTEPS_END.
     - apply: (label_in_lfundef _ C).
       rewrite /label_in_lcmd /=.
       by rewrite !pmap_cat !mem_cat inE eqxx !orbT.
-    have h := encode_label_dom small_dom_p' lbl_valid.
+    have h := [elaborate encode_label_dom small_dom_p' lbl_valid].
     case ok_ptr: encode_label h => [ ptr | // ] _.
     rewrite /is_disjoint_magic ok_fd'.
     apply xrutt_bind_iresult_left; t_xrbindP => ra_sem.
@@ -4928,7 +4929,7 @@ Qed.
         have /and3P [_ _ ?] := free_ra.
         by apply/Sv_memP.
       rewrite ra_not_written ok_ra /= truncate_word_u.
-      have := decode_encode_label small_dom_p' mem_lret.
+      have := [elaborate decode_encode_label small_dom_p' mem_lret].
       rewrite ok_retptr /rdecode_label /= => -> /=.
       rewrite (eval_jumpE ok_cbody) ok_pc /=.
       rewrite mix_ilsteps_0 //=; last first.
@@ -4941,8 +4942,8 @@ Qed.
       rewrite /is_ra_of /value_of_ra /is_sp_for_call /is_callee_saved_of ok_fd => -[_ [<-] <-].
       rewrite EQ. case: lret' => // -[] -[] [] caller' lret' cbody' pc' [] ok_cbody' ok_pc' mem_lret'.
       rewrite ok_ra => -[retptr'] ok_retptr' [] ?; subst retptr'.
-      have := decode_encode_label small_dom_p' mem_lret; rewrite ok_retptr.
-      have := decode_encode_label small_dom_p' mem_lret'; rewrite ok_retptr' => -> [??]; subst caller' lret'.
+      have := [elaborate decode_encode_label small_dom_p' mem_lret]; rewrite ok_retptr.
+      have := [elaborate decode_encode_label small_dom_p' mem_lret']; rewrite ok_retptr' => -> [??]; subst caller' lret'.
       move: (ok_cbody) ok_cbody'; rewrite /is_linear_of => -[fd' ->] h [_] [<-]; rewrite h => ?.
       subst cbody' => {h fd' mem_lret' ok_retptr'}; move: ok_pc'; rewrite ok_pc => -[?]; subst pc'.
       move=> [_ [<-]]; rewrite EQ /= => -[? ->].
@@ -5207,7 +5208,7 @@ Qed.
             rewrite /get_var Vm.setP_eq vm_truncate_val_eq /=;
               last by rewrite (convertible_eval_atype ra_return_ty).
             rewrite truncate_word_u /=.
-            have := decode_encode_label small_dom_p' mem_lret.
+            have := [elaborate decode_encode_label small_dom_p' mem_lret].
             rewrite ok_retptr /rdecode_label /= => -> /=.
             rewrite (eval_jumpE ok_cbody) ok_pc /=.
             rewrite mix_ilsteps_0; last first.
@@ -5225,7 +5226,7 @@ Qed.
           move /eqP in ra_return_ty.
           rewrite /get_var ok_rsp2 /= truncate_word_u /=.
           rewrite hreadf hreadi /=.
-          have := decode_encode_label small_dom_p' mem_lret.
+          have := [elaborate decode_encode_label small_dom_p' mem_lret].
           rewrite ok_retptr /rdecode_label /= => -> /=.
           rewrite (eval_jumpE ok_cbody) ok_pc /=.
           rewrite mix_ilsteps_0; last first.
@@ -5246,14 +5247,14 @@ Qed.
       + move: H; case: (ra_call) ok_ra lret'' =>
           [ra | ] hra [] // [] [] [] caller' lret'' cbody' pc' [] ok_cbody' ok_pc' mem_lret'.
         + rewrite hra => -[retptr'] ok_retptr' [?]; subst retptr'.
-          have := decode_encode_label small_dom_p' mem_lret; rewrite ok_retptr.
-          have := decode_encode_label small_dom_p' mem_lret'; rewrite ok_retptr' => -> [??]; subst caller' lret'.
+          have := [elaborate decode_encode_label small_dom_p' mem_lret]; rewrite ok_retptr.
+          have := [elaborate decode_encode_label small_dom_p' mem_lret']; rewrite ok_retptr' => -> [??]; subst caller' lret'.
           move: (ok_cbody) ok_cbody'; rewrite /is_linear_of => -[fd' ->] h [_] [<-]; rewrite h => ?.
           by subst cbody' => {h fd' mem_lret' ok_retptr'}; move: ok_pc'; rewrite ok_pc => -[?]; subst pc'.
         move=> -[retptr'] ok_retptr' [sp']; rewrite wrepr0 GRing.addr0 ok_rsp => -[?]; subst sp'.
         rewrite hra => -[?]; subst retptr'.
-        have := decode_encode_label small_dom_p' mem_lret; rewrite ok_retptr.
-        have := decode_encode_label small_dom_p' mem_lret'; rewrite ok_retptr' => -> [??]; subst caller' lret'.
+        have := [elaborate decode_encode_label small_dom_p' mem_lret]; rewrite ok_retptr.
+        have := [elaborate decode_encode_label small_dom_p' mem_lret']; rewrite ok_retptr' => -> [??]; subst caller' lret'.
         move: (ok_cbody) ok_cbody'; rewrite /is_linear_of => -[fd' ->] h [_] [<-]; rewrite h => ?.
         by subst cbody' => {h fd' mem_lret' ok_retptr'}; move: ok_pc'; rewrite ok_pc => -[?]; subst pc'.
       subst lret''; split => //.

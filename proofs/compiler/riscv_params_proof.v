@@ -23,6 +23,7 @@ Require Import
 Require
   arch_sem.
 Require Import
+  label
   arch_decl
   arch_extra
   asm_gen
@@ -50,7 +51,8 @@ Context
   {syscall_state : Type}
   {sc_sem : syscall_sem syscall_state}
   {call_conv : calling_convention}
-  {vinfo : one_varmap.veneer_info}.
+  {vinfo : one_varmap.veneer_info}
+  {lbll: label_layout}.
 
 #[local] Existing Instance withsubword.
 #[local] Existing Instance direct_c.
