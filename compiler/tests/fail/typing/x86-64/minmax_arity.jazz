@@ -1,0 +1,5 @@
+export fn main() -> reg u64 {
+  inline int i = 0 + min(1);
+  reg u64 r = i;
+  return r;
+}

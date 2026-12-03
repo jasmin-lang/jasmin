@@ -2143,6 +2143,10 @@ fail/typing/x86-64/lval_param.jazz:
 
 "fail/typing/x86-64/lval_param.jazz", line 4 (3-4): param variables are not allowed here
 
+fail/typing/x86-64/minmax_arity.jazz:
+
+"fail/typing/x86-64/minmax_arity.jazz", line 2 (21-24): invalid number of arguments, 1 provided instead of 2
+
 fail/typing/x86-64/nomax.jazz:
 
 "fail/typing/x86-64/nomax.jazz", line 2 (18-21): no operator max for these types ui64 * si64
@@ -2386,7 +2390,7 @@ Allowed args are:
 
 Statistics:
 	Annots:      7
-	Pretyping:  84
+	Pretyping:  85
 	Parsing:     7
 	Typing:      5
 	Asm print:   1
