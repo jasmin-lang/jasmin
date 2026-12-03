@@ -1229,7 +1229,7 @@ let create_min_max_e op _pd loc args =
     let (e1,t1), (e2,t2) = List.at args 0, List.at args 1 in
     tt_op2 (loc, (e1, t1)) (loc, (e2,t2)) (L.mk_loc loc op)
   else
-    rs_tyerror ~loc (InvalidArgCount(2, List.length args))
+    rs_tyerror ~loc (InvalidArgCount(List.length args, 2))
 
 let extra_op_map = Map.of_seq @@ List.to_seq [
   ("min", create_min_max_e (`Min (None, None)));
