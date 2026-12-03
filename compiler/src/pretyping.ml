@@ -1236,7 +1236,7 @@ let create_max_e _pd loc args =
     let c = P.Papp2 ((Olt Cmp_int), e2, e1) in
     P.Pif (Bty Int,c, e1,e2), P.etint
   else
-    rs_tyerror ~loc (InvalidArgCount(2, List.length args))
+    rs_tyerror ~loc (InvalidArgCount(List.length args, 2))
 
 let extra_op_map = Map.of_seq @@ List.to_seq [
   ("min", create_min_e);

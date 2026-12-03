@@ -1567,6 +1567,10 @@ fail/typing/x86-64/lval_param.jazz:
 
 "fail/typing/x86-64/lval_param.jazz", line 4 (3-4): param variables are not allowed here
 
+fail/typing/x86-64/minmax_arity.jazz:
+
+"fail/typing/x86-64/minmax_arity.jazz", line 2 (21-24): invalid number of arguments, 2 provided instead of 1
+
 fail/typing/x86-64/non_inline_stack_arg.jazz:
 
 "fail/typing/x86-64/non_inline_stack_arg.jazz", line 1 (19-20):
@@ -1802,7 +1806,7 @@ Allowed args are:
 
 Statistics:
 	Annots:      4
-	Pretyping:  57
+	Pretyping:  58
 	Parsing:     4
 	Typing:      5
 	Compile:   221
