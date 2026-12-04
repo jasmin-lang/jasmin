@@ -65,6 +65,12 @@ Proof.
   exact: ih.
 Qed.
 
+(* The casts preserve the semantics in either mode: the program is run in its
+   mode, its assertions in the total mode. *)
+Section MODE.
+
+Context {sm : SemMode}.
+
 Lemma cast_rels_exec_sopn o vs' vs :
   cast_rels (sopn_tin o) vs' vs -> exec_sopn o vs' = exec_sopn o vs.
 Proof.
@@ -111,7 +117,7 @@ Proof.
   case: eqP => _; first by exists v'.
   case: ty (type_of_expr e) => [||??|szo] [||??|szi]; try by exists v'.
   case: ifP => hlt; last by exists v'.
-  rewrite /= /sem_sop1 /=.
+  rewrite /= /sem_sop1 /sem_sop1_typed /mk_sem_op /= /check_safe /= orbT /=.
   t_xrbindP => v -> w hw <-.
   exists v => //.
   have [sz [w0 [hle -> ->]]] := to_wordI' hw.
@@ -214,6 +220,18 @@ Proof.
   all: by apply: rbindP => i /(toec_cast_te_of_valP (ty := aint)) ->.
 Qed.
 
+Lemma toec_cast_lvsP (wdb: enforce_defined_variables) xs vs :
+  wrequiv eq (λ s, write_lvals gd s (map toec_cast_lv xs) vs) (λ s, write_lvals gd s xs vs) eq.
+Proof.
+  move=> s _ s' <- h.
+  exists s' => //.
+  move: h.
+  elim: xs vs s => [|x xs ih] [|v vs] s //=.
+  by t_xrbindP => s1 /(toec_cast_lvP erefl) [_ -> <-] /ih.
+Qed.
+
+End MODE.
+
 Lemma toec_cast_eassertP s a b :
   sem_eassert gd s (toec_cast_ea a) = ok b -> sem_eassert gd s a = ok b.
 Proof.
@@ -227,16 +245,6 @@ Proof.
     by apply: rbindP => sz /(toec_cast_te_of_valP (ty := aint)) ->.
   t_xrbindP => b1 /ih1 -> b2 /ih2 -> <-.
   done.
-Qed.
-
-Lemma toec_cast_lvsP (wdb: enforce_defined_variables) xs vs :
-  wrequiv eq (λ s, write_lvals gd s (map toec_cast_lv xs) vs) (λ s, write_lvals gd s xs vs) eq.
-Proof.
-  move=> s _ s' <- h.
-  exists s' => //.
-  move: h.
-  elim: xs vs s => [|x xs ih] [|v vs] s //=.
-  by t_xrbindP => s1 /(toec_cast_lvP erefl) [_ -> <-] /ih.
 Qed.
 
 Definition cast_spec : EquivSpec :=
@@ -283,6 +291,10 @@ Proof.
   have [hscs hmem _] := hfs.
   by rewrite /initialize_funcall /= /estate0 (cast_spec_truncate hfd hfs) hscs hmem.
 Qed.
+
+Section MODE.
+
+Context {sm : SemMode}.
 
 Let Pi (i : instr) :=
   wequiv_rec p' p ev ev cast_spec eq [:: toec_cast_i (fun_tyin_of p) i] [:: i] eq.
@@ -382,5 +394,7 @@ Proof.
   split => //.
   by apply cast_rels_refl.
 Qed.
+
+End MODE.
 
 End PROOF.

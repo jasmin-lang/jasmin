@@ -283,6 +283,12 @@ Lemma compat_val_defined ty v :
   compat_val ty v = (type_of_val v == ty).
 Proof. by rewrite /compat_val => ->. Qed.
 
+(* A well-typed expression makes progress in either mode: the program reads its
+   expressions in its mode, the assertions in the total mode. *)
+Section MODE.
+
+Context {sm : SemMode}.
+
 Lemma read_noerrty {ptr : eqType} {P : pointer_op ptr} {cm : Type} {CM : coreMem ptr cm}
     (m : cm) al p ws :
   read m al p ws <> Error ErrType.
@@ -368,7 +374,7 @@ Lemma on_arr_var_noerrty {T} vm x ws n (f : forall len, WArray.array len -> exec
   on_arr_var (get_var vm x) f <> Error ErrType.
 Proof.
   rewrite /ty_var /get_gvar /get_var /assert => /= Htyx Hf.
-  move: (Vm.getP vm (v_var x)).
+  move: (Vm.getP (sm := sm) vm (v_var x)).
   rewrite Htyx /assert => /compat_valEl [t ->].
   apply: rbind_noerrty => [|v]; first by apply: rbind_noerrty.
   t_xrbindP => _ <- //.
@@ -620,6 +626,8 @@ Proof.
 Qed.
 
 (* Lvalues: progress *)
+
+End MODE.
 
 Lemma write_var_noerrty (x : var_i) v s :
   subctype (eval_atype (vtype x)) (type_of_val v) ->

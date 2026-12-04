@@ -3,6 +3,8 @@ From mathcomp Require Import word_ssrZ.
 From Coq Require Import ZArith Setoid Morphisms.
 Require Export var type values.
 Import Utf8 ssrbool.
+(* [Import ssrbool] hides [total]; the mode of the semantics is the one of [utils]. *)
+Import utils.
 
 Set SsrOldRewriteGoalsOrder.  (* change Set to Unset when porting the file, then remove the line when requiring MathComp >= 2.6 *)
 
@@ -166,6 +168,9 @@ Qed.
 Lemma compat_val_undef_addr t : compat_val t (undef_addr t).
 Proof. by rewrite /compat_val; case: t => //= w; rewrite orbT /= wsize_le_U8. Qed.
 Hint Resolve compat_val_undef_addr : core.
+
+Lemma compat_val_dfl_val t : compat_val t (dfl_val t).
+Proof. by rewrite /compat_val; case: t. Qed.
 
 Lemma vm_truncate_val_compat v ty : compat_val ty (vm_truncate_val ty v).
 Proof.
@@ -452,8 +457,17 @@ Module Type VM.
   Parameter initP : forall {wsw:WithSubWord} x,
     get init x = undef_addr (eval_atype (vtype x)).
 
-  Parameter getP : forall {wsw:WithSubWord} vm x,
+  Parameter getP : forall {wsw:WithSubWord} {sm : SemMode} vm x,
     compat_val (eval_atype (vtype x)) (get vm x).
+
+  Parameter get_totalE : forall {wsw:WithSubWord} vm x,
+    is_defined (get vm x) -> get (sm := total) vm x = get vm x.
+
+  (* Every mode reads the same entry: two variable maps that agree on a
+     variable in the [partial] mode agree on it in every mode. *)
+  Parameter get_eq_mode : forall {wsw:WithSubWord} {sm : SemMode} vm1 vm2 x,
+    get (sm := partial) vm1 x = get (sm := partial) vm2 x ->
+    get (sm := sm) vm1 x = get (sm := sm) vm2 x.
 
   Parameter setP : forall {wsw:WithSubWord} vm x v y,
     get (set vm x v) y = if x == y then vm_truncate_val (eval_atype (vtype x)) v else get vm y.
@@ -501,11 +515,31 @@ Module Vm : VM.
   Lemma initP x : get init x = undef_addr (eval_atype (vtype x)).
   Proof. done. Qed.
 
+  Section MODE.
+
+  Context {sm : SemMode}.
+
   Lemma getP vm x : compat_val (eval_atype (vtype x)) (get vm x).
   Proof.
-    rewrite /get /= /get_raw.
-    case h : Mvar.get => [ v | ] /=;[apply: prop h | apply compat_val_undef_addr].
+    rewrite /get; case: ifP => _; first by apply compat_val_dfl_val.
+    rewrite /get_raw; case h : Mvar.get => [ v | ] /=;[apply: prop h | apply compat_val_undef_addr].
   Qed.
+
+  End MODE.
+
+  Lemma get_totalE vm x : is_defined (get vm x) -> get (sm := total) vm x = get vm x.
+  Proof. by rewrite /get /= => ->. Qed.
+
+  Section MODE.
+
+  Context {sm : SemMode}.
+
+  Lemma get_eq_mode vm1 vm2 x :
+    get (sm := partial) vm1 x = get (sm := partial) vm2 x ->
+    get (sm := sm) vm1 x = get (sm := sm) vm2 x.
+  Proof. by rewrite /get /= => ->. Qed.
+
+  End MODE.
 
   Lemma setP vm x v y :
     get (set vm x v) y = if x == y then vm_truncate_val (eval_atype (vtype x)) v else get vm y.
@@ -547,7 +581,7 @@ Proof. apply/compat_ctype_subctype/Vm.getP. Qed.
 Lemma subctype_undef_get vm x :
   subctype (undef_t (eval_atype (vtype x))) (type_of_val vm.[x]).
 Proof.
-  have /compat_ctype_undef_t <- := Vm.getP vm x.
+  have /compat_ctype_undef_t <- := Vm.getP (sm := partial) vm x.
   apply undef_t_subctype.
 Qed.
 
@@ -584,6 +618,10 @@ Proof. move => h1 h2; apply set_var_truncate => //; rewrite -h2; apply truncatab
 Lemma set_varDB (wdb: enforce_defined_variables) vm x v vm' : set_var vm x v = ok vm' -> DB v.
 Proof. by move=> /set_varP []. Qed.
 
+Section GET_VAR_MODE.
+
+Context {sm : SemMode}.
+
 Lemma get_varP (wdb: enforce_defined_variables) vm x v : get_var vm x = ok v ->
   [/\ v = vm.[x], ~~wdb || is_defined v & compat_val (eval_atype (vtype x)) v].
 Proof. rewrite/get_var;t_xrbindP => ? <-; split => //; apply Vm.getP. Qed.
@@ -591,6 +629,15 @@ Proof. rewrite/get_var;t_xrbindP => ? <-; split => //; apply Vm.getP. Qed.
 Lemma get_var_compat (wdb: enforce_defined_variables) vm x v : get_var vm x = ok v ->
    (~~wdb || is_defined v) /\ compat_val (eval_atype (vtype x)) v.
 Proof. by move=>/get_varP []. Qed.
+
+Lemma type_of_get_var (wdb: enforce_defined_variables) x vm v :
+  get_var vm x = ok v ->
+  subctype (type_of_val v) (eval_atype x.(vtype)).
+Proof.
+  by move=> /get_var_compat [] _; rewrite /compat_val /compat_ctype; case: ifP => // _ /eqP <-.
+Qed.
+
+End GET_VAR_MODE.
 
 Lemma get_var_undef vm x v ty h :
   get_var (wdb := true) vm x = ok v -> v <> Vundef ty h.
@@ -619,13 +666,6 @@ Lemma get_varE vm x v : get_var (wdb := true) vm x = ok v ->
   end.
 Proof.
   by move=> /get_var_compat [] h1 /compat_valEl h2; case:vtype h2 h1 => [ | | len | ws] // [->|].
-Qed.
-
-Lemma type_of_get_var (wdb: enforce_defined_variables) x vm v :
-  get_var vm x = ok v ->
-  subctype (type_of_val v) (eval_atype x.(vtype)).
-Proof.
-  by move=> /get_var_compat [] _; rewrite /compat_val /compat_ctype; case: ifP => // _ /eqP <-.
 Qed.
 
 (* We have a more precise result in the non-word cases. *)

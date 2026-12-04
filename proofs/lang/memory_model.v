@@ -148,14 +148,14 @@ Lemma is_align8 p : is_align p U8.
 Proof. by rewrite is_alignE Zmod_1_r. Qed.
 
 (* The accesses are parameterised by the mode of the semantics: in the
-   [partial] mode they may fail, in the [total] mode they always succeed.
-   [set_dom] describes where a write in the total mode is effective: a memory
-   is written everywhere, an array only inside its bounds. *)
+   [partial] mode they may fail, in the [total] mode they always succeed. *)
 Class coreMem (core_mem: Type) := CoreMem {
   get : forall {sm : SemMode}, core_mem -> pointer -> exec u8;
   set : forall {sm : SemMode}, core_mem -> pointer -> u8 -> exec core_mem;
   valid8 : core_mem -> pointer -> bool;
-  set_dom : core_mem -> pointer -> bool;
+
+  (* A write does not change the writable bytes, in either mode. *)
+  valid8_set : forall {sm : SemMode} m p w m' p', set m p w = ok m' -> valid8 m' p' = valid8 m p';
 
   (* The partial mode *)
   setP :
@@ -164,23 +164,17 @@ Class coreMem (core_mem: Type) := CoreMem {
       get (sm := partial) m' p' = if p == p' then ok w else get (sm := partial) m p';
   valid8P : forall m p w, reflect (exists m', set (sm := partial) m p w = ok m') (valid8 m p);
   get_valid8 : forall m p w, get (sm := partial) m p = ok w -> valid8 m p;
-  valid8_set : forall m p w m' p', set (sm := partial) m p w = ok m' -> valid8 m' p' = valid8 m p';
 
   (* The total mode never fails and agrees with the partial mode on its
-     successes; a write is effective on [set_dom] only. *)
+     successes. *)
   get_total_ok : forall m p, is_ok (get (sm := total) m p);
   set_total_ok : forall m p w, is_ok (set (sm := total) m p w);
   get_totalE : forall m p w, get (sm := partial) m p = ok w -> get (sm := total) m p = ok w;
   set_totalE : forall m p w m', set (sm := partial) m p w = ok m' -> set (sm := total) m p w = ok m';
-  setP_total :
-    forall m p w p' m',
-      set (sm := total) m p w = ok m' ->
-      get (sm := total) m' p' = if (p == p') && set_dom m p then ok w else get (sm := total) m p';
-  valid8_set_total : forall m p w m' p', set (sm := total) m p w = ok m' -> valid8 m' p' = valid8 m p';
-  valid8_set_dom : forall m p, valid8 m p -> set_dom m p;
-  set_dom_set : forall m p w m' p', set (sm := total) m p w = ok m' -> set_dom m' p' = set_dom m p';
-  get_noerrty: forall m p e, get m p = Error e -> e <> ErrType;
-  set_noerrty: forall m p e w, set m p w = Error e -> e <> ErrType;
+
+  (* The type error never comes from an access, in either mode. *)
+  get_noerrty : forall {sm : SemMode} m p e, get m p = Error e -> e <> ErrType;
+  set_noerrty : forall {sm : SemMode} m p e w, set m p w = Error e -> e <> ErrType;
 }.
 
 End POINTER.
@@ -289,6 +283,10 @@ Section CoreMem.
        f_equal; apply eq_mapM => k _; apply get_read8.
   Qed.
 
+  Section WRITE_MODE.
+
+  Context {sm : SemMode}.
+
   Lemma write_valid8_eq m m' al p s (v :word s) :
     write m al p v = ok m' ->
     forall p',
@@ -296,7 +294,7 @@ Section CoreMem.
   Proof.
     rewrite /write; t_xrbindP => ? hfold p'; move: m hfold.
     apply ziota_ind => /= [ m [->]//| i l _ hrec m]; t_xrbindP => ? h /hrec ->.
-    by apply (valid8_set _ h).
+    exact: valid8_set h.
   Qed.
 
   Lemma write_validw_eq m m' al p s (v :word s) :
@@ -306,6 +304,8 @@ Section CoreMem.
   Proof.
     by move=> hw al' p' s'; rewrite /validw; f_equal; apply all_ziota => ? _; apply (write_valid8_eq hw).
   Qed.
+
+  End WRITE_MODE.
 
   Lemma write_read8 m m' al p ws (v: word ws) :
     write m al p v = ok m' ->
@@ -487,6 +487,22 @@ Section CoreMem.
         m (ziota 0 (wsize_size sz)).
   Proof. by []. Qed.
 
+  Lemma read_total_ok m al p sz : is_ok (read (sm := total) m al p sz).
+  Proof.
+    rewrite readE_total.
+    have : is_ok (mapM (fun k => get (sm := total) m (add p k)) (ziota 0 (wsize_size sz))).
+    + by rewrite is_ok_mapM; apply/allP => k _; apply: get_total_ok.
+    by case: mapM.
+  Qed.
+
+  Lemma write_total_ok m al p sz (w : word sz) : is_ok (write (sm := total) m al p w).
+  Proof.
+    rewrite writeE_total; move: m; apply ziota_ind => //= i l _ hrec m.
+    have hok : is_ok (set (sm := total) m (add p i) (nth 0%w (LE.encode w) (Z.to_nat i))).
+    + by apply: set_total_ok.
+    by move: hok; case: set => //= m1 _; apply hrec.
+  Qed.
+
   Lemma read_totalE m al p sz w :
     read (sm := partial) m al p sz = ok w -> read (sm := total) m al p sz = ok w.
   Proof.
@@ -513,6 +529,14 @@ Section CoreMem.
     by move: ht; rewrite (read_totalE hw1) => -[<-].
   Qed.
 
+  (* The partial read succeeds exactly on [validr], the mode-independent
+     description of a readable range. *)
+  Lemma is_ok_read_partial m al p sz : is_ok (read (sm := partial) m al p sz) = validr m al p sz.
+  Proof.
+    apply/idP/idP => [ | /readV [w ->] //].
+    by case h: (read (sm := partial) m al p sz) => [w | //] _; apply/readV; exists w.
+  Qed.
+
   Lemma write_totalE m al p sz (w : word sz) m' :
     write (sm := partial) m al p w = ok m' -> write (sm := total) m al p w = ok m'.
   Proof.
@@ -531,6 +555,13 @@ Section CoreMem.
     move=> [] hv ht.
     have [m1 hm1] : exists m1, write (sm := partial) m al p w = ok m1 by apply/(writeV w).
     by move: ht; rewrite (write_totalE hm1) => -[<-].
+  Qed.
+
+  Lemma validr_validw m al p sz : validr m al p sz -> validw m al p sz.
+  Proof.
+    rewrite /validr /validw => /andP [-> /allP h]; rewrite andTb.
+    apply/allP => k hk.
+    by have := h k hk; case hg : get => // _; apply: get_valid8 hg.
   Qed.
 
  Definition disjoint_zrange_ovf p s p' s' : Prop :=
@@ -904,11 +935,9 @@ Class memory (mem: Type) (CM: coreMem pointer mem) : Type :=
 
     ; stack_region_is_free : ∀ (m: mem) (p: pointer), wunsigned (stack_limit m) <= wunsigned p < wunsigned (head (stack_root m) (frames m)) → ~~ validw m Aligned p U8
     ; top_stack_below_root: ∀ (m: mem), wunsigned (head (stack_root m) (frames m)) <= wunsigned (stack_root m)
-      (* a write in the total mode is always effective on a memory *)
-    ; set_dom_mem : ∀ (m: mem) (p: pointer), set_dom m p
     }.
 
-#[ global ] Arguments Memory {mem CM} _ _ _ _ _ _ _ _.
+#[ global ] Arguments Memory {mem CM} _ _ _ _ _ _ _.
 #[ global ] Arguments top_stack_below_root {mem CM} _.
 
 Definition top_stack {mem: Type} {CM: coreMem pointer mem} {M: memory CM} (m: mem) : pointer :=
@@ -1134,7 +1163,8 @@ Parameter alloc_stack_complete : forall m ws sz ioff sz',
   ] →
   ∃ m', alloc_stack m ws sz ioff sz' = ok m'.
 
-Parameter write_mem_stable : forall m m' al p s (v:word s),
+(* True in both modes: a write changes bytes, never the stack. *)
+Parameter write_mem_stable : forall {sm : SemMode} m m' al p s (v:word s),
   write m al p v = ok m' -> stack_stable m m'.
 
 Parameter free_stackP : forall m,
