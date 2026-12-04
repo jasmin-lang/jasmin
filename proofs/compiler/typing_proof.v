@@ -371,7 +371,7 @@ Proof.
   move: (Vm.getP vm (v_var x)).
   rewrite Htyx /assert => /compat_valEl [t ->].
   apply: rbind_noerrty => [|v]; first by apply: rbind_noerrty.
-  t_xrbindP => _ <- //. 
+  t_xrbindP => _ <- //.
 Qed.
 
 Lemma on_arr_gvar_noerrty {T} vm x ws n (f : forall len, WArray.array len -> exec T) :
@@ -388,7 +388,7 @@ Proof.
   have Hp := check_global_declP (Hgd _ (assoc_mem' E)).
   move: Hp; rewrite /ty_gvar /ty_var in Htyx; rewrite Htyx => /= Hp.
   rewrite Hp eqxx /=.
-  by move: Hp => /type_of_valI [a ->]; exact: Hf.  
+  by move: Hp => /type_of_valI [a ->]; exact: Hf.
 Qed.
 
 Lemma mk_semi_aux_noerrty {T T'} (Pf : values -> T -> exec T') e vs tin f :
@@ -467,7 +467,7 @@ Lemma check_exprs_subctype s es tins vs :
   mapM (sem_pexpr gd s) es = ok vs ->
   List.Forall2 (fun t v => subctype t (type_of_val v)) (map eval_atype tins) vs.
 Proof.
-  rewrite /check_exprs /check_exprs_. 
+  rewrite /check_exprs /check_exprs_.
   set err := E.arity_mismatch _ _. clearbody err.
   elim: es tins vs => [|e es IH] [|tin tins'] vs //=.
   - by move=> _ [<-].
@@ -595,7 +595,7 @@ Proof.
 Qed.
 
 Lemma ty_exprs_progress es tes s:
-  allM check_global_decl gd = ok tt -> 
+  allM check_global_decl gd = ok tt ->
   mapM ty_expr es = ok tes ->
   sem_pexprs gd s es <> Error ErrType.
 Proof.
@@ -613,7 +613,7 @@ Lemma check_exprs_progress es tys s:
 Proof.
   move=> Hgd Hes.
   rewrite /sem_pexprs. apply: mapM_noerrty => e HIn.
-  rewrite /check_exprs /check_exprs_ /check_expr /check_expr_ in Hes. 
+  rewrite /check_exprs /check_exprs_ /check_expr /check_expr_ in Hes.
   have [ty Hty]:= (fold2_In Hes HIn).
   t_xrbindP => tye Htye /check_typeP /subatype_subctype Hsub /=.
   apply: (ty_expr_progress Hgd Htye) => //.
@@ -673,7 +673,7 @@ Proof.
     apply: (ty_gvarP Htyarr).
 Qed.
 
-Lemma write_lvals_progress tout xs vs s: 
+Lemma write_lvals_progress tout xs vs s:
   allM check_global_decl gd = ok tt ->
   List.Forall2 (fun (x : lval) (ty : atype) => check_lval x ty = ok tt) xs tout ->
   List.Forall2 (fun (aty : atype) (v : value) => type_of_val v = eval_atype aty) tout vs ->
@@ -807,7 +807,7 @@ Let Pi_r (i: instr_r) :=
   forall ii, Pi (MkI ii i).
 
 Lemma check_cmdP:
-  (forall ii fn, hoare_f_ii p ev preF ii fn postF) -> 
+  (forall ii fn, hoare_f_ii p ev preF ii fn postF) ->
   (forall c, (check_cmd check_instr (p_funcs p) c) = ok tt ->
   hoare p ev PredT c PredT).
 Proof using Hgd Hfns.
@@ -839,7 +839,7 @@ Proof using Hgd Hfns.
     t_xrbindP => /check_exprsP [tes Htes Htin] /check_lvalsP Hxs.
     rewrite /sopn_i_valid.
     case: ifP => // Hvalid _ _.
-    apply hoare_opn with (Rve:=List.Forall2 (fun aty v => (type_of_val v = eval_atype aty)) tes) (Rvo:=List.Forall2 (fun aty v => (type_of_val v = eval_atype aty)) (sopn_tout o)) (Qerr:=noerrty) => //. 
+    apply hoare_opn with (Rve:=List.Forall2 (fun aty v => (type_of_val v = eval_atype aty)) tes) (Rvo:=List.Forall2 (fun aty v => (type_of_val v = eval_atype aty)) (sopn_tout o)) (Qerr:=noerrty) => //.
     - apply rhoare_noerrty => [s _ | s vs _ Hsem]; first exact: (ty_exprs_progress Hgd Htes).
       exact: (ty_exprs_preserves Htes Hsem).
     - move => s _. apply: rhoare_noerrty => [vs Hvs | vs vs' Hvs].
@@ -861,7 +861,7 @@ Proof using Hgd Hfns.
     - move=> vs Hvs.
       apply: rhoare_noerrty => // s _ .
       exact: (write_lvals_progress Hgd Hxs Hvs).
-  - (*Csyscall*) 
+  - (*Csyscall*)
     move => xs o es ii.
     rewrite /check_cmd /allM /=.
     t_xrbindP => /check_exprsP [tes Htes Htin] /check_lvalsP Htout _.
@@ -884,7 +884,7 @@ Proof using Hgd Hfns.
 
           rewrite /WArray.fill.
           apply: rbind_noerrty => [| ? _].
-          - have H1 := get_random_size (escs s) (arr_size ws len). 
+          - have H1 := get_random_size (escs s) (arr_size ws len).
             by rewrite H1 eqxx.
           - apply: rbind_noerrty => //.
             rewrite /WArray.fill_aux/WArray.set.
@@ -1012,9 +1012,9 @@ Proof using Hgd Hfns.
       have Hty : List.Forall2 (fun ty v => type_of_val v = eval_atype ty) (f_tyout f) (fvals fs').
       - apply: (Forall2_trans _ (map_Forall2 eval_atype (f_tyout f)) Hf_tyout).
         by move=> ??? <- /eqP ->.
-      case Hupd: (upd_estate _ _ _ _) => //. 
+      case Hupd: (upd_estate _ _ _ _) => //.
       move: Hupd. rewrite /upd_estate/write_lvals.
-      move => Hf ?. subst. 
+      move => Hf ?. subst.
       apply: (fold2_noerrty (R := fun x v => forall s, write_lval (p_globs p) x v s <> Error ErrType) _ _ Hf); last by move => *.
       apply: (Forall2_trans _ Hxs Hty) => ty x v Hchk Hv s'.
       exact: (write_lval_progress _ Hv _).
@@ -1061,7 +1061,7 @@ Proof.
         apply rbind_noerrty => [| b Hsem] //=; first by apply check_eassertP.
         apply: rbind_noerrty => //.
         case: ifP => //.
-  - move: Hres_ty. 
+  - move: Hres_ty.
     move : (get_fun_eq Hfnp Hfnp') => <- Hres_ty.
     rewrite /assert_allowed/withassert /=.
     move: Hf_contract.
@@ -1074,14 +1074,14 @@ Proof.
     apply rbind_noerrty => [| vs /mapM2_truncate_val_type Hvs].
     - apply (Forall2_mapM2_noerrty Hargs_ty).
       exact: truncate_val_noerrty.
-    - rewrite /write_vars. 
+    - rewrite /write_vars.
       apply: rbind_noerrty => [|s _].
       - apply: (fold2_noerrty _ write_var_noerrty).
         apply: (Forall2_trans _ Hf_iparams Hvs) => ???? -> //.
       - apply rbind_noerrty => [|s' _].
         - apply: (fold2_noerrty _ write_var_noerrty).
           by apply: (Forall2_trans _ Hf_ires Hres_ty) => ??? ? /eqP <-.
-        - apply: rbind_noerrty => //. 
+        - apply: rbind_noerrty => //.
           apply: mapM_noerrty => -[lbl ea] Hin.
           have Hcheckpost := (Hf_post _ Hin).
           rewrite /sem_assert /assert /=.
@@ -1094,7 +1094,7 @@ Proof.
       apply: rhoare_noerrty=> // fs0 /preF_tyin /(_ Hfnp) Hf_tyin.
       rewrite /dc_truncate_val /=.
       apply: rbind_noerrty => [|vs /mapM2_truncate_val_type Hvs].
-      - apply: (Forall2_mapM2_noerrty Hf_tyin). 
+      - apply: (Forall2_mapM2_noerrty Hf_tyin).
         exact: truncate_val_noerrty.
       - rewrite /write_vars. apply: (fold2_noerrty _ write_var_noerrty).
         apply: (Forall2_trans _ Hf_params Hvs) => ???? -> //.
@@ -1103,7 +1103,7 @@ Proof.
       apply: rhoare_noerrty => [s _ | s fs0 _].
       - rewrite -(sem_pexprs_get_var _ (p_globs p)).
         - apply: rbind_noerrty => /=; first by apply: (check_exprs_progress Hgd Hf_res).
-          rewrite /dc_truncate_val. 
+          rewrite /dc_truncate_val.
           t_xrbindP => vs. rewrite /sem_pexprs=> Hsem.
           apply rbind_noerrty => //=.
           have Hvs_tyout := (check_exprs_subctype Hf_res Hsem).

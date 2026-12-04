@@ -2,7 +2,7 @@
 From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat seq eqtype ssralg.
 From mathcomp Require Import word_ssrZ.
 From Coq Require Import ZArith Uint63.
-Require Import global values sopn pseudo_operator expr psem compiler_util.
+Require Import global values sopn pseudo_operator expr psem_defs compiler_util.
 
 Local Open Scope seq_scope.
 
@@ -83,9 +83,9 @@ Section GLOBALS.
 
 Context (gd : glob_decls).
 
-Definition check_var (x: gvar) : cexec unit := 
+Definition check_var (x: gvar) : cexec unit :=
   if (is_lvar x) then ok tt else
-                              if get_global_value gd (x.(gv)) is Some ga 
+                              if get_global_value gd (x.(gv)) is Some ga
                               then ok tt else Error (E.undefined_global x.(gv).(v_var)).
 
 Definition check_int (e : pexpr) (te : atype) : cexec unit :=
@@ -94,11 +94,11 @@ Definition check_int (e : pexpr) (te : atype) : cexec unit :=
 Definition check_ptr (e : pexpr) (te : atype) : cexec unit :=
   check_type (E.expr_type_mismatch e te (aword Uptr)) te (aword Uptr).
 
-Definition check_expr_ (ty_expr : pexpr -> cexec atype) (e : pexpr) (ty : atype) : cexec unit := 
+Definition check_expr_ (ty_expr : pexpr -> cexec atype) (e : pexpr) (ty : atype) : cexec unit :=
   Let te := ty_expr e in
   check_type (E.expr_type_mismatch e te ty) te ty.
 
-Definition check_exprs_ (ty_expr : pexpr -> cexec atype) (es : seq pexpr) (tys : seq atype) : cexec unit := 
+Definition check_exprs_ (ty_expr : pexpr -> cexec atype) (es : seq pexpr) (tys : seq atype) : cexec unit :=
   fold2 (E.arity_mismatch "expressions" (size tys)) (fun e ty _ => check_expr_ ty_expr e ty) es tys tt.
 
 Definition ty_get_set_ (ty_expr : pexpr -> cexec atype) (ws : wsize) (x : gvar) (e' : pexpr) : cexec atype :=
@@ -109,7 +109,7 @@ Definition ty_get_set_ (ty_expr : pexpr -> cexec atype) (ws : wsize) (x : gvar) 
   Let _ := check_int e' te in
   ok (aword ws).
 
-Definition ty_get_set_sub_ (ty_expr : pexpr -> cexec atype) (ws : wsize) (len : Z) (x : gvar) (e' : pexpr) : cexec atype := 
+Definition ty_get_set_sub_ (ty_expr : pexpr -> cexec atype) (ws : wsize) (len : Z) (x : gvar) (e' : pexpr) : cexec atype :=
   Let _ := check_var x in
   let tx := ty_gvar x in
   Let te := ty_expr e' in
@@ -158,8 +158,8 @@ Definition ty_lval (x : lval): cexec atype :=
   match x with
     | Lnone _ ty => ok ty
     | Lvar x' => ok (ty_var x')
-    | Lmem _ ws _ e => ty_load_store ws e 
-    | Laset _ _ ws x' e => ty_get_set ws (mk_lvar x') e 
+    | Lmem _ ws _ e => ty_load_store ws e
+    | Laset _ _ ws x' e => ty_get_set ws (mk_lvar x') e
     | Lasub _ ws len x' e => ty_get_set_sub ws len (mk_lvar x') e
   end.
 
@@ -173,8 +173,8 @@ Definition check_lvals xs tys : cexec unit :=
 Fixpoint check_eassert (a : eassert) : cexec unit :=
   match a with
     | Pexpr e => check_expr e abool
-    | PappN_safety op es => 
-      let (tins , _) := type_of_opN_safety op in 
+    | PappN_safety op es =>
+      let (tins , _) := type_of_opN_safety op in
       check_exprs es tins
     | Pis_var_init _ => ok tt
     | Pis_mem_init e1 e2 => Let _ := check_expr e1 (aword Uptr) in
@@ -184,7 +184,7 @@ Fixpoint check_eassert (a : eassert) : cexec unit :=
   end.
 
 Definition check_cmd (check_instr : ufun_decls -> instr -> cexec unit) p (c : list instr) : cexec unit :=
-  allM (check_instr p) c. 
+  allM (check_instr p) c.
 
 Definition get_fun (p:ufun_decls) (f : funname) :=
   o2r (unknown_function f) (get_fundef p f). (* unreachable, undefined function call error thrown in pretyping:94 *)
@@ -222,11 +222,11 @@ Fixpoint check_instr (p : ufun_decls) (i : instr) : cexec unit :=
 
 Definition check_global_decl (gd : glob_decl) : cexec unit :=
   let '(g, d) := gd in
-  let ty := g.(vtype) in 
-  match d with 
+  let ty := g.(vtype) in
+  match d with
     | Gword ws _ => let c := match ty with
                               | aword ws' => ws != ws'
-                              | _ => true 
+                              | _ => true
                             end
                     in if c then Error (global_mismatch g ty (aword ws)) else ok tt
     | Garr len _ => let c := match ty with
@@ -242,7 +242,7 @@ Definition check_contract (tyins tyouts : list atype) (fc : fun_contract) : cexe
   Let _ := allM (fun '(_, a) => check_eassert a) fc.(f_pre) in
   allM (fun '(_, a) => check_eassert a) fc.(f_post).
 
-Definition check_fun (p : ufun_decls) (func : ufun_decl) : cexec unit := 
+Definition check_fun (p : ufun_decls) (func : ufun_decl) : cexec unit :=
   let fd := snd func in
   let res := map (Pvar \o mk_lvar) fd.(f_res) in
   add_finfo fd.(f_info) (add_funname (fst func) (
@@ -260,5 +260,5 @@ Definition check_prog (p : uprog): cexec unit :=
   Let _ := allM check_global_decl gds in
   Let _ := allM (check_fun gds funcs) (rev funcs) in
   ok tt.
-  
+
 End TYPING.
