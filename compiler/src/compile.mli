@@ -10,7 +10,8 @@ val preprocess :
     - fixes the length information in `Ocopy` operations;
     - typechecks the result.
 
-    Raises `Typing.TyError`. *)
+    Raises `Typing.TyError` (while inserting `#copy`) or `Utils.HiError`
+    (type error). *)
 
 val parse_file :
   'asm arch_info ->

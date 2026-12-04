@@ -179,6 +179,8 @@ Class coreMem (core_mem: Type) := CoreMem {
   valid8_set_total : forall m p w m' p', set (sm := total) m p w = ok m' -> valid8 m' p' = valid8 m p';
   valid8_set_dom : forall m p, valid8 m p -> set_dom m p;
   set_dom_set : forall m p w m' p', set (sm := total) m p w = ok m' -> set_dom m' p' = set_dom m p';
+  get_noerrty: forall m p e, get m p = Error e -> e <> ErrType;
+  set_noerrty: forall m p e w, set m p w = Error e -> e <> ErrType;
 }.
 
 End POINTER.

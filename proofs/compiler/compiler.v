@@ -9,7 +9,8 @@ Require Import
   arch_params
   compiler_util
   expr
-  flag_combination.
+  flag_combination
+  type_checking.
 Require Import
   arch_decl
   arch_extra
@@ -281,6 +282,8 @@ Definition inlining (to_keep: seq funname) (p: uprog) : cexec uprog :=
   ok p.
 
 Definition compiler_first_part (to_keep: seq funname) (p: uprog) : cexec uprog :=
+
+  Let _ := type_checking.check_prog p in
 
   let p := remove_assert_prog p in
   Let _ := cparams.(print_uprog) RemoveAssertion p in
