@@ -220,7 +220,7 @@ Definition is_save_slot_offset (ws : wsize) (ofs : Z) : bool := is_ldst_offset w
    to the still-live SP), then the saved stack pointer is loaded into the scratch
    register X17 and copied to SP with a MOV (which reaches SP via the SP[]
    accessor). Large offsets are materialized into X17 as in [lloads_imm_dfl]. *)
-Definition armv8a_lloads (rspi : var_i) (to_restore : seq (var * Z)) (spofs : Z) :
+Definition armv8a_lloads (rspi : var_i) (to_restore : seq (var * Z)) (spofs : option Z) :
     seq fopn_args :=
   let restore_regs :=
     if all (fun '(x, ofs) => is_save_slot_offset (wsize_of_atype (vtype x)) ofs) to_restore then
@@ -236,11 +236,13 @@ Definition armv8a_lloads (rspi : var_i) (to_restore : seq (var * Z)) (spofs : Z)
                to_restore
   in
   let restore_sp :=
-    if is_save_slot_offset Uptr spofs then
-      [:: armv8a_lload Uptr vtmp2i rspi spofs; armv8a_lmove Uptr rspi vtmp2i ]
-    else
-      ARMv8AFopn_smart_addi vtmp2i rspi spofs
-        ++ [:: armv8a_lload Uptr vtmp2i vtmp2i 0; armv8a_lmove Uptr rspi vtmp2i ]
+    if spofs is Some spofs then
+      if is_save_slot_offset Uptr spofs then
+        [:: armv8a_lload Uptr vtmp2i rspi spofs; armv8a_lmove Uptr rspi vtmp2i ]
+      else
+        ARMv8AFopn_smart_addi vtmp2i rspi spofs
+          ++ [:: armv8a_lload Uptr vtmp2i vtmp2i 0; armv8a_lmove Uptr rspi vtmp2i ]
+    else [::]
   in
   restore_regs ++ restore_sp.
 
@@ -249,6 +251,7 @@ Definition armv8a_liparams : linearization_params :=
     lip_tmp  := armv8a_tmp;
     lip_tmp2 := armv8a_tmp2;
     lip_not_saved_stack := [:: armv8a_tmp ];
+    lip_export_sp_align := U128;
     lip_allocate_stack_frame := armv8a_allocate_stack_frame;
     lip_free_stack_frame := armv8a_free_stack_frame;
     lip_set_up_sp_register := armv8a_set_up_sp_register;

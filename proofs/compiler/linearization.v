@@ -71,6 +71,11 @@ Record linearization_params {asm_op : Type} {asmop : asmOp asm_op} :=
     *)
     lip_not_saved_stack : seq Ident.ident;
 
+    (* Alignment of the stack pointer that the caller of an export function
+       guarantees. An export function whose frame needs no stricter alignment
+       allocates it by subtraction and does not save the stack pointer. *)
+    lip_export_sp_align : wsize;
+
     (* Return the arguments for a linear instruction that allocates a stack
        frame.
        The linear instruction derived from [lip_allocate_stack_frame rspi sz]
@@ -169,7 +174,7 @@ Record linearization_params {asm_op : Type} {asmop : asmOp asm_op} :=
     lip_lloads:
       var_i           (* The current stack pointer *)
       -> seq (var * Z)   (* The list of variables to restore from a given offset *)
-      -> Z            (* The offset for the stack pointer to restore*)
+      -> option Z     (* The offset for the stack pointer to restore, if any *)
       -> seq fopn_args;
   }.
 
@@ -249,6 +254,11 @@ Record linearization_params {asm_op : Type} {asmop : asmOp asm_op} :=
 
    An architecture can define its own functions when there is something more
    efficient to do, and rely on one of these implementations in the default case. *)
+(* The slots to restore: those of the saved registers, then the one of the
+   stack pointer if it is saved. *)
+Definition restore_sp_last (rsp : var_i) (to_restore : seq (var * Z)) (spofs : option Z) :=
+  to_restore ++ if spofs is Some ofs then [:: (v_var rsp, ofs)] else [::].
+
 Section DEFAULT.
 Context {asm_op : Type} {pd : PointerData} {asmop : asmOp asm_op}.
 Context (lip_tmp2 : Ident.ident).
@@ -277,11 +287,11 @@ Definition lstores_imm_dfl (rsp : var_i) (to_save : seq (var * Z)) :=
 Definition lloads_aux (rsp:var_i) (to_restore : seq (var * Z)) :=
   map (fun '(x, ofs) => lip_lload (wsize_of_atype (vtype x)) (VarI x dummy_var_info) rsp ofs) to_restore.
 
-Definition lloads_dfl (rsp:var_i) (to_restore : seq (var * Z)) (spofs:Z) :=
-  lloads_aux rsp (to_restore ++ [:: (v_var rsp, spofs)]).
+Definition lloads_dfl (rsp:var_i) (to_restore : seq (var * Z)) (spofs:option Z) :=
+  lloads_aux rsp (restore_sp_last rsp to_restore spofs).
 
-Definition lloads_imm_dfl (rsp:var_i) (to_restore : seq (var * Z)) (spofs:Z) :=
-  let to_restore := to_restore ++ [:: (v_var rsp, spofs)] in
+Definition lloads_imm_dfl (rsp:var_i) (to_restore : seq (var * Z)) (spofs:option Z) :=
+  let to_restore := restore_sp_last rsp to_restore spofs in
   if all imm_small_slot to_restore then
     lloads_aux rsp to_restore
   else
@@ -423,10 +433,10 @@ Definition frame_size (e: stk_fun_extra) : Z :=
 Definition push_to_save
   (ii: instr_info)
   (to_save: seq (var * Z)) (* Variables to save and offsets in the stack. *)
-  (sp : var * Z)           (* Variable to save containing the initial value of sp *)
+  (sp : option (var * Z))  (* Variable to save containing the initial value of sp, if any *)
   : lcmd :=
   map (li_of_fopn_args ii)
-      (lip_lstores liparams rspi (to_save ++ [::sp])).
+      (lip_lstores liparams rspi (to_save ++ if sp is Some x then [:: x] else [::])).
 
 (* Return a linear command that loads variables from the stack.
  * The linear command `lp_pop_to_save ii to_save` loads each
@@ -439,7 +449,7 @@ Definition push_to_save
 Definition pop_to_save
   (ii: instr_info)
   (to_save: seq (var * Z)) (* Variables to load and offsets in the stack. *)
-  (sp : Z)                 (* Offset for restoring the stack pointer *)
+  (sp : option Z)          (* Offset for restoring the stack pointer, if it is saved *)
   : lcmd :=
   map (li_of_fopn_args ii)
       (lip_lloads liparams rspi to_save sp).
@@ -677,10 +687,11 @@ Definition check_fd (fn: funname) (fd:sfundef) :=
     let sf_sz := (sf_stk_sz e + sf_stk_extra_sz e)%Z in
     match sf_save_stack e with
     | SavedStackNone =>
-        [&& sf_to_save e == [::]
-          , sf_align e == U8
-          , sf_stk_sz e == 0%Z
-          & sf_stk_extra_sz e == 0%Z
+        [&& (sf_align e <= lip_export_sp_align liparams)%CMP
+          , is_align sf_sz (sf_align e)
+          , ~~ Sv.mem var_tmp  (sv_of_list fst (sf_to_save e))
+          , ~~ Sv.mem var_tmp2 (sv_of_list fst (sf_to_save e))
+          & ~~ Sv.mem rsp (sv_of_list fst (sf_to_save e))
         ]
 
     | SavedStackReg x =>
@@ -857,7 +868,16 @@ Definition linear_body (fi: fun_info) (e: stk_fun_extra) (body: cmd) : label * l
        let sf_sz := (sf_stk_sz e + sf_stk_extra_sz e)%Z in
        match sf_save_stack e with
        | SavedStackNone =>
-         ([::], [::], 1%positive)
+         (* Tail: Load saved registers.
+          *       R[rsp] := R[rsp] + sf_sz
+          * Head: R[rsp] := R[rsp] - sf_sz
+          *       Push registers to save to the stack.
+          *)
+         ( pop_to_save ret_ii e.(sf_to_save) None
+             ++ allocate_stack_frame true ret_ii sf_sz (Some (mk_var_i var_tmp2)) false
+         , allocate_stack_frame false fentry_ii sf_sz (Some (mk_var_i var_tmp)) false
+             ++ push_to_save fentry_ii e.(sf_to_save) None
+         , 1%positive)
        | SavedStackReg x =>
          (* Tail: R[rsp] := R[x]
           * Head: R[x] := R[rsp]
@@ -877,9 +897,9 @@ Definition linear_body (fi: fun_info) (e: stk_fun_extra) (body: cmd) : label * l
           *       Push registers to save to the stack.
           *)
          let r := mk_var_i var_tmp in
-         ( pop_to_save ret_ii e.(sf_to_save) ofs
+         ( pop_to_save ret_ii e.(sf_to_save) (Some ofs)
          , set_up_sp_register fentry_ii rspi sf_sz (sf_align e) r (mk_var_i var_tmp2)
-             ++ push_to_save fentry_ii e.(sf_to_save) (var_tmp, ofs)
+             ++ push_to_save fentry_ii e.(sf_to_save) (Some (var_tmp, ofs))
          , 1%positive)
        end
      end

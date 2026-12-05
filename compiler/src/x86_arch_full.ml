@@ -34,6 +34,8 @@ module X86_core = struct
 
   let not_saved_stack = (X86_params.x86_liparams atoI).lip_not_saved_stack
 
+  let export_sp_align = (X86_params.x86_liparams atoI).lip_export_sp_align
+
   let pp_asm = Pp_x86.print_prog
 
   let callstyle = Arch_full.StackDirect
