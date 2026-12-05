@@ -18,6 +18,16 @@ Module Import E.
 
   Definition error := pp_internal_error_s pass "fresh variables are not fresh ...".
 
+  Definition no_destination (ii : instr_info) := {|
+    pel_msg := pp_s "the destination of copy cannot be _";
+    pel_fn := None;
+    pel_fi := None;
+    pel_ii := Some ii;
+    pel_vi := None;
+    pel_pass := Some pass;
+    pel_internal := false
+  |}.
+
 End E.
 
 Section Section.
@@ -111,6 +121,7 @@ Definition get_target V ii (xs: lvals) : cexec (var_i * cmd) :=
                         (pp_internal_error_s_at E.pass ii "fresh destination not fresh") in
         let x := {| gs := Slocal ; gv := x_var |} in
         ok (x_var, [:: MkI ii (Cassgn d AT_rename ty (Pvar x)) ])
+    | Lnone _ _ => Error (no_destination ii)
     | _ => Error (pp_internal_error_s_at E.pass ii "unexpected destination for copy ")
     end
   else Error (pp_internal_error_s_at E.pass ii "copy should have a single destination").
