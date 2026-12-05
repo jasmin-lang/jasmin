@@ -59,6 +59,9 @@ module Arm (Lowering_params : Arm_input) : Arch_full.Core_arch
   let not_saved_stack =
     (Arm_params.arm_liparams core atoI).lip_not_saved_stack
 
+  let export_sp_align =
+    (Arm_params.arm_liparams core atoI).lip_export_sp_align
+
   let pp_asm = Pp_arm_m4.print_prog core
 
   let callstyle = Arch_full.ByReg { call = Some LR; return = false }

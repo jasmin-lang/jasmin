@@ -449,7 +449,7 @@ Definition lstores_correct := lstores_correct_aux (lip_check_ws liparams) (lip_t
 Definition lloads_correct_aux lip_check_ws lip_tmp2 lip_lloads :=
   forall rspi to_save ofs s top vm2,
   let tmp2 := vid lip_tmp2 in
-  let to_restore := to_save ++ [:: (v_var rspi, ofs)] in
+  let to_restore := restore_sp_last rspi to_save ofs in
   let m1 := emem s in
   let vm1 := evm s in
   let lcmd := lip_lloads rspi to_save ofs in
@@ -598,7 +598,11 @@ Lemma lloads_dfl_correct :
   lloads_correct_aux lip_check_ws lip_tmp2 (lloads_dfl lip_lload).
 Proof using lload_correct.
   move=> rspi to_rest ofs s top vm2 /= hnin hnin2 hne hget.
-  rewrite /lloads_dfl foldM_cat; t_xrbindP => vm1 hf.
+  rewrite /lloads_dfl /restore_sp_last; case: ofs => [ofs | ]; last first.
+  + rewrite cats0 => hf.
+    have [-> _] := lloads_aux_correct hnin hget hf.
+    by exists vm2.
+  rewrite foldM_cat; t_xrbindP => vm1 hf.
   rewrite /=; case heqt: vtype => [|||ws] //=; t_xrbindP.
   move=> vm2' hchk w hread hset ?; subst vm2'.
   have [+ hget2]:= lloads_aux_correct hnin hget hf.
@@ -621,10 +625,11 @@ Proof using lload_correct ladd_imm_correct.
   have [vm1 [-> heq hget' /=]]:= ladd_imm_correct (x1:=tmp2) ofs0 erefl hne hget.
   set to_restore := map _ _.
   have hnin2': v_var tmp2 \notin (map fst to_restore).
-  + rewrite /to_restore !map_cat mem_cat in_cons in_nil /=.
-    move/eqP/negbTE: hne => ->; rewrite !orbF -map_comp.
-    move/Sv_memP/sv_of_listP: hnin2 => /mapP hnin2.
-    by apply /negP => /mapP [x hin heqx]; apply hnin2; exists x => //; rewrite heqx; case: (x).
+  + rewrite /to_restore /restore_sp_last !map_cat mem_cat negb_or; apply/andP; split.
+    + rewrite -map_comp.
+      move/Sv_memP/sv_of_listP: hnin2 => /mapP hnin2.
+      by apply /negP => /mapP [x hin heqx]; apply hnin2; exists x => //; move: heqx; case: (x).
+    by case: (ofs) => //= ?; rewrite in_cons in_nil orbF; apply/eqP.
   have [vm2' {}hf heqx]: exists2 vm2',
       foldM
          (λ '(x, ofs) (vm1 : Vm.t),
@@ -636,7 +641,7 @@ Proof using lload_correct ladd_imm_correct.
                 Let w := read (emem s) Aligned ((top + wrepr Uptr ofs0) + wrepr Uptr ofs)%R ws in set_var vm1 x (Vword w)))
          vm1 to_restore = ok vm2' & vm2 =[\Sv.singleton tmp2] vm2'.
   + move: hnin2'; rewrite /to_restore => {to_restore hget hnin hne hget' hnin2}.
-    elim: (to_rest ++ [:: (v_var rspi, ofs)]) s vm1 heq hf => /=.
+    elim: (restore_sp_last rspi to_rest ofs) s vm1 heq hf => /=.
     + by move=> s vm1 heqx [<-] _; exists vm1 => //; apply eq_exS.
     move=> [x {}ofs] to_restore ih s vm1 heqx.
     case heqt: vtype => [|||ws] //=; t_xrbindP.
@@ -1084,7 +1089,9 @@ Section NUMBER_OF_LABELS.
       by lia.
     move: h.
     case: sf_return_address => [|x _| ra_call ra_return z _].
-    + case: sf_save_stack => [|x|z] [<- <- <-] //=.
+    + case: sf_save_stack => [|x|z] [<- <- <-] /=.
+      + by rewrite !label_in_lcmd_cat !label_in_lcmd_allocate_stack_frame
+          label_in_lcmd_push_to_save label_in_lcmd_pop_to_save.
       + by rewrite set_up_sp_register_label_in_lcmd.
 
       rewrite !label_in_lcmd_cat.
@@ -3589,7 +3596,7 @@ End ILSTEPS_END.
     (* FIXME : the test corresponding to ok_save_stack seems to be not used in the proof.
                can we remove it ? *)
     move: ok_stk_sz sp_aligned {ok_save_stack}.
-    rewrite /top_stack_aligned (negbTE ok_ra) /= => ok_stk_sz sp_aligned.
+    rewrite /top_stack_aligned /aligns_stack (negbTE ok_ra) /= => ok_stk_sz sp_aligned.
     pose Stmp := if tmpi_of_ra (sf_return_address (f_extra fd')) is Some x then Sv.singleton x else Sv.empty.
     have StmpE : Sv.Equal Stmp (tmp_call (f_extra fd')).
     + by rewrite /tmp_call /Stmp /tmpi_of_ra; case: sf_return_address => //= [_ | _ _ _] [].
@@ -4321,78 +4328,307 @@ Qed.
       subst callee_saved.
       case E1: sf_save_stack ok_save_stack ok_to_save ih =>
       [ | saved_rsp | stack_saved_rsp ] /= ok_save_stack ok_to_save ih ok_fd'.
-      + (* No need to save RSP *)
-      {
-        move: ok_fd'; case heq : (linear_c _) => [lbl lbody] /= ok_fd'.
-        have ok_body : is_linear_of fn ([::] ++ lbody ++ [::]).
-        + rewrite /is_linear_of ok_fd' cats0; eexists; reflexivity.
-        have /ih{}ih : pre_c fn (f_body fd) 1 lbl [::] lbody [::].
-        + by rewrite /pre_c /checked_c ok_fd chk_body.
-        rewrite (mix_ilsteps_split_handle_call_cond (P:=[::]) (lc:=lbody) _ ok_body); last by rewrite cats0.
-        rewrite /isem_cmd.
-        set ks1 := (X in isem_cmd_ _ _ _ X).
+      + (* RSP is not saved: its alignment at entry is enough *)
+      { move: ok_fd'; rewrite linear_c_nil /saved_stack_valid_init /saved_stack_valid_final E1.
+        case heq : (linear_c _) => [lbl lbody] /=.
+        set cmd_alloc := allocate_stack_frame _ _ _ _ _ _ _.
+        set cmd_push_to_save := push_to_save _ _ _ _ _.
+        set P := cmd_alloc ++ cmd_push_to_save.
+        set Q := (X in lbody ++ X).
+        move => ok_fd'.
+        have ok_body : is_linear_of (lfn t1) (P ++ lbody ++ Q).
+        + by rewrite hfn /is_linear_of ok_fd' /=; eauto.
+        have ok_rsp : get_var (lvm t1) vrsp = ok (Vword (top_stack (emem s1))).
+        + move: (X vrsp); rewrite Vm.setP_eq /get_var /= cmp_le_refl.
+          by move => /get_word_uincl_eq -/(_ (subctype_refl _)) ->.
+        set top := (top_stack_after_alloc (top_stack (emem s1)) (sf_align (f_extra fd)) (sf_stk_sz (f_extra fd) + sf_stk_extra_sz (f_extra fd))).
+        have topE : top_stack m1' = top.
+        + by rewrite (alloc_stack_top_stack ok_m1').
+        set ts := top_stack (emem s1).
+        move: ok_save_stack => /and5P [] sp_align_le aligned_frame tmp_not_saved tmp2_not_saved rsp_not_saved.
+        move: rsp_aligned; rewrite /top_stack_aligned /aligns_stack EQ E1 /= => rsp_aligned.
+        set sz := (sf_stk_sz (f_extra fd) + sf_stk_extra_sz (f_extra fd))%Z.
+        have htop : top = (ts - wrepr Uptr sz)%R.
+        + rewrite /top top_stack_after_aligned_alloc // round_wsE.
+          by move: aligned_frame; rewrite is_alignE => ->; rewrite wrepr_opp.
+        have hframe : forall free (tmp : var_i) (s : estate) (w : word Uptr),
+          v_var vrspi <> v_var tmp ->
+          convertible (vtype tmp) (aword Uptr) ->
+          get_var (evm s) vrspi = ok (Vword w) ->
+          exists vm',
+            [/\ sem_fopns_args s (allocate_stack_frame' free sz (Some tmp) false) = ok (with_vm s vm')
+              , evm s =[\ Sv.add vrsp (Sv.singleton tmp) ] vm'
+              & get_var vm' vrspi = ok (Vword (if free then w + wrepr Uptr sz else w - wrepr Uptr sz)%R) ].
+        + move=> free tmp s w hne hty hget; rewrite /allocate_stack_frame'; case: eqP => [-> | _] /=.
+          + by exists (evm s); rewrite with_vm_same wrepr0 GRing.addr0 GRing.subr0 if_same.
+          case: free.
+          + have [vm' [-> ? hrsp]] := spec_lip_free_stack_frame hliparams (tmp := Some tmp) sz (conj hne hty) hget.
+            by exists vm'; split => //; rewrite /get_var hrsp.
+          have [vm' [-> ? hrsp]] := spec_lip_allocate_stack_frame hliparams (tmp := Some tmp) sz (conj hne hty) hget.
+          by exists vm'; split => //; rewrite /get_var hrsp.
+
+        (* the frame is inside the stack *)
+        have hb1:
+          zbetween (sp0 - wrepr _ max0) max0
+          top (sf_stk_sz (f_extra fd) + sf_stk_extra_sz (f_extra fd)).
+        + rewrite /zbetween !zify.
+          rewrite wunsigned_sub; last by have := wunsigned_range sp0; lia.
+          move: (MAX _ ok_fd) stk_frame_le_max.
+          rewrite /frame_size EQ /= /align_top_stack /align_top -/top.
+          move=> [? [-> _]].
+          rewrite wunsigned_add; first by lia.
+          have := A.(ass_above_limit); rewrite topE /=.
+          have hrange1 := wunsigned_range top.
+          have hrange2 := [elaborate wunsigned_range (top_stack (emem s1))].
+          by lia.
+
+        have spill_unchanged := target_mem_unchanged_store hb1.
+        move: (ok_body); rewrite /P -catA /cmd_alloc allocate_stack_frame_frame' => ok_body'.
+        have [vm2 [hsem hvm2 hgetrsp]] := hframe false (mk_var_i var_tmp) (to_estate t1) ts (nesym hneq_vtmp_vrsp) (convertible_refl _) ok_rsp.
+        rewrite hfn in ok_body.
+        rewrite (mix_ilsteps_split_handle_call_cond (P:=[::]) (lc:=cmd_alloc) _ ok_body); last by simpl_size; lia.
+        rewrite /pc_between_c /cmd_alloc allocate_stack_frame_frame' -hfn (sem_fopns_args_mix_ilsteps (P := [::]) ok_body') //; last by rewrite size_map.
+        rewrite hsem bind_ret_l; rewrite -htop in hgetrsp.
+        rewrite -allocate_stack_frame_frame' -/cmd_alloc hfn.
+        have D : disjoint_labels 1 lbl P.
+        + move => lbl' _.
+          rewrite /P has_cat /cmd_alloc allocate_stack_frame_frame' has_map /=.
+          by rewrite negb_or push_to_save_has_no_label andbT -all_predC allT.
+        have is_ok_vm1_vm2 :
+          forall x,
+            Sv.mem x (sv_of_list fst (sf_to_save (f_extra fd)))
+            -> is_ok (get_var (lvm t1) x >>= of_val (eval_atype (vtype x)))
+            -> is_ok (get_var vm2 x >>= of_val (eval_atype (vtype x))).
+        + move=> x hx ok_x.
+          case: (SvP.MP.In_dec x (Sv.add vrsp (Sv.singleton var_tmp))) => hin;
+            last by rewrite /get_var -(hvm2 _ hin).
+          move: hin => /Sv.add_spec [? | /Sv.singleton_spec ?].
+          - by subst x; move: rsp_not_saved => /negP.
+          by subst x; move: tmp_not_saved => /negP.
+        set to_save := sf_to_save (f_extra fd).
+        have wf_to_save1 : vm_initialized_on vm2 [seq i.1 | i <- to_save].
+        + apply/allP => x hx; apply is_ok_vm1_vm2; first by apply/Sv_memP/sv_of_listP.
+          by apply: (allP wf_to_save).
+        set ls1 := of_estate _ _ _.
         have hle: (wunsigned (top_stack (emem s1)) <= wunsigned (top_stack m0))%Z.
-        + by have := ok_m0; rewrite EQ /= => <-; apply Z.le_refl.
-        case/and4P: ok_save_stack => /eqP to_save_nil /eqP sf_align_1 /eqP stk_sz_0 /eqP stk_extra_sz_0.
-        have top_stack_preserved : top_stack m1' = top_stack (s1: mem).
-        + rewrite (alloc_stack_top_stack ok_m1') sf_align_1.
-          rewrite top_stack_after_aligned_alloc.
-          2: exact: is_align8.
-          by rewrite stk_sz_0 stk_extra_sz_0 -addE add_0.
-        have /ih{}ih : inv_c fn [::] ks1.2 t1.
-        + split => //=.
-          + by apply: mm_alloc hle M ok_m1'.
-          + apply: vm_uincl_kill_vars_set_incl X => //.
-            + by rewrite /ra_undef /ra_vm EQ /=; clear; SvD.fsetdec.
-            by rewrite top_stack_preserved.
-          + by rewrite Vm.setP_eq vm_truncate_val_eq top_stack_preserved.
+        + by have := ok_m0; rewrite EQ /= => ->; apply Z.le_refl.
+        case: (can_push ok_m1' stk_sz_pos stk_extra_sz_pos (Z.le_refl _) spill_unchanged
+                  wf_to_save1 ok_to_save (m1:= lmem t1) (m2 := lmem t1) _ hle M _ (Z.le_refl _)) => // [m3 [ok_m3 H3 M3' U3]].
+        have [] := spec_lip_lstores hliparams (rspi := vrspi) (s:= to_estate ls1) tmp2_not_saved hneq_vtmp2_vrsp _ ok_m3.
+        + by rewrite hgetrsp /= truncate_word_u.
+        move=> vm2' hsem_push hvm2'.
+        rewrite -allocate_stack_frame_frame' -/cmd_alloc in ok_body'.
+        rewrite (mix_ilsteps_split_handle_call_cond (P:=cmd_alloc) (lc:=cmd_push_to_save) _ ok_body); last by simpl_size; lia.
+        rewrite -hfn (sem_fopns_args_mix_ilsteps ok_body') // -/vrspi -/to_save; last first.
+        + by rewrite /cmd_push_to_save /push_to_save size_map.
+        rewrite cats0 hsem_push bind_ret_l.
+        set ls2 := (of_estate (with_mem _ _) _ _) => {hsem_push}.
+        rewrite hfn (mix_ilsteps_split_handle_call_cond (P:=P) (lc:=lbody) _ ok_body); last by simpl_size; lia.
+        have /ih{}ih : pre_c fn (f_body fd) 1 lbl P lbody Q.
+        + split => //.
+          by rewrite /checked_c ok_fd /= chk_body.
+        set s2 := {| escs := _ |}.
+        have vm2'_get_rsp : get_var vm2' vrsp = ok (Vword top).
+        + rewrite -(get_var_eq_ex _ _ hvm2') //.
+          by move=> /Sv.singleton_spec h; apply hneq_vtmp2_vrsp; rewrite h.
+        have /ih{}ih : inv_c fn P (Sv.empty, s2).2 ls2.
+        + split => //.
+          + by apply: mm_alloc hle M3' ok_m1'.
+          + apply: (vm_uincl_after_alloc_stack X EQ _ _ ok_m1').
+            + rewrite /savedstackreg E1 Sv_union_empty.
+              apply: (eq_exT (vm2:=to_estate ls1)).
+              + by apply/eq_exS;apply: eq_exI hvm2'; rewrite /var_tmps /var_tmp2; SvD.fsetdec.
+              by apply/eq_exS; apply: eq_exI hvm2; rewrite /var_tmps /= -/var_tmp -/vrsp; SvD.fsetdec.
+            by rewrite vm2'_get_rsp /top /top_stack_after_alloc wrepr_opp.
+          + by rewrite /ls2 /= /P size_cat.
+          + by rewrite /s2 /= Vm.setP_eq vm_truncate_val_eq.
           + move=> pr /=.
-            rewrite A.(ass_valid) top_stack_preserved.
-            have ->: (sf_stk_sz (f_extra fd) - sf_stk_ioff (f_extra fd) = 0)%Z.
-            + have := A.(ass_ioff); rewrite stk_sz_0 /=.
-              by lia.
-            rewrite /between (negbTE (not_zbetween_neg _ _ _ _)) // orbF.
-            exact: S.
+            move=> hvalid; apply /orP; move: hvalid.
+            rewrite A.(ass_valid).
+            move=> /orP [/S /orP [hvalid | hpr] | hb]; [by left | right..].
+            + apply: pointer_range_incl_l hpr.
+              by have /= := A.(ass_above_limit); lia.
+            rewrite pointer_range_between.
+            apply: zbetween_trans hb.
+            rewrite /zbetween !zify.
+            have /= hioff := A.(ass_ioff).
+            have /= habove := A.(ass_above_limit).
+            have hrange1 := [elaborate wunsigned_range (top_stack m1')].
+            have hrange2 := [elaborate wunsigned_range (top_stack (emem s1))].
+            rewrite wunsigned_add; last by lia.
+            have := MAX _ ok_fd.
+            rewrite EQ /= /align_top_stack /align_top -(alloc_stack_top_stack ok_m1').
+            move=> [_ [-> _]].
+            by rewrite wunsigned_add; lia.
           move=> fd''; rewrite ok_fd => -[?]; subst fd''.
-          have /= := MAX _ ok_fd.
-          rewrite /align_top_stack /align_top -(alloc_stack_top_stack ok_m1').
-          rewrite top_stack_preserved.
-          rewrite /frame_size EQ /= stk_sz_0 stk_extra_sz_0 /= -addE add_0.
-          move=> [_ [-> ?]]; lia.
-        apply: (xrutt_facts.xrutt_bind ih).
-        move=> ks2 ls2 [] [] M2 SC2 X2 hpc2 hfn2 RSP2 S2 Max_sub2 hdisj2 hsub2 K2 hvalid hstable H2 U2.
-        rewrite mix_ilsteps_0; last first.
-        + rewrite /handle_call_cond /in_fn /endpc.
-          by rewrite if_arg hfn2 hpc2 eqxx ok_fd' /= eqxx; case: ifP.
-        apply xrutt_bind_iresult_left; t_xrbindP.
-        move=> _ valid_rsp2 <- /=.
-        apply xrutt_bind_iresult_left; t_xrbindP => /stack_stableP SS.
-        apply xrutt.xrutt_Ret; rewrite /postF /=.
-        move=> body ra lret sp callee_saved; rewrite /is_linear_of ok_fd' /= => -[ _ [<-] <-].
+          have := MAX _ ok_fd.
+          rewrite /frame_size EQ /= /align_top_stack /align_top -(alloc_stack_top_stack ok_m1').
+          move=> [? [-> _]].
+          rewrite wunsigned_add; first by lia.
+          have /= habove := A.(ass_above_limit).
+          have hrange1 := [elaborate wunsigned_range (top_stack m1')].
+          have hrange2 := [elaborate wunsigned_range (top_stack (emem s1))].
+          by lia.
+        apply (xrutt_facts.xrutt_bind ih).
+        move=> ks4 ls4 [] [] M4 SC4 X4 hpc4 hfn4 RSP4 S4 Max_sub4 hdisj4 hsub4 K4 hvalid hstable H4 U4.
+        apply xrutt_bind_iresult_left; t_xrbindP => _ _ <- /=.
+        apply xrutt_bind_iresult_left; t_xrbindP =>  /stack_stableP SS.
+        rewrite (mix_ilsteps_split_handle_call_cond (P:=P ++ lbody) (lc:=Q) _ ok_body); last by simpl_size; lia.
+        have vm4_get_rsp : get_var (lvm ls4) vrsp >>= to_pointer = ok top.
+        + rewrite -(get_var_eq_ex _ _ K4).
+          + by rewrite vm2'_get_rsp /= truncate_word_u.
+          have /hdisj4 /disjointP K : disjoint Sv.empty (magic_variables p).
+          + by apply /disjointP; clear; SvD.fsetdec.
+          move => /K; apply; exact: RSP_in_magic.
+        have top_no_overflow1 : (wunsigned top + sz < wbase Uptr)%Z.
+        + apply: Z.le_lt_trans; last exact: proj2 (wunsigned_range (top_stack (emem s1))).
+          etransitivity; last exact: (proj2 A.(ass_above_limit)).
+          rewrite topE /sz; move: (sf_stk_sz _) (sf_stk_extra_sz _) => ??; lia.
+        have [read_in_m3 read_spilled] := read_after_spill top_no_overflow1 stk_sz_pos ok_to_save ok_m3.
+        have read_in_spilled :
+          ∀ (x : var) (ofs : Z),
+             (x, ofs) \in to_save ->
+             exists2 ws, vtype x = aword ws /\ lip_check_ws liparams ws &
+             exists2 w: word ws, read m3 Aligned (top + wrepr Uptr ofs)%R ws = ok w &
+                                 read (lmem ls4) Aligned (top + wrepr Uptr ofs)%R ws = ok w.
+        + move=> x ofs hin.
+          case: (read_spilled x ofs hin).
+          move=> ws [] /is_word_typeP ht hchk [w _ hw]; exists ws => //; exists w => //.
+          rewrite -hw; symmetry; apply: eq_read => al i i_range.
+          have /(_ ofs) []:= all_disjoint_range ok_to_save _ ht; first done.
+          move=> h1 h2;have /(_ ofs) [] := stack_slot_in_bounds ok_m1' _ _ i_range => //=.
+          rewrite !(read8_alignment Aligned) => h3 h4; apply: (preserved_metadata_w ok_m1' H4); rewrite -topE; first lia.
+          rewrite A.(ass_valid).
+          apply/orP => - [].
+          - move => /(ass_fresh_alt A); apply.
+            rewrite !zify; lia.
+          rewrite !zify.
+          have [_] := A.(ass_above_limit).
+          rewrite Z.max_r //.
+          change (wsize_size U8) with 1%Z.
+          rewrite (ass_add_ioff A). have := ass_ioff A.
+          move: stk_sz_pos stk_extra_sz_pos h1 h2 h3 h4 => /=; lia.
+        have [vm5 sem_loads]: exists vm5, foldM (λ '(x, ofs) vm,
+           Let: ws := if vtype x is aword ws then ok ws else Error ErrType in
+           Let _ := assert (lip_check_ws liparams ws) ErrType in
+           Let w := read (lmem ls4) Aligned (top + wrepr Uptr ofs)%R ws in
+           set_var vm x (Vword w)) (lvm ls4) (restore_sp_last vrspi to_save None) = ok vm5.
+        + move: read_in_spilled; rewrite /restore_sp_last cats0 /to_save.
+          elim: (sf_to_save _) (lvm ls4) => /= [ | [x ofs] to_restore {}ih] vm4' read_in_spilled; first by eauto.
+          have [ws [ht hchk] [w _ hr]] := read_in_spilled _ _ (mem_head _ _).
+          rewrite ht /= hchk /= hr /= set_var_eq_type // ?ht //=; apply ih.
+          by move=> y yofs hin; apply read_in_spilled; rewrite in_cons hin orbT.
+        have [vm5' sem_op_loads E5]:=
+          spec_lip_lloads hliparams (rspi := vrspi) (s:= to_estate ls4) rsp_not_saved tmp2_not_saved hneq_vtmp2_vrsp
+            vm4_get_rsp sem_loads.
+        have hvm5:
+          forall x, if x \in (map fst to_save) then
+                    exists ofs ws w,
+                      [/\ vtype x = aword ws
+                        , (x, ofs) \in to_save
+                        , read (lmem ls4) Aligned (top + wrepr Uptr ofs)%R ws = ok w
+                        & vm5.[x] = Vword w ]
+                     else
+                       vm5.[x] = (lvm ls4).[x].
+        + move=> y; move: sem_loads; rewrite /restore_sp_last cats0 /to_save.
+          elim: (sf_to_save _) (lvm ls4) => /= [ | [x ofs] to_rest {}ih] vm.
+          + by move=> [<-].
+          case ht: vtype => [|||ws'] //=; t_xrbindP => vm' hchk w hr /set_varP [_ _ hvm] /ih /=.
+          rewrite in_cons; case: ifP => hin.
+          + rewrite orbT => -[yofs] [yws] [yw] [h1 h2 h3 h4].
+            by exists yofs, yws, yw; split => //; rewrite in_cons h2 orbT.
+          rewrite hvm Vm.setP eq_sym => ->.
+          case: eqP => /= [-> | //].
+          exists ofs, ws', w; split => //; first by apply mem_head.
+          by rewrite ht /= cmp_le_refl.
+        have vrsp_to_save : (vrsp \in [seq i.1 | i <- sf_to_save (f_extra fd)]) = false.
+        + by apply/negbTE/sv_of_listP/Sv_memP.
+        have vm5'_get_rsp : get_var vm5' vrspi = ok (Vword top).
+        + have : get_var (lvm ls4) vrsp = ok (Vword top).
+          + rewrite -(get_var_eq_ex _ _ K4) //.
+            have /hdisj4 /disjointP K : disjoint Sv.empty (magic_variables p).
+            + by apply /disjointP; clear; SvD.fsetdec.
+            move => /K; apply; exact: RSP_in_magic.
+          rewrite /get_var -E5; last by move=> /Sv.singleton_spec h; apply: hneq_vtmp2_vrsp (esym h).
+          by have := hvm5 vrsp; rewrite vrsp_to_save => ->.
+        have [vm6 [sem_free hvm6]] := hframe true (mk_var_i var_tmp2) (with_vm (to_estate ls4) vm5') top (nesym hneq_vtmp2_vrsp) (convertible_refl _) vm5'_get_rsp.
+        have -> : (top + wrepr Uptr sz)%R = ts by rewrite htop; ssrring.ssring.
+        move=> vm6_get_rsp.
+        have hQ : Q = map (li_of_fopn_args (ret_info_of_fun_info (f_info fd)))
+                        (lip_lloads liparams vrspi (sf_to_save (f_extra fd)) None
+                         ++ allocate_stack_frame' true sz (Some (mk_var_i var_tmp2)) false).
+        + by rewrite /Q allocate_stack_frame_frame' map_cat.
+        have {}ok_body' : is_linear_of fn ((P ++ lbody) ++ Q ++ [::]).
+        + by rewrite cats0 -catA; exact: ok_body.
+        rewrite hQ in ok_body'.
+        rewrite /pc_between_c hQ (sem_fopns_args_mix_ilsteps ok_body') //; last by rewrite size_map.
+        rewrite sem_fopns_args_cat sem_op_loads /= sem_free bind_ret_l.
+        have hvm6' :
+          forall x, vm6.[x] = if x == var_tmp2 then vm6.[x] else
+                              if x == vrsp then Vword ts else
+                              if x \in map fst (sf_to_save (f_extra fd)) then vm2.[x]
+                              else (lvm ls4).[x].
+        + move=> x; case: eqP => // hxtmp2.
+          case: eqP => [-> | hxrsp].
+          + by move/get_varP: vm6_get_rsp => -[<- _ _].
+          rewrite -hvm6 /=; last by move=> /Sv.add_spec [ | /Sv.singleton_spec].
+          rewrite -E5; last by move=> /Sv.singleton_spec.
+          have := hvm5 x; rewrite -/to_save; case: ifP => // hin [ofs [ws [w [htx hin' hr4 ->]]]].
+          have [ws' []]:= read_in_spilled x ofs hin'.
+          rewrite htx => -[?] _; subst ws'; rewrite hr4 => -[w' hr3 [?]]; subst w'.
+          have := read_spilled x ofs hin'; rewrite htx => -[] _ [[<-] _] [w']; rewrite hr3.
+          t_xrbindP => v /get_varP [<-] _; rewrite htx => hcomp /to_wordI [ws'] [w''] [? htr] ?; subst w' v.
+          move: hcomp; rewrite /compat_val /= => hle'.
+          by move/truncate_wordP: htr => [] /(cmp_le_antisym hle') ? ->; subst ws'; rewrite zero_extend_u.
+        rewrite -hQ mix_ilsteps_0; last first.
+        + by rewrite /handle_call_cond if_arg /in_fn /endpc ok_fd' /= eqxx catA !size_cat eqxx; case: ifP.
+        apply xrutt.xrutt_Ret.
+        move=> body ra lret sp callee_saved. rewrite /is_linear_of /sp_alloc_ra ok_fd' /= => -[ _ [<-] <-].
         rewrite /is_ra_of /value_of_ra /is_sp_for_call /is_callee_saved_of ok_fd => -[_ [<-] <-].
         rewrite EQ; case: lret => // _ -[_ [<-]] + [_ [<-]]; rewrite EQ /= => -> ->; split => //.
-        + by apply: alloc_free_validw_stable A hstable hvalid (free_stackP ks2.2).
-        + move => x; move: (X2 x); rewrite /set_RSP !Vm.setP kill_varsE Vm.setP.
-          case: eqP => ?; subst.
-          + by rewrite RSP2 vm_truncate_val_eq /sp_alloc_ra //= -(ss_top_stack hstable) top_stack_preserved.
-          case: Sv.mem.
-          + by move=> _; apply compat_value_uincl_undef; apply Vm.getP.
-          rewrite kill_varsE; case: Sv.mem => // _.
+        + by apply: alloc_free_validw_stable A hstable hvalid (free_stackP ks4.2).
+        + move => x; rewrite !Vm.setP kill_varsE Vm.setP hvm6' (eq_sym x); case: eqP => x_rsp.
+          + subst x. move/eqP/negbTE: hneq_vtmp2_vrsp => ->.
+            by rewrite /= cmp_le_refl eqxx.
+          rewrite Sv_mem_add sv_of_listE map_id eq_sym /=.
+          case: eqP.
+          + by move=> ?; subst x; apply compat_value_uincl_undef; apply Vm.getP.
+          move/eqP/negbTE: x_rsp; rewrite eq_sym => -> _ /=.
+          case: ifP => _.
+          + by apply compat_value_uincl_undef; apply Vm.getP.
+          rewrite kill_varsE; case: Sv.mem => //.
           by apply compat_value_uincl_undef; apply Vm.getP.
-        + apply: eq_exI; last exact: K2.
-          by rewrite to_save_nil Sv_diff_empty; clear; SvD.fsetdec.
-        + move => a a_range /negbTE nv.
-          have [L] := ass_above_limit A.
-          rewrite stk_sz_0 => H.
-          apply: H2.
-          * rewrite (ass_root A) /=; lia.
-          rewrite (ass_valid A) nv /= !zify => - [].
-          change (wsize_size U8) with 1%Z.
-          rewrite (ass_add_ioff A).
-          have := ass_ioff A.
-          move: (sf_stk_sz _) (sf_stk_extra_sz _) (sf_stk_ioff _) stk_sz_0 stk_extra_sz_0 H.
-          lia.
-        apply: mm_free M2.
+        + move => x /Sv_memP; rewrite hvm6'.
+          rewrite /ra_undef /ra_vm /saved_stack_vm EQ E1 /=.
+          rewrite SvP.diff_mem negb_and => /orP[]; last first.
+          * move/negbNE; rewrite sv_of_list_map.
+            have -> : (id \o fst) = fst by done.
+            move=> /[dup] hin; rewrite sv_of_listE => hin'.
+            have -> : (x == var_tmp2) = false.
+            + by apply/negbTE/eqP => ?; subst x; rewrite hin in tmp2_not_saved.
+            have -> : (x == vrsp) = false.
+            + by apply/negbTE/eqP => ?; subst x; rewrite hin in rsp_not_saved.
+            rewrite hin'; apply: hvm2 => /Sv.add_spec [? | /Sv.singleton_spec ?]; subst x.
+            + by rewrite hin in rsp_not_saved.
+            by rewrite hin in tmp_not_saved.
+          rewrite !SvP.union_mem Sv_mem_add SvP.empty_mem SvP.MP.singleton_equal_add.
+          rewrite Sv_mem_add SvP.empty_mem !orbA !orbF -!orbA.
+          case/norP => x_ni_k /norP[] x_neq_tmp2 /norP[] x_neq_tmp /norP[] x_not_flag _.
+          rewrite (negbTE x_neq_tmp2).
+          case: eqP => ?.
+          + by subst x; move/get_varP: ok_rsp => -[<- _ _].
+          have {}hvm2 : (lvm t1).[x] = vm2.[x].
+          + apply: hvm2 => /Sv.add_spec [// | /Sv.singleton_spec ?]; subst x.
+            by move: x_neq_tmp; rewrite eqxx.
+          case: ifPn => // hnin; rewrite hvm2.
+          transitivity vm2'.[x]; last by apply/K4/Sv_memP.
+          apply: hvm2'; rewrite -/var_tmp2 => /Sv.singleton_spec ?; subst x.
+          by move: x_neq_tmp2; rewrite eqxx.
+        + by rewrite catA !size_cat.
+        + etransitivity; [exact: H3 | ].
+          exact: preserved_metadata_alloc ok_m1' H4.
+        + exact: mm_free M4.
+        etransitivity; [exact: U3 | exact: U4].
       }
       + (* RSP is saved into register “saved_rsp” *)
       { move: ok_fd' hvalid_init; rewrite linear_c_nil /saved_stack_valid_init /saved_stack_valid_final E1.
@@ -4753,8 +4989,8 @@ Qed.
         rewrite (sem_fopns_args_mix_ilsteps ok_body') // -/vrspi -/to_save; last first.
         + by rewrite /Q /pop_to_save size_map.
         have [vm5' sem_op_loads E5]:=
-          spec_lip_lloads hliparams (rspi := vrspi) (s:= to_estate ls4) rsp_not_saved tmp2_not_saved hneq_vtmp2_vrsp
-            vm4_get_rsp sem_loads.
+          spec_lip_lloads hliparams (rspi := vrspi) (ofs := Some stack_saved_rsp) (s:= to_estate ls4)
+            rsp_not_saved tmp2_not_saved hneq_vtmp2_vrsp vm4_get_rsp sem_loads.
         rewrite sem_op_loads bind_ret_l.
         rewrite mix_ilsteps_0; last first.
         + by rewrite /handle_call_cond if_arg /in_fn /endpc ok_fd' /= eqxx catA !size_cat eqxx; case: ifP.

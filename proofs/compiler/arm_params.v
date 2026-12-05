@@ -152,6 +152,7 @@ Definition arm_liparams : linearization_params :=
     lip_tmp  := arm_tmp;
     lip_tmp2 := arm_tmp2;
     lip_not_saved_stack := [:: arm_tmp ];
+    lip_export_sp_align := U32;
     lip_allocate_stack_frame := arm_allocate_stack_frame;
     lip_free_stack_frame := arm_free_stack_frame;
     lip_set_up_sp_register := arm_set_up_sp_register;
