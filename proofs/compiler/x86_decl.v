@@ -351,3 +351,55 @@ Definition x86_internal_call_conv : internal_calling_convention :=
    ; icall_xreg   := [:: XMM0; XMM1; XMM2; XMM3; XMM4; XMM5; XMM6; XMM7; XMM8; XMM9; XMM10; XMM11; XMM12; XMM13; XMM14; XMM15]
    ; icall_rflag := [:: CF; PF; ZF; SF; OF]
   |}.
+
+(* -------------------------------------------------------------------- *)
+(* The CPUID feature flags that the instructions of x86_instr_decl.v need,
+   beyond the x86-64 baseline (which includes SSE and SSE2). *)
+
+#[only(eqbOK)] derive
+Variant x86_cpuid_flag : Type :=
+  | CPUID_AVX
+  | CPUID_AVX2
+  | CPUID_BMI1
+  | CPUID_BMI2
+  | CPUID_ADX
+  | CPUID_LZCNT
+  | CPUID_POPCNT
+  | CPUID_AES
+  | CPUID_PCLMULQDQ
+  | CPUID_VAES
+  | CPUID_VPCLMULQDQ
+  | CPUID_RDTSCP
+  | CPUID_SHA.
+
+#[global]
+Instance eqTC_x86_cpuid_flag : eqTypeC x86_cpuid_flag :=
+  { ceqP := x86_cpuid_flag_eqb_OK }.
+
+Definition x86_cpuid_flags : seq x86_cpuid_flag :=
+  [:: CPUID_AVX; CPUID_AVX2; CPUID_BMI1; CPUID_BMI2; CPUID_ADX; CPUID_LZCNT;
+      CPUID_POPCNT; CPUID_AES; CPUID_PCLMULQDQ; CPUID_VAES; CPUID_VPCLMULQDQ;
+      CPUID_RDTSCP; CPUID_SHA ].
+
+Definition x86_cpuid_flag_to_string (f : x86_cpuid_flag) : string :=
+  match f with
+  | CPUID_AVX => "avx"
+  | CPUID_AVX2 => "avx2"
+  | CPUID_BMI1 => "bmi1"
+  | CPUID_BMI2 => "bmi2"
+  | CPUID_ADX => "adx"
+  | CPUID_LZCNT => "lzcnt"
+  | CPUID_POPCNT => "popcnt"
+  | CPUID_AES => "aes"
+  | CPUID_PCLMULQDQ => "pclmulqdq"
+  | CPUID_VAES => "vaes"
+  | CPUID_VPCLMULQDQ => "vpclmulqdq"
+  | CPUID_RDTSCP => "rdtscp"
+  | CPUID_SHA => "sha"
+  end.
+
+(* The processor: the flags it has. *)
+Class x86_cpu := { cpu_has : x86_cpuid_flag -> bool }.
+
+(* A processor with every flag. *)
+Definition x86_cpu_full : x86_cpu := {| cpu_has := fun _ => true |}.

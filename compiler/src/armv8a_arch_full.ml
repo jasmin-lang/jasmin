@@ -45,6 +45,12 @@ module Armv8a (Lowering_params : Armv8a_input) = struct
 
   let is_ct_asm_extra (_o : extra_op) = true
 
+  let unavailable_asm_op _ = None
+
+  let unavailable_extra_op _ = None
+
+  let unavailable_slh_op _ = None
+
   let not_saved_stack = (Armv8a_params.armv8a_liparams atoI).lip_not_saved_stack
 
   let pp_asm = Pp_arm_v8a.print_prog

@@ -5,7 +5,7 @@
 From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat eqtype order.
 From mathcomp Require Import ssralg ssrnum word_ssrZ.
 From Coq Require Import ZArith.
-Require Import psem compiler_util lea_proof x86_instr_decl x86_extra.
+Require Import psem compiler_util lea_proof x86_decl x86_instr_decl x86_extra.
 Require Import
   lowering
   lowering_lemmas
@@ -27,6 +27,7 @@ Section PROOF.
   Context
     {wsw : WithSubWord}
     {dc : DirectCall}
+    {cpu : x86_cpu}
     {atoI : arch_toIdent}
     {syscall_state : Type} {sc_sem : syscall_sem syscall_state}
     {pT: progT} {sCP: semCallParams}.
@@ -491,30 +492,35 @@ Section PROOF.
     lia.
   Qed.
 
-  Lemma lower_cassgn_classifyP e l s s' v ty v' (Hs: sem_pexpr gd s e = ok v)
+  Lemma lower_cassgn_classify_baseP e l s s' v ty v' (Hs: sem_pexpr gd s e = ok v)
       (Hv': truncate_val (eval_atype ty) v = ok v')
       (Hw: write_lval gd l v' s = ok s'):
-    match lower_cassgn_classify ty e l with
+    match lower_cassgn_classify_base ty e l with
     | LowerMov _ =>
       exists2 sz, eval_atype ty = cword sz & (sz ≤ U64)%CMP ∧
       ∃ sz' (w : word sz'), (sz ≤ sz')%CMP ∧ v = Vword w
     | LowerCopn o a =>
+      i_valid (sopn.get_instr_desc o) ->
       sem_pexprs gd s a >>= exec_sopn o = ok [:: v' ]
     | LowerInc o a =>
+      i_valid (sopn.get_instr_desc o) ->
       ∃ b1 b2 b3 b4, sem_pexprs gd s [:: a] >>= exec_sopn o = ok [:: Vbool b1; Vbool b2; Vbool b3; Vbool b4; v']
     | LowerFopn _ o e' _ =>
+      i_valid (sopn.get_instr_desc o) ->
       let vi := var_info_of_lval l in
       let f  := Lnone vi abool in
       Sv.Subset (read_es e') (read_e e) ∧
       sem_pexprs gd s e' >>= exec_sopn o >>=
       write_lvals gd s [:: f; f; f; f; f; l] = ok s'
     | LowerDiscardFlags n op e' =>
+      i_valid (sopn.get_instr_desc op) ->
       let f := Lnone (var_info_of_lval l) abool in
       Sv.Subset (read_es e') (read_e e)
       /\ sem_pexprs gd s e'
          >>= exec_sopn op
          >>= write_lvals gd s (nseq n f ++ [:: l ]) = ok s'
     | LowerDivMod p u sz o a b =>
+      i_valid (sopn.get_instr_desc o) ->
       let vi := var_info_of_lval l in
       let f  := Lnone vi abool in
       let lv :=
@@ -554,12 +560,13 @@ Section PROOF.
        exists w: word sz,
         v' = Vword w /\ sem_lea sz (evm s) l = ok w)
     | LowerConcat hi lo =>
+      i_valid (sopn.get_instr_desc (Oasm (ExtOp Oconcat128))) ->
       sem_pexprs gd s [:: hi ; lo ] >>= exec_sopn (Oasm (ExtOp Oconcat128)) = ok [:: v' ]
     | LowerAssgn => True
     end.
   Proof.
-  Local Opaque convertible.
-    rewrite /lower_cassgn_classify.
+  Local Opaque convertible avx_avx2.
+    rewrite /lower_cassgn_classify_base.
     move: e Hs=> [z|b|ws n|x|al aa ws x e | aa ws len x e |al sz e| o e|o e1 e2| op es |t e e1 e2] //.
     + case: x => - [] [] [] // sz vn vi vs //= /[dup] ok_v.
       case/type_of_get_gvar => sz' [] /type_of_valI[] => [ ? | [] s'' ? Hs' ]; subst v.
@@ -572,10 +579,10 @@ Section PROOF.
       move => hsz_le_64.
       case: ty hty => //= _ [->].
       case: ifP => h128_le_sz''.
-      * rewrite /= ok_v /exec_sopn /= computational_eq_refl.
-        by rewrite ok_w /x86_VMOVDQ /size_128_256 h128_le_sz'' wsize_ge_U256.
+      * move=> /= hv; rewrite /= ok_v /exec_sopn /= hv /= computational_eq_refl.
+        by rewrite ok_w /x86_VMOVDQ /size_128_256 ?h128_le_sz'' ?wsize_ge_U256.
       case: ifP => // hsz''.
-      rewrite /= ok_v /exec_sopn /= computational_eq_refl.
+      move=> _; rewrite /= ok_v /exec_sopn /= computational_eq_refl.
       rewrite /x86_MOVX /size_32_64 hsz'' ok_w.
       have : (sz'' ≤ U64)%CMP; last by move ->.
       by move: h128_le_sz''; clear; case: sz''.
@@ -590,10 +597,10 @@ Section PROOF.
         by eauto.
       case: ty hty => //= _ [->].
       case: ifP => h128_le_sz'.
-      * rewrite /= ok_a ok_j /= ok_i /= ok_w /exec_sopn /= computational_eq_refl.
-        by rewrite /x86_VMOVDQ /size_128_256 h128_le_sz' ok_w' wsize_ge_U256.
+      * move=> /= hv; rewrite /= ok_a ok_j /= ok_i /= ok_w /exec_sopn /= hv /= computational_eq_refl.
+        by rewrite /x86_VMOVDQ /size_128_256 ?h128_le_sz' ok_w' ?wsize_ge_U256.
       case: ifP => // hsz''.
-      rewrite /= ok_a ok_j /= ok_i /= ok_w /exec_sopn /= computational_eq_refl.
+      move=> _; rewrite /= ok_a ok_j /= ok_i /= ok_w /exec_sopn /= computational_eq_refl.
       rewrite /x86_MOVX /size_32_64 hsz'' ok_w'.
       have : (sz' ≤ U64)%CMP; last by move ->.
       by move: h128_le_sz'; clear; case: sz'.
@@ -606,11 +613,8 @@ Section PROOF.
         by eauto.
       case hc: convertible => //.
       move: hty; rewrite -(convertible_eval_atype hc) => -[?]; subst sz'.
-      rewrite /= he /= hz /= hload /exec_sopn /= computational_eq_refl.
-      rewrite /x86_VMOVDQ truncate_word_u /=.
-      set b := (X in assert X).
-      suff -> : b; first by rewrite zero_extend_u.
-      by subst b; move: hsz; clear; case: sz.
+      move=> /= hv; rewrite /= he /= hz /= hload /exec_sopn /= hv /= computational_eq_refl.
+      by rewrite /x86_VMOVDQ truncate_word_u /= zero_extend_u.
     + case: o => //.
       (* Oword_of_int *)
       - move => sz; case: e => // z [?]; subst v.
@@ -648,18 +652,18 @@ Section PROOF.
           by rewrite /x86_MOVZX /size_32_64 hs.
         - case: sz Hw hle' => // Hw hle'; case hc: convertible => //.
           1-3: move: hty; rewrite -(convertible_eval_atype hc) => -[?]; subst sz'.
-          1-3: rewrite /= ok_x /exec_sopn /= truncate_word_le // {hle} /= zero_extend_u //.
+          1-3: move=> /= hv; rewrite /= ok_x /exec_sopn /= ?hv /= truncate_word_le // {hle} /= zero_extend_u //.
           do 3 f_equal.
           exact: zero_extend_cut.
         - case: sz Hw hle' => // Hw hle'; case hc: convertible => //.
           1-2: move: hty; rewrite -(convertible_eval_atype hc) => -[?]; subst sz'.
-          1-2: rewrite /= ok_x /exec_sopn /= truncate_word_le // {hle} /= zero_extend_u //.
+          1-2: move=> /= hv; rewrite /= ok_x /exec_sopn /= ?hv /= truncate_word_le // {hle} /= zero_extend_u //.
           do 3 f_equal.
           exact: zero_extend_cut.
         case: sz Hw hle' => // Hw hle'; case: andP => // - [] _ hc.
         move: (convertible_eval_atype hc).
         rewrite hty; case => ?; subst sz'.
-        by rewrite /= ok_x /= /exec_sopn /= truncate_word_le // /= zero_extend_u.
+        by move=> /= hv; rewrite /= ok_x /= /exec_sopn /= hv /= truncate_word_le // /= zero_extend_u.
       (* Olnot *)
       + rewrite /= /sem_sop1 /= => sz; t_xrbindP => w Hz z' /to_wordI' [sz' [z [Hsz ? ->]]] ?; subst.
         case: andP => // - [hsz] hc.
@@ -734,7 +738,7 @@ Section PROOF.
           by rewrite /= ok_v1 ok_v2 /= /sem_sop2 /= !truncate_word_le.
         move => {Heq}.
         case Heq : mulr => [o e'].
-        by apply: mulr_ok ok_v1 ok_v2 hle1 hle2 hsz64 Hw Heq.
+        by move=> _; apply: mulr_ok ok_v1 ok_v2 hle1 hle2 hsz64 Hw Heq.
 
       (* Osub Op_w *)
       + rewrite /= /sem_sop2 /=; t_xrbindP => v1 ok_v1 v2 ok_v2.
@@ -778,6 +782,7 @@ Section PROOF.
       + case: ifP => // /andP [] /andP [] hsz1 hsz2 hc.
         rewrite /sem_pexprs /=; t_xrbindP => v1 hv1 v2 hv2.
         rewrite /sem_sop2 /=;t_xrbindP => /= w1 hw1 w2 hw2 w3 hw3 ?; subst v.
+        move=> _.
         rewrite sem_sop2_typed_divE in hw3.
         move: Hv'; rewrite -(convertible_eval_atype hc) /truncate_val /= truncate_word_u =>/ok_inj ?; subst v'.
         split => //.
@@ -812,6 +817,7 @@ Section PROOF.
       + case: ifP => // /andP [] /andP [] hsz1 hsz2 hc.
         rewrite /sem_pexprs /=; t_xrbindP => v1 hv1 v2 hv2.
         rewrite /sem_sop2 /=;t_xrbindP => /= w1 hw1 w2 hw2 w3 hw3 ?; subst v.
+        move=> _.
         rewrite sem_sop2_typed_modE in hw3.
         move: Hv'; rewrite -(convertible_eval_atype hc) /truncate_val /= truncate_word_u => /ok_inj ?; subst v'.
         split => //.
@@ -900,14 +906,17 @@ Section PROOF.
           case hty: (_ ≤ _)%CMP => /=.
           + case hty32: (_ ≤ _)%CMP => //=.
             case hc: convertible => //.
-            split;first by apply hread.
+            move=> /= hv; split;first by apply hread.
             rewrite /exec_sopn /= !computational_eq_refl ha1 /= ha2 /= hva1 /= hva2 /=.
             rewrite /size_32_64 hty32 hty /=.
+            move: hv; rewrite /size_32_64 hty32 hty /= => ->.
             move: Hv' hwa2; rewrite -(convertible_eval_atype hc) /truncate_val /= !truncate_word_u => /ok_inj ? /ok_inj ?; subst wa2 v'.
             by rewrite /wandn Hw.
           case hc: convertible => //.
+          move=> /= hv.
           rewrite /exec_sopn /= !computational_eq_refl ha1 /= ha2 /= hva1 /= hva2 /=.
           rewrite /x86_VPANDN (wsize_nle_u64_size_128_256 hty) /=.
+          move: hv; rewrite (wsize_nle_u64_size_128_256 hty) /= => ->.
           by move: Hv' hwa2; rewrite -(convertible_eval_atype hc) /truncate_val /= !truncate_word_u => /ok_inj <- /ok_inj <-.
         case hc: convertible; last by rewrite andbF => _ /=; case: ifP.
         rewrite /= /sem_sop2 /=; t_xrbindP => v1 ok_v1 v2 ok_v2.
@@ -922,8 +931,7 @@ Section PROOF.
           split. by rewrite read_es_swap.
           by rewrite /size_8_64 hty /= Hw.
         (* VPAND *)
-        rewrite /x86_VPAND /=.
-        by rewrite (wsize_nle_u64_size_128_256 hty) /=.
+        by rewrite /x86_VPAND /= (wsize_nle_u64_size_128_256 hty) /= // => ->.
       (* Olor Op_w *)
       + case hc: convertible; last by rewrite andbF !if_same.
         rewrite /= /sem_sop2 /=; t_xrbindP => v1 ok_v1 v2 ok_v2.
@@ -943,8 +951,7 @@ Section PROOF.
           split; first by rewrite read_es_swap.
           by rewrite /size_8_64 hty /= Hw.
         (* VPOR *)
-        rewrite /x86_VPOR /=.
-        by rewrite (wsize_nle_u64_size_128_256 hty).
+        by rewrite /x86_VPOR /= (wsize_nle_u64_size_128_256 hty) /= // => ->.
       (* Olxor Op_w *)
       + case hc: convertible; last by rewrite andbF => _ /=; case: ifP.
         rewrite /= /sem_sop2 /=; t_xrbindP => v1 ok_v1 v2 ok_v2.
@@ -959,8 +966,7 @@ Section PROOF.
           split. by rewrite read_es_swap.
           by rewrite /size_8_64 hty /= Hw.
         (* VPXOR *)
-        rewrite /x86_VPXOR /=.
-        by rewrite (wsize_nle_u64_size_128_256 hty).
+        by rewrite /x86_VPXOR /= (wsize_nle_u64_size_128_256 hty) /= // => ->.
       (* Olsr *)
       + case good_shift: check_shift_amount => [ sa | ]; last by [].
         case: andP => // - [hsz64] hc.
@@ -1058,7 +1064,7 @@ Section PROOF.
         move => ?; subst v.
         move: Hv'; rewrite -(convertible_eval_atype hc) /truncate_val /= truncate_word_u => /ok_inj ?; subst v'.
         rewrite ok_v1 /= ok_v2 /= /x86_VPADD /=.
-        by rewrite (size_128_256_ge hle) /= !truncate_word_le.
+        by rewrite (size_128_256_ge hle) /= !truncate_word_le // => ->.
       (* Ovsub ve sz *)
       + case: ifP => // /andP [hle hc].
         rewrite /= /sem_sop2 /exec_sopn /= !computational_eq_refl.
@@ -1068,7 +1074,7 @@ Section PROOF.
         move => ?; subst v.
         move: Hv'; rewrite -(convertible_eval_atype hc) /truncate_val /= truncate_word_u => /ok_inj ?; subst v'.
         rewrite ok_v1 /= ok_v2 /= /x86_VPSUB /=.
-        by rewrite (size_128_256_ge hle) /= !truncate_word_le.
+        by rewrite (size_128_256_ge hle) /= !truncate_word_le // => ->.
       (* Ovmul ve sz *)
       + case: ifP => // /andP [/andP[hle1 hle2] hc].
         rewrite /= /sem_sop2 /exec_sopn /= !computational_eq_refl.
@@ -1079,7 +1085,7 @@ Section PROOF.
         move: Hv'; rewrite -(convertible_eval_atype hc) /truncate_val /= truncate_word_u => /ok_inj ?; subst v'.
         rewrite ok_v1 /= ok_v2 /= /x86_VPMULL /=.
         rewrite /size_16_32 hle1 (size_128_256_ge hle2).
-        by rewrite !truncate_word_le.
+        by rewrite !truncate_word_le // => ->.
       (* Ovlsr ve sz *)
       + case good_shift: check_wide_shift_amount; last by [].
         case: ifP => // /andP [/andP [hle1 hle2] hc].
@@ -1095,7 +1101,7 @@ Section PROOF.
         rewrite ok_v1 ok_v (size_16_64_ve hle1) (size_128_256_ge hle2) /=.
         rewrite !truncate_word_le // ok_v128 /=.
         rewrite /x86_VPSRL /x86_u128_shift /sem_vshr /= zero_extend_u.
-        by rewrite (wunsigned_repr_small (wunsigned_zero_extend_range _ (erefl (U64 ≤ U128)%CMP))).
+        by rewrite (wunsigned_repr_small (wunsigned_zero_extend_range _ (erefl (U64 ≤ U128)%CMP))) // => ->.
       (* Ovlsl ve sz *)
       + case good_shift: check_wide_shift_amount; last by [].
         case: ifP => // /andP [/andP [hle1 hle2] hc].
@@ -1111,7 +1117,7 @@ Section PROOF.
         rewrite ok_v1 ok_v (size_16_64_ve hle1) (size_128_256_ge hle2) /=.
         rewrite !truncate_word_le // ok_v128 /=.
         rewrite /x86_VPSLL /x86_u128_shift /sem_vshl /= zero_extend_u.
-        by rewrite (wunsigned_repr_small (wunsigned_zero_extend_range _ (erefl (U64 ≤ U128)%CMP))).
+        by rewrite (wunsigned_repr_small (wunsigned_zero_extend_range _ (erefl (U64 ≤ U128)%CMP))) // => ->.
       (* Ovasr ve sz *)
       + case good_shift: check_wide_shift_amount; last by [].
         case: ifP => // /andP [/andP [hle1 hle2] hc].
@@ -1127,7 +1133,7 @@ Section PROOF.
         rewrite ok_v1 ok_v hle1 (size_128_256_ge hle2) /=.
         rewrite !truncate_word_le // ok_v128 /=.
         rewrite /x86_VPSRA /x86_u128_shift /sem_vsar /= zero_extend_u.
-        by rewrite (wunsigned_repr_small (wunsigned_zero_extend_range _ (erefl (U64 ≤ U128)%CMP))).
+        by rewrite (wunsigned_repr_small (wunsigned_zero_extend_range _ (erefl (U64 ≤ U128)%CMP))) // => ->.
     (* PappN *)
     + case: op => // - [] // - [] //.
       case: es => // - [] // [] // [] // [] // hi.
@@ -1141,6 +1147,7 @@ Section PROOF.
       move => ? /to_wordI'[] szlo [] wlo [] szlo_ge -> -> <- <- <- ?.
       t_xrbindP => _ /to_intI[] <- _ /to_intI[] <- <- ?; subst => /=.
       case: ok_v' => <-{Hw v'}.
+      move=> /= ->.
       rewrite /truncate_val /= !truncate_word_le // {szlo_ge} /= !zero_extend_u.
       congr (ok [:: (Vword (wrepr _ (word.wcat_r _))) ]).
       by rewrite /= -!/(wrepr U128 _) !wrepr_unsigned.
@@ -1149,7 +1156,79 @@ Section PROOF.
      case: ty Hv' => // w Hv' hv; case: andP => // - [] -> /eqP <-; split; eauto.
      + by clear; rewrite read_e_Pif; SvD.fsetdec.
      move: hv => /=; t_xrbindP => b ? -> ok_b trv1 ? -> ok_trv1 trv2 ? -> ok_trv2 <- /=; eauto.
-  Local Transparent convertible.
+  Local Transparent convertible avx_avx2.
+  Qed.
+
+  Lemma lower_cassgn_classifyP e l s s' v ty v' (Hs: sem_pexpr gd s e = ok v)
+      (Hv': truncate_val (eval_atype ty) v = ok v')
+      (Hw: write_lval gd l v' s = ok s'):
+    match lower_cassgn_classify ty e l with
+    | LowerMov _ =>
+      exists2 sz, eval_atype ty = cword sz & (sz ≤ U64)%CMP ∧
+      ∃ sz' (w : word sz'), (sz ≤ sz')%CMP ∧ v = Vword w
+    | LowerCopn o a =>
+      sem_pexprs gd s a >>= exec_sopn o = ok [:: v' ]
+    | LowerInc o a =>
+      ∃ b1 b2 b3 b4, sem_pexprs gd s [:: a] >>= exec_sopn o = ok [:: Vbool b1; Vbool b2; Vbool b3; Vbool b4; v']
+    | LowerFopn _ o e' _ =>
+      let vi := var_info_of_lval l in
+      let f  := Lnone vi abool in
+      Sv.Subset (read_es e') (read_e e) ∧
+      sem_pexprs gd s e' >>= exec_sopn o >>=
+      write_lvals gd s [:: f; f; f; f; f; l] = ok s'
+    | LowerDiscardFlags n op e' =>
+      let f := Lnone (var_info_of_lval l) abool in
+      Sv.Subset (read_es e') (read_e e)
+      /\ sem_pexprs gd s e'
+         >>= exec_sopn op
+         >>= write_lvals gd s (nseq n f ++ [:: l ]) = ok s'
+    | LowerDivMod p u sz o a b =>
+      let vi := var_info_of_lval l in
+      let f  := Lnone vi abool in
+      let lv :=
+        match p with
+        | DM_Fst => [:: f; f; f; f; f; l; Lnone vi (aword sz)]
+        | DM_Snd => [:: f; f; f; f; f; Lnone vi (aword sz); l]
+        end in
+      [/\ (exists (va:value)(wa:word sz),
+          [/\ (sem_pexpr gd s a) = ok va,
+               to_word sz va = ok wa &
+            (forall s1,
+             eq_exc_fresh s s1 ->
+             disj_fvars (vars_lval l) ->
+             disj_fvars (read_e e) ->
+             [/\ (sem_pexpr gd s1 a) = ok va &
+             exists s1',
+              (Let vb := (sem_pexpr gd s1 b) in
+               let v0 : word sz :=
+                 if u is Unsigned then 0%R
+                 else if msb wa then (-1)%R else 0%R in
+               exec_sopn o [::Vword v0; va; vb] >>=
+                 write_lvals gd s1 lv) = ok s1' /\
+               eq_exc_fresh s' s1'])]),
+          eval_atype ty = cword sz , (U16 ≤ sz)%CMP & (sz ≤ U64)%CMP]
+    | LowerCond => True
+    | LowerIf t a e1 e2 =>
+      [/\ size_16_64 (wsize_of_lval l)
+        , Sv.Subset (Sv.union (read_e e1) (read_e e2)) (read_e e)
+        , exists2 b, sem_pexpr gd s a >>= to_bool = ok b &
+          exists2 trv1, sem_pexpr gd s e1 >>= truncate_val (eval_atype t) = ok trv1 &
+          exists2 trv2, sem_pexpr gd s e2 >>= truncate_val (eval_atype t) = ok trv2 &
+          v = if b then trv1 else trv2
+        ,  wsize_of_lval l = wsize_of_atype ty & ∃ sz', ty = aword sz' ]
+    | LowerLea sz l =>
+      ((U16 ≤ sz)%CMP && (sz ≤ U64)%CMP ∧ check_scale (lea_scale l) ∧
+       Sv.Subset (read_lea l) (read_e e) ∧
+       exists w: word sz,
+        v' = Vword w /\ sem_lea sz (evm s) l = ok w)
+    | LowerConcat hi lo =>
+      sem_pexprs gd s [:: hi ; lo ] >>= exec_sopn (Oasm (ExtOp Oconcat128)) = ok [:: v' ]
+    | LowerAssgn => True
+    end.
+  Proof.
+    rewrite /lower_cassgn_classify.
+    have := lower_cassgn_classify_baseP Hs Hv' Hw.
+    case: lower_cassgn_classify_base => //= *; case: ifP => // hv; auto.
   Qed.
 
   Lemma vmap_eq_except_set q s x v:
