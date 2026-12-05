@@ -26,11 +26,10 @@ let is_array_copy (x:lval) (e:expr) =
     end
   | _ -> None
 
-let size_of_lval =
-  function
-  | Lvar x -> size_of (L.unloc x).v_ty
-  | Lasub (_, ws, len, _, _) -> arr_size ws len
-  | Lnone _ | Lmem _ | Laset _ -> assert false
+(* The type of [_] is dummy too: give it the type of the result. *)
+let fix_lnone ty = function
+  | Lnone (loc, _) -> Lnone (loc, ty)
+  | x -> x
 
 let rec fix_length_eassert e =
   match e with
@@ -67,31 +66,34 @@ and iac_instr_r pd gd loc ir =
       let tys = List.map (fun e -> Conv.cty_of_ty (Typing.ty_expr pd gd loc e)) es in
       Copn(xs,t, Sopn.Opseudo_op(Pseudo_operator.Ospill(o, tys)), es)
 
-    | Sopn.Opseudo_op(Pseudo_operator.Ocopy(ws, _)), [x] ->
-      (* Fix the size it is dummy for the moment *)
-      let xn = size_of_lval x in
+    | Sopn.Opseudo_op(Pseudo_operator.Ocopy(ws, _)), _ ->
+      (* Fix the size it is dummy for the moment.
+         The argument gives it, since the destination can be [_]. *)
+      let arg = List.hd es in
+      let n = size_of (Typing.ty_expr pd gd loc arg) in
       let wsn = size_of_ws ws in
-      if xn mod wsn <> 0 then
+      if n mod wsn <> 0 then
         Typing.error loc
-          "the destination %a has size %i: it should be a multiple of %i"
-          (Printer.pp_lval ~debug:false) x
-          xn wsn
+          "the argument %a has size %i: it should be a multiple of %i"
+          (Printer.pp_expr ~debug:false) arg
+          n wsn
       else
-        let len = xn / wsn in
+        let len = n / wsn in
         let op = Pseudo_operator.Ocopy (ws, Conv.cz_of_int len) in
+        let xs = List.map (fix_lnone (Arr (ws, len))) xs in
         Copn(xs,t,Sopn.Opseudo_op op, es)
-    | Sopn.Opseudo_op(Ocopy _), _ -> assert false
     | Sopn.Opseudo_op(Pseudo_operator.Oswap _), x::_ ->
       (* Fix the type it is dummy for the moment *)
       let ty = Conv.cty_of_ty (Typing.ty_lval pd gd loc x) in
       Copn(xs, t, Sopn.Opseudo_op(Pseudo_operator.Oswap ty), es)
     | Sopn.Opseudo_op(Pseudo_operator.Oswap _), [] -> assert false
-    | Sopn.Oslh (SLHprotect_ptr _), [Lvar x] ->
-      (* Fix the size it is dummy for the moment *)
-      let ws, len = array_kind (L.unloc x).v_ty in
+    | Sopn.Oslh (SLHprotect_ptr _), _ ->
+      (* Fix the size it is dummy for the moment.
+         The argument gives it, since the destination can be [_]. *)
+      let ws, len = array_kind (Typing.ty_expr pd gd loc (List.hd es)) in
       let op = Slh_ops.SLHprotect_ptr (ws, Conv.cz_of_int len) in
+      let xs = List.map (fix_lnone (Arr (ws, len))) xs in
       Copn(xs,t, Sopn.Oslh op, es)
-    | Sopn.Oslh (SLHprotect_ptr _), _ -> assert false
     | Sopn.Opseudo_op (Odeclassify _), _ ->
       let arg = List.hd es in
       let ty = Conv.cty_of_ty (Typing.ty_expr pd gd loc arg) in
