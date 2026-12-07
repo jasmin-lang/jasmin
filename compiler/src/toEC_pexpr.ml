@@ -4,24 +4,7 @@ open Wsize
 open Prog
 open Operators
 open PrintCommon
-
-let ws2bytes ws = (int_of_ws ws) / 8
-
-module Ws = struct
-  type t = wsize
-  let compare = compare
-end
-
-module WsInt = Set.Make2(Ws)(BatInt)
-module Swi = WsInt.Product
-
-module Scmp = struct
-  type t = string
-  let compare = compare
-end
-
-module Ss = Set.Make(Scmp)
-module Ms = Map.Make(Scmp)
+open ToEC
 
 (* ------------------------------------------------------------------- *)
 (* Array theories in eclib *)
@@ -112,219 +95,6 @@ module Aarraytheory = Map.Make(AbsATcmp)
 
 
 (* ------------------------------------------------------------------- *)
-(* Easycrypt keywords (and extraction "pseudo-keywords") *)
-
-(* FIXME: generate this list automatically *)
-(* Adapted from EasyCrypt source file src/ecLexer.mll *)
-let ec_keyword =
- [ "admit"
- ; "admitted"
-
- ; "forall"
- ; "exists"
- ; "fun"
- ; "glob"
- ; "let"
- ; "in"
- ; "for"
- ; "var"
- ; "proc"
- ; "if"
- ; "is"
- ; "match"
- ; "then"
- ; "else"
- ; "elif"
- ; "match"
- ; "for"
- ; "while"
- ; "raise"
- ; "assert" (* No longer a keyword since 2026.03 *)
- ; "return"
- ; "res"
- ; "equiv"
- ; "hoare"
- ; "ehoare"
- ; "phoare"
- ; "islossless"
- ; "async"
-
- ; "try"
- ; "first"
- ; "last"
- ; "do"
- ; "expect"
- ; "extens"
-
- (* Lambda tactics *)
- ; "beta"
- ; "iota"
- ; "zeta"
- ; "eta"
- ; "logic"
- ; "delta"
- ; "simplify"
- ; "cbv"
- ; "congr"
-
- (* Logic tactics *)
- ; "change"
- ; "split"
- ; "left"
- ; "right"
- ; "case"
-
- ; "pose"
- ; "gen"
- ; "have"
- ; "suff"
- ; "elim"
- ; "exlim"
- ; "ecall"
- ; "clear"
- ; "wlog"
-
- ; "idassign"
-
- (* Auto tactics *)
- ; "apply"
- ; "rewrite"
- ; "rwnormal"
- ; "subst"
- ; "progress"
- ; "trivial"
- ; "auto"
-
- (* Other tactics *)
- ; "idtac"
- ; "move"
- ; "modpath"
- ; "field"
- ; "fieldeq"
- ; "ring"
- ; "ringeq"
- ; "algebra"
-
- ; "exact"
- ; "assumption"
- ; "smt"
- ; "coq"
- ; "check"
- ; "edit"
- ; "fix"
- ; "by"
- ; "reflexivity"
- ; "done"
- ; "solve"
-
- (* PHL: tactics *)
- ; "replace"
- ; "transitivity"
- ; "symmetry"
- ; "seq"
- ; "wp"
- ; "sp"
- ; "sim"
- ; "skip"
- ; "call"
- ; "rcondt"
- ; "rcondf"
- ; "swap"
- ; "cfold"
- ; "rnd"
- ; "rndsem"
- ; "pr_bounded"
- ; "bypr"
- ; "byphoare"
- ; "byehoare"
- ; "byequiv"
- ; "byupto"
- ; "fel"
-
- ; "conseq"
- ; "exfalso"
- ; "inline"
- ; "outline"
- ; "interleave"
- ; "alias"
- ; "weakmem"
- ; "fission"
- ; "fusion"
- ; "unroll"
- ; "splitwhile"
- ; "kill"
- ; "eager"
-
- ; "array"
- ; "bind"
- ; "circuit"
- ; "bitstring"
- ; "axiom"
- ; "axiomatized"
- ; "lemma"
- ; "realize"
- ; "proof"
- ; "qed"
- ; "abort"
- ; "goal"
- ; "end"
- ; "from"
- ; "import"
- ; "export"
- ; "include"
- ; "local"
- ; "global"
- ; "declare"
- ; "hint"
- ; "module"
- ; "of"
- ; "const"
- ; "op"
- ; "exception"
- ; "pred"
- ; "inductive"
- ; "notation"
- ; "abbrev"
- ; "require"
- ; "theory"
- ; "abstract"
- ; "section"
- ; "subtype"
- ; "type"
- ; "class" (* No longer a keyword since 2026.02 *)
- ; "instance"
- ; "print"
- ; "search"
- ; "locate"
- ; "as"
- ; "Pr"
- ; "clone"
- ; "with"
- ; "rename"
- ; "prover"
- ; "timeout"
- ; "why3"
- ; "dump"
- ; "remove"
- ; "exit"
-
- ; "fail"
- ; "time"
- ; "undo"
- ; "debug"
- ; "pragma"
-
- ; "Top"
- ; "Self" ]
-
-let syscall_mod_arg = "SC"
-let syscall_mod_sig = "Syscall_t"
-let syscall_mod     = "Syscall"
-let internal_keyword =
-  [ "safe"; "leakages"; syscall_mod_arg; syscall_mod_sig; syscall_mod ]
-
-let keywords =
-  Ss.union (Ss.of_list ec_keyword) (Ss.of_list internal_keyword)
 
 let get_int (PE e) =
   match Subst.int_of_expr e with
@@ -345,12 +115,6 @@ let fmt_abstract_array_theory at i = match at with
   | ArrayAccessCast _ -> "ArrayAccessCast", Format.sprintf "ArrayAccessCastWS%i" i
   | ByteArray _ -> "ByteArray", Format.sprintf "BArrayS%i" i
   | SubByteArray _ -> "SubByteArray", Format.sprintf "SBArrayS%i" i
-(* we print negative lengths with a "m"-prefix to create valid module names *)
-let pp_length fmt i =
-  if i < 0 then
-    Format.fprintf fmt "m%d" (-i)
-  else
-    Format.fprintf fmt "%d" i
 
 let fmt_array_theory at = match at with
   | Array n -> Format.asprintf "Array%a" pp_length n
@@ -364,77 +128,6 @@ let fmt_array_theory at = match at with
   | SubByteArray x -> Format.asprintf "SBArray%a_%a" pp_length x.sizeb pp_length x.sizes
 
 (* ------------------------------------------------------------------- *)
-(* Easycrypt very simplified (and incomplete) AST. *)
-type ec_op2 =
-    | ArrayGet
-    | Plus
-    | Infix of string
-
-type ec_op3 =
-    | Ternary
-    | If
-    | InORange
-
-type ec_ident = string list
-
-type ec_expr =
-    | Econst of Z.t (* int. literal *)
-    | Ebool of bool (* bool literal *)
-    | Eident of ec_ident (* variable *)
-    | Eapp of ec_expr * ec_expr list (* op. application *)
-    | Efun1 of string * ec_expr (* fun s => expr *)
-    | Eop2 of ec_op2 * ec_expr * ec_expr (* binary operator *)
-    | Eop3 of ec_op3 * ec_expr * ec_expr * ec_expr (* ternary operator *)
-    | Elist of ec_expr list (* list litteral *)
-    | Etuple of ec_expr list (* tuple litteral *)
-
-type ec_lvalue =
-    | LvIdent of ec_ident
-    | LvArrItem of ec_ident * ec_expr
-
-type ec_lvalues = ec_lvalue list
-
-type ec_instr =
-    | ESasgn of ec_lvalues * ec_expr
-    | EScall of ec_lvalues * ec_ident * ec_expr list
-    | ESsample of ec_lvalues * ec_expr
-    | ESif of ec_expr * ec_stmt * ec_stmt
-    | ESwhile of ec_expr * ec_stmt
-    | ESreturn of ec_expr
-    | EScomment of string (* comment line *)
-
-and ec_stmt = ec_instr list
-
-type ec_ty = string
-
-type ec_var = string * ec_ty
-
-type ec_fun_decl = {
-    fname: string;
-    args: ec_var list;
-    rtys: ec_ty list;
-}
-type ec_fun = {
-    decl: ec_fun_decl;
-    locals: ec_var list;
-    stmt: ec_stmt;
-}
-
-type ec_modty = string
-
-type ec_module_type = {
-    name: ec_modty;
-    funs: ec_fun_decl list;
-}
-
-type ec_module = {
-    name: string;
-    params: (string * ec_modty) list;
-    ty: ec_modty option;
-    vars: (string * string) list;
-    funs: ec_fun list;
-}
-
 type ec_item =
     | IrequireImport of string list
     | Iimport of string list
@@ -724,7 +417,6 @@ module Env: EnvT = struct
     { env with funs; alls = ref (Ss.add s !(env.alls)) }
 
 
-
   let get_fun env f = 
     try Mf.find f env.funs 
     with Not_found -> 
@@ -903,170 +595,10 @@ let check_array env x =
       end
   | _ -> true
 
-(* ------------------------------------------------------------------- *)
-(* Formatting to string helpers *)
-
-let fmt_Wsz sz = Format.asprintf "W%i" (int_of_ws sz)
-
-let fmt_op2 fmt op =
-  let fmt_signed fmt ws is = function
-    | Cmp_w (Signed, _)   -> Format.fprintf fmt "\\s%s" ws
-    | Cmp_w (Unsigned, _) -> Format.fprintf fmt "\\u%s" ws
-    | _                     -> Format.fprintf fmt "%s" is
-  in
-  let fmt_div fmt ws uints sints sg k =
-    match sg, k with
-    | Signed, Op_w _   -> Format.fprintf fmt "\\s%s" ws
-    | Unsigned, Op_w _ -> Format.fprintf fmt "\\u%s" ws
-    | Signed, Op_int   -> Format.fprintf fmt "%s" sints
-    | Unsigned, Op_int -> Format.fprintf fmt "%s" uints
-  in
-
-  let fmt_vop2 fmt (s,ve,ws) =
-    Format.fprintf fmt "\\v%s%iu%i" s (int_of_velem ve) (int_of_ws ws)
-  in
-
-  let fmt_min_max fmt op sg k =
-    match sg, k with
-    | Signed, Op_w _ -> Format.fprintf fmt "s%s" op
-    | Unsigned, Op_w _ -> Format.fprintf fmt "u%s" op
-    | _ , Op_int -> Format.fprintf fmt "%s" op
-  in
-
-  match op with
-  | Obeq   -> Format.fprintf fmt "="
-  | Oand   -> Format.fprintf fmt "/\\"
-  | Oor    -> Format.fprintf fmt "\\/"
-  | Oadd _ -> Format.fprintf fmt "+"
-  | Omul _ -> Format.fprintf fmt "*"
-  | Odiv(sg, k) -> fmt_div fmt "div" "%/" "\\zquot" sg k
-  | Omod(sg, k) -> fmt_div fmt "mod" "%%" "\\zrem"  sg k
-
-  | Osub  _ -> Format.fprintf fmt "-"
-
-  | Omin (sg, k) -> fmt_min_max fmt "min" sg k
-  | Omax (sg, k) -> fmt_min_max fmt "max" sg k
-
-  | Oland _ -> Format.fprintf fmt "`&`"
-  | Olor  _ -> Format.fprintf fmt "`|`"
-  | Olxor _ -> Format.fprintf fmt "`^`"
-  | Olsr  _ -> Format.fprintf fmt "`>>`"
-  | Olsl  _ -> Format.fprintf fmt "`<<`"
-  | Oasr  _ -> Format.fprintf fmt "`|>>`"
-  | Orol _ -> Format.fprintf fmt "`|<<|`"
-  | Oror _ -> Format.fprintf fmt "`|>>|`"
-
-  | Oeq   _ -> Format.fprintf fmt "="
-  | Oneq  _ -> Format.fprintf fmt "<>"
-  | Olt s| Ogt s -> fmt_signed fmt "lt" "<" s
-  | Ole s | Oge s -> fmt_signed fmt "le" "<=" s
-
-  | Ovadd(ve,ws) -> fmt_vop2 fmt ("add", ve, ws)
-  | Ovsub(ve,ws) -> fmt_vop2 fmt ("sub", ve, ws)
-  | Ovmul(ve,ws) -> fmt_vop2 fmt ("mul", ve, ws)
-  | Ovlsr(ve,ws) -> fmt_vop2 fmt ("shr", ve, ws)
-  | Ovlsl(ve,ws) -> fmt_vop2 fmt ("shl", ve, ws)
-  | Ovasr(ve,ws) -> fmt_vop2 fmt ("sar", ve, ws)
-  | Owi2 _ -> assert false (* wint should have been removed by wint_int or wint_word *)
-
-let fmt_access aa = if aa = Warray_.AAdirect then "_direct" else ""
 
 (* ------------------------------------------------------------------- *)
 (* Easycrypt AST pretty-printing *)
 
-let pp_ec_ident fmt ident = Format.fprintf fmt "@[%a@]" (pp_list "." pp_string) ident
-
-let rec pp_ec_ast_expr fmt e = match e with
-    | Econst z ->
-        if Z.leq Z.zero z then Format.fprintf fmt "%a" Z.pp_print z
-        else Format.fprintf fmt "(%a)" Z.pp_print z
-    | Ebool b -> pp_bool fmt b
-    | Eident s -> pp_ec_ident fmt s
-    | Eapp (f, ops) ->
-            Format.fprintf fmt "@[(@,%a@,)@]"
-            (Format.(pp_print_list ~pp_sep:(fun fmt () -> fprintf fmt "@ ")) pp_ec_ast_expr)
-            (f::ops)
-    | Efun1 (var, e) ->
-            Format.fprintf fmt "@[(fun %s => %a)@]" var pp_ec_ast_expr e
-    | Eop2 (op, e1, e2) -> pp_ec_op2 fmt (op, e1, e2)
-    | Eop3 (op, e1, e2, e3) -> pp_ec_op3 fmt (op, e1, e2, e3)
-    | Elist es -> Format.fprintf fmt "@[[%a]@]" (pp_list ";@ " pp_ec_ast_expr) es
-    | Etuple es -> Format.fprintf fmt "@[(%a)@]" (pp_list ",@ " pp_ec_ast_expr) es
-
-and pp_ec_op2 fmt (op2, e1, e2) =
-    let f fmt = match op2 with
-    | ArrayGet -> Format.fprintf fmt "@[%a.[%a]@]"
-    | Plus -> Format.fprintf fmt "@[(%a +@ %a)@]"
-    | Infix s -> (fun pp1 e1 -> Format.fprintf fmt "@[(%a %s@ %a)@]" pp1 e1 s)
-    in
-    (f fmt) pp_ec_ast_expr e1 pp_ec_ast_expr e2
-
-and pp_ec_op3 fmt (op, e1, e2, e3) =
-    let f fmt = match op with
-    | Ternary -> Format.fprintf fmt "@[(%a ? %a : %a)@]"
-    | If -> Format.fprintf fmt "@[(if %a then %a else %a)@]"
-    | InORange -> Format.fprintf fmt "@[(%a <= %a < %a)@]"
-    in
-    (f fmt) pp_ec_ast_expr e1 pp_ec_ast_expr e2 pp_ec_ast_expr e3
-
-let pp_ec_lvalue fmt (lval: ec_lvalue) =
-    match lval with
-    | LvIdent ident -> pp_ec_ident fmt ident
-    | LvArrItem (ident, e) -> pp_ec_op2 fmt (ArrayGet, Eident ident, e)
-
-let pp_ec_lvalues fmt (lvalues: ec_lvalues) =
-    match lvalues with
-    | [] -> assert false
-    | [lv] -> pp_ec_lvalue fmt lv
-    | _ -> Format.fprintf fmt "@[(%a)@]" (pp_list ",@ " pp_ec_lvalue) lvalues
-
-let rec pp_ec_ast_stmt fmt stmt =
-    Format.fprintf fmt "@[<v>%a@]" (pp_list "@ " pp_ec_ast_instr) stmt
-
-and pp_ec_ast_instr fmt instr =
-    match instr with
-    | ESasgn (lv, e) -> Format.fprintf fmt "@[%a <-@ %a;@]" pp_ec_lvalues lv pp_ec_ast_expr e
-    | EScall (lvs, f, args) ->
-            let pp_res fmt lvs =
-                if lvs = [] then
-                    Format.fprintf fmt ""
-                else
-                    Format.fprintf fmt "%a <%@ " pp_ec_lvalues lvs
-            in
-            Format.fprintf fmt "@[%a%a (%a);@]"
-                pp_res lvs
-                pp_ec_ast_expr (Eident f)
-                (pp_list ",@ " pp_ec_ast_expr) args
-    | ESsample (lv, e) -> Format.fprintf fmt "@[%a <$@ %a;@]" pp_ec_lvalues lv pp_ec_ast_expr e
-    | ESif (e, c1, c2) ->
-            Format.fprintf fmt "@[<v>if (%a) {@   %a@ } else {@   %a@ }@]"
-            pp_ec_ast_expr e pp_ec_ast_stmt c1 pp_ec_ast_stmt c2
-    | ESwhile (e, c) ->
-            Format.fprintf fmt "@[<v>while (%a) {@   %a@ }@]"
-            pp_ec_ast_expr e pp_ec_ast_stmt c
-    | ESreturn e -> Format.fprintf fmt "@[return %a;@]" pp_ec_ast_expr e
-    | EScomment s -> Format.fprintf fmt "@[(* %s *)@]" s
-
-let pp_ec_vdecl fmt (x, ty) = Format.fprintf fmt "%s:%a" x pp_string ty
-
-let pp_ec_fun_decl fmt fdecl =
-    let pp_ec_rty fmt rtys =
-        if rtys = [] then Format.fprintf fmt "unit"
-        else Format.fprintf fmt "@[%a@]" (pp_list " *@ " pp_string) rtys
-    in
-    Format.fprintf fmt
-        "@[proc %s (@[%a@]) : @[%a@]@]"
-        fdecl.fname
-        (pp_list ",@ " pp_ec_vdecl) fdecl.args
-        pp_ec_rty fdecl.rtys
-
-let pp_ec_fun fmt f =
-    let pp_decl_s fmt v = Format.fprintf fmt "var %a;" pp_ec_vdecl v in
-    Format.fprintf fmt
-        "@[<v>@[%a = {@]@   @[<v>%a@ %a@]@ }@]"
-        pp_ec_fun_decl f.decl
-        (pp_list "@ " pp_decl_s) f.locals
-        pp_ec_ast_stmt  f.stmt
 
 let pp_ec_item fmt it =
   let pp_option pp fmt = function
@@ -1132,8 +664,6 @@ let pp_ec_prog fmt (prog:ec_prog) = Format.fprintf fmt "@[<v>%a@]" (pp_list "@ @
 
 
 (* For negative lengths, we need to import Int. We import it systematically. *)
-let pp_import_Int fmt () =
-  Format.fprintf fmt "require import Int.@ @ "
 
 let fmt_array_decl fmt i =
   Format.fprintf fmt "@[<v>";
@@ -1151,7 +681,6 @@ let fmt_op fmt (op_name, v) = Format.fprintf fmt "op %s <= %i" op_name v
 
 let fmt_the fmt (th, v) = Format.fprintf fmt "theory %s <= %s" th v
 
-let fmt_th fmt (th, v) = Format.fprintf fmt "theory %s <= %s" th v
 
 let fmt_arraywords_decl fmt (aw: int arraywords) =
   let arrayn = Format.asprintf "Array%a" pp_length aw.sizea in
@@ -1251,11 +780,6 @@ let fmt_arrayaccesscast_decl fmt (s: int arrayaccesscast) =
     (fmt_array_theory (ArrayAccessCast s))
     fmt_insts s
 
-let fmt_bytearray_decl fmt n =
-  Format.fprintf fmt "@[<v>";
-  pp_import_Int fmt ();
-  Format.fprintf fmt "from Jasmin require import JByte_array.@ @ ";
-  Format.fprintf fmt "clone include ByteArray with op size <= %i.@]@." n
 
 let fmt_subbytearray_decl fmt (s:int subarray) =
   let arrays = fmt_array_theory (ByteArray s.sizes) in
@@ -1295,26 +819,10 @@ let save_array_theory ~prefix at =
 (* ------------------------------------------------------------------- *)
 (* Easycrypt AST construction helpers *)
 
-let ec_ident s = Eident [s]
-let ec_aget a i = Eop2 (ArrayGet, a, i)
-let ec_int x = Econst (Z.of_int x)
 
 let ec_vars (env: Env.t) (x: pvar) = Env.get_varname env x
 let ec_vari env (x:pvar) = Eident [ec_vars env x]
 
-let glob_mem = ["Glob"; "mem"]
-let glob_memi = Eident glob_mem
-
-let ec_apps1 s e = Eapp (ec_ident s, [e])
-
-let ec_zeroext_sz (szo, szi) e =
-  let io, ii = int_of_ws szo, int_of_ws szi in
-  if ii < io then ec_apps1 (Format.sprintf "zeroextu%i" io) e
-  else if ii = io then e
-  else (* io < ii *) ec_apps1 (Format.sprintf "truncateu%i" io) e
-
-let ec_zeroext (t_o, t_i) e =
-  if t_o = t_i then e else ec_zeroext_sz (ws_of_ty t_o, ws_of_ty t_i) e
 
 let ec_Array env n = Env.add_Array env n; Format.asprintf "Array%a" pp_length n
 let ec_PArray env n =
@@ -1351,12 +859,6 @@ let ec_SBArray_any env (s: pexpr_ subarray) =
 let arr_size_any ws n = PE (arr_size_pexpr_ ws n)
 
 
-let toec_ty onarray env ty = match ty with
-    | Bty Bool -> "bool"
-    | Bty Int  -> "int"
-    | Bty (U ws) -> Format.sprintf "%s.t" (fmt_Wsz ws)
-    | Arr(ws,n) -> onarray env ws n
-
 let onarray_ty_dfl env ws n =
   Format.sprintf "%s.t %s.t" (fmt_Wsz ws) (ec_Array_any env n)
 
@@ -1364,12 +866,6 @@ let of_list_dfl env ws n =
   let witness = Format.asprintf "witness<:%s.t>" (fmt_Wsz ws) in
   Eapp (Eident [ec_Array env n; "of_list"], [ec_ident witness])
 
-let randombytes_suffix_dfl ws n =
-  if ws = U8 then
-    (* in the U8 case, we just print the length for backward compatibility *)
-    Format.asprintf "%a" pp_length n
-  else
-    Format.asprintf "%a%s" pp_length n (fmt_Wsz ws)
 
 (* ------------------------------------------------------------------- *)
 (* Extraction of array operations *)
@@ -1723,9 +1219,6 @@ end
 (* ------------------------------------------------------------------- *)
 (* Jasmin AST transformation and helpers *)
 
-let base_op = function
-  | Sopn.Oasm (Arch_extra.BaseOp (_, o)) -> Sopn.Oasm (Arch_extra.BaseOp(None,o))
-  | o -> o
 
 let ty_expr (e: pexpr) = 
   match e with
@@ -2001,12 +1494,6 @@ module type EcExpression = sig
   val toec_expr: Env.t -> pexpr -> ec_expr
 end
 
-let int_of_word ws e = Papp1 (Oint_of_word(Unsigned, ws), e)
-
-let int_of_ptr pd e =
-   match e with
-   | Papp1(Owi1(_, WIwint_of_int ws), e) when ws = pd -> e
-   | _ -> int_of_word pd e
 
 (* ------------------------------------------------------------------- *)
 (* Jasmin AST -> Easycrypt AST *)
