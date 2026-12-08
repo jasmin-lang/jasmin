@@ -2307,6 +2307,7 @@ Definition mk_csel_instr (mn : arm_mnemonic) (semi : wreg -> wreg -> bool -> ty_
           ~~ set_flags opts & ~~ is_conditional opts ];
     id_doit := DOIT;
     id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
   |}.
 
 Definition arm_CSEL_instr := mk_csel_instr CSEL arm_CSEL_semi.
