@@ -37,6 +37,6 @@ Definition toec_uprog_safety (mask : var -> var) (p : _uprog) : cexec _uprog :=
   let p := toec_while_prog (pT := progUnit) p in
   Let p := toec_for_prog (pT := progUnit) fresh_var_ident0 p in
   Let p := explicit_init_prog mask p in
-  ok (norm_cond_prog (toec_cast_prog p)).
+  ok (norm_cond_prog (pT := progUnit) (toec_cast_prog (pT := progUnit) p)).
 
 End TOEC.
