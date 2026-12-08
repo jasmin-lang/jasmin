@@ -45,12 +45,14 @@ inline fn keccakf1600_rho_offsets(inline int i) -> inline int
   x = 1;
   y = 0;
 
-  for t = 0 to 24
+  t = 0;
+  while (t < 24)
   { if (i == x + 5 * y)
     { r = ((t + 1) * (t + 2) / 2) % 64; }
     z = (2 * x + 3 * y) % 5;
     x = y;
     y = z;
+    t = t + 1;
   }
 
   return r;

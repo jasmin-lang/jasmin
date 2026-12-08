@@ -28,9 +28,12 @@ module M2
   }
 
   fn ff(reg ptr u64[5] a) -> reg ptr u64[5] {
+    reg u64 t;
     a = B::f(a);
-    a[0] = i(a[0]);
-    a[1] = nn(3);
+    t = i(a[0]);
+    a[0] = t;
+    t = nn(3);
+    a[1] = t;
     return a;
   }
 

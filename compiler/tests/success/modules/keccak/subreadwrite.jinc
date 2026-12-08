@@ -65,7 +65,6 @@ inline fn __mread_bcast_4subu64
    , reg u256 /* w */
 {
   reg u64 t64;
-  reg u128 t128;
   reg u256 w;
   if (LEN <=s 0 && TRAIL%256==0) {
     w = #set0_256();
@@ -76,8 +75,7 @@ inline fn __mread_bcast_4subu64
       LEN -= 8;
     } else {
       buf, LEN, TRAIL, t64 = __mread_subu64(buf, LEN, TRAIL);
-      t128 = (128u) t64;
-      w = #VPBROADCAST_4u64(t128);
+      w = #VPBROADCAST_4u64(t64);
     }
   }
   return buf, LEN, TRAIL, w; 
@@ -202,7 +200,8 @@ inline fn __mwrite_subu128
       LEN -= 16;
     } else {
       if (8 <=s LEN) {
-        [:u64 buf] = #MOVV(w);
+        t64 = (64u) w;
+        [:u64 buf] = #MOVV(t64);
         buf += 8;
         LEN -= 8;
         w = #VPUNPCKH_2u64(w, w);
@@ -312,7 +311,6 @@ inline fn __aread_bcast_4subu64
    , reg u256 /* w */
 {
   reg u64 t64;
-  reg u128 t128;
   reg u256 w;
   if (LEN <=s 0 && TRAIL%256==0) {
     w = #set0_256();
@@ -323,8 +321,7 @@ inline fn __aread_bcast_4subu64
       LEN -= 8;
     } else {
       DELTA, LEN, TRAIL, t64 = __aread_subu64(buf, offset, DELTA, LEN, TRAIL);
-      t128 = (128u) t64;
-      w = #VPBROADCAST_4u64(t128);
+      w = #VPBROADCAST_4u64(t64);
     }
   }
   return DELTA, LEN, TRAIL, w; 
@@ -459,7 +456,8 @@ inline fn __awrite_subu128
       LEN -= 16;
     } else {
       if (8 <=s LEN) {
-        buf.[:u64 offset + DELTA] = #MOVV(w);
+        t64 = (64u) w;
+        buf.[:u64 offset + DELTA] = #MOVV(t64);
         DELTA += 8;
         LEN -= 8;
         w = #VPUNPCKH_2u64(w, w);

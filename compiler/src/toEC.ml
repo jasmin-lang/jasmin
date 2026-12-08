@@ -447,6 +447,7 @@ type ec_prog = ec_item list
 
 module type EnvT = sig
   type t
+  val vars: t -> string Mv.t
   val pd: t -> Wsize.wsize
   val msfsz: t -> Wsize.wsize
   val arch: t -> architecture
@@ -473,7 +474,6 @@ module type EnvT = sig
   val new_aux_range: t -> t
   val new_fun: t -> t
   val set_var: t -> var -> t
-  val get_varname: t -> var -> string
   val aux_vars: t -> (string * string) list
 end
 
@@ -510,6 +510,8 @@ module Env: EnvT = struct
     }
 
 
+  let vars env = env.vars
+   
   let pd env = env.pd
 
   let msfsz env = env.msfsz
@@ -581,11 +583,6 @@ module Env: EnvT = struct
     { env with
       alls = ref (Ss.add s !(env.alls));
       vars = Mv.add x s env.vars }
-
-  let get_varname env v = 
-    try Mv.find v env.vars 
-     with Not_found -> 
-      Mv.filter (fun v' _ -> v'.v_name = v.v_name) env.vars |> Mv.choose |> snd (*FIXME*)
 
   let empty arch pd msfsz array_theories =
     {
@@ -1062,7 +1059,7 @@ let ec_ident s = Eident [s]
 let ec_aget a i = Eop2 (ArrayGet, a, i)
 let ec_int x = Econst (Z.of_int x)
 
-let ec_vars (env: Env.t) (x: var) = Env.get_varname env x
+let ec_vars (env: Env.t) (x: var) = Mv.find x (Env.vars env)
 let ec_vari env (x:var) = Eident [ec_vars env x]
 
 let glob_mem = ["Glob"; "mem"]

@@ -41,13 +41,17 @@ inline fn __theta_sum_ref(reg ptr u64[25] a) -> reg u64[5]
   reg u64[5] c;
 
   // C[x] = A[x, 0]
-  for x=0 to 5
-  { c[x] = a[x + 0]; }
+  x = 0;
+  while (x < 5)
+  { c[x] = a[x + 0]; x = x + 1; }
 
   // C[x] ^= A[x,1] ^ A[x,2] ^ A[x,3] ^ A[x,4]
-  for y=1 to 5
-  { for x=0 to 5
-    { c[x] ^= a[x + y*5]; }
+  y = 1;
+  while (y < 5)
+  { x = 0;
+    while (x < 5)
+    { c[x] ^= a[x + y*5]; x = x + 1; }
+    y = y + 1;
   }
 
   return c;
@@ -58,16 +62,20 @@ inline fn __theta_rol_ref(reg u64[5] c) -> reg u64[5]
 {
   inline int x;
   reg u64[5] d;
+  reg u64 t;
 
-  for x = 0 to 5
+  x = 0;
+  while (x < 5)
   { // D[x] = C[x + 1]
     d[x] = c[(x + 1) % 5];
 
     // D[x] = ROT(D[x], 1)
-    d[x] = __rol_u64_ref(d[x], 1);
+    t = __rol_u64_ref(d[x], 1);
+    d[x] = t;
 
     // D[x] ^= C[x-1]
     d[x] ^= c[(x - 1 + 5) % 5];
+    x = x + 1;
   }
 
   return d;
@@ -86,8 +94,10 @@ inline fn __rol_sum_ref(
 {
   inline int r x x_ y_;
   reg u64[5] b;
+  reg u64 t;
 
-  for x = 0 to 5
+  x = 0;
+  while (x < 5)
   {
     x_ = (x + 3*y) % 5;
     y_ = x;
@@ -100,8 +110,10 @@ inline fn __rol_sum_ref(
     b[x] ^= d[x_];
 
     // B[x] = ROT( B[x], r[x',y'] );
-    b[x] = __rol_u64_ref(b[x], r);
+    t = __rol_u64_ref(b[x], r);
+    b[x] = t;
 
+    x = x + 1;
   }
 
   return b;
@@ -119,7 +131,8 @@ inline fn __set_row_ref(
   inline int x x1 x2;
   reg u64 t;
 
-  for x=0 to 5
+  x = 0;
+  while (x < 5)
   { 
     x1 = (x + 1) % 5;
     x2 = (x + 2) % 5;
@@ -129,6 +142,7 @@ inline fn __set_row_ref(
     t ^= b[x];
     if( x==0 && y==0 ){ t ^= s_rc; }
     e[x + y*5] = t;
+    x = x + 1;
   }
 
   return e;
@@ -142,9 +156,11 @@ inline fn __round_ref(reg ptr u64[25] e a, stack u64 s_rc) -> reg ptr u64[25]
   c = __theta_sum_ref(a);
   d = __theta_rol_ref(c);
 
-  for y = 0 to 5
+  y = 0;
+  while (y < 5)
   { b = __rol_sum_ref(a, d, y);
     e = __set_row_ref(e, b, y, s_rc);
+    y = y + 1;
   }
 
   return e;
@@ -164,7 +180,7 @@ inline fn __keccakf1600_ref(reg ptr u64[25] a) -> reg ptr u64[25]
   e = s_e;
 
   c = 0;
-  while
+  while (c < KECCAK_ROUNDS - 1)
   {
     s_c = c;
 
@@ -180,7 +196,7 @@ inline fn __keccakf1600_ref(reg ptr u64[25] a) -> reg ptr u64[25]
 
     c = s_c;
     c += 2;
-  } (c < KECCAK_ROUNDS - 1)
+  }
 
   return a;
 }
