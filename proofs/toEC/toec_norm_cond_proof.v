@@ -221,7 +221,7 @@ Lemma norm_cond_sem_pre fn fs :
 Proof.
   rewrite /sem_pre get_map_prog_name.
   case: get_fundef => [fd | //].
-  case: assert_allowed => //=.
+  case: contracts_checked => //=.
   case: f_contract => [fc /= | //].
   by t_xrbindP => vargs -> /= s -> /= zs /norm_cond_asP ->.
 Qed.
@@ -231,7 +231,7 @@ Lemma norm_cond_sem_post fn vs fr :
 Proof.
   rewrite /sem_post get_map_prog_name.
   case: get_fundef => [fd | //].
-  case: assert_allowed => //=.
+  case: contracts_checked => //=.
   case: f_contract => [fc /= | //].
   by t_xrbindP => vargs -> /= s -> /= s' -> /= zs /norm_cond_asP ->.
 Qed.
