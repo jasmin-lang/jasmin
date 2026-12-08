@@ -183,18 +183,18 @@ Section OUTPUTS.
 
 Context {asm_op syscall_state : Type} {ep : EstateParams syscall_state} {asmop : asmOp asm_op}.
 
-Lemma oto_val_DB t (x : sem_ot t) : DB true (oto_val x).
+Lemma oto_val_DB t (x : sem_ot t) : DB (wdb := true) (oto_val x).
 Proof. by case: t x => //= -[]. Qed.
 
 (* Only a boolean output may be undefined. *)
-Lemma list_ltuple_DB ts (t : sem_tuple ts) : all (DB true) (list_ltuple t).
+Lemma list_ltuple_DB ts (t : sem_tuple ts) : all (DB (wdb := true)) (list_ltuple t).
 Proof.
 elim: ts t => [ | t1 ts ih] //= t.
 case: ts ih t => [ | t2 ts] ih t /=; first by rewrite oto_val_DB.
 by rewrite oto_val_DB; apply: ih.
 Qed.
 
-Lemma exec_sopn_DB {sm : SemMode} o vs vs2 : exec_sopn (sm := sm) o vs = ok vs2 -> all (DB true) vs2.
+Lemma exec_sopn_DB {sm : SemMode} o vs vs2 : exec_sopn (sm := sm) o vs = ok vs2 -> all (DB (wdb := true)) vs2.
 Proof. by rewrite /exec_sopn; t_xrbindP => _ _ t _ <-; apply: list_ltuple_DB. Qed.
 
 Lemma app_sopn_size T ts (f : sem_prod ts (exec T)) vs t :
