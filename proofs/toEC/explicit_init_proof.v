@@ -908,7 +908,7 @@ have hxa : is_arr_var (gv x).
 - by move: htm; rewrite /= mask_type /is_arr_var; case: (vtype (gv x)).
 have /is_aarrP [wsx [lenx htyx]] := hxa.
 have [nx [tx htx]] : exists nx (tx : WArray.array nx), (evm s2).[gv x] = Varr tx.
-- have := Vm.getP (evm s2) (gv x); rewrite htyx /= => /compat_valEl [t1 h1].
+- have := Vm.getP (sm := partial) (evm s2) (gv x); rewrite htyx /= => /compat_valEl [t1 h1].
   by exists (arr_size wsx lenx), t1.
 have hgx : get_gvar (sm := total) (wdb := true) gd (evm s2) x = ok (Varr tx).
 - by rewrite /get_gvar is_lvar_is_glob hx /get_var (get_total_arr _ hxa) htx.
