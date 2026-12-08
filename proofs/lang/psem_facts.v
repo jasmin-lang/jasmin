@@ -730,7 +730,7 @@ Lemma get_total_eq_ex vm vm' X z :
 Proof. by move=> h hz; apply: (Vm.get_eq_mode erefl); apply: h. Qed.
 
 Lemma set_var_arr_get vm x v vm' :
-  set_var true vm x v = ok vm' -> is_arr_var x -> vm'.[x] = v.
+  set_var (wdb := true) vm x v = ok vm' -> is_arr_var x -> vm'.[x] = v.
 Proof.
 move=> /set_varP [_ htr ->] /is_aarrP [ws [len hty]]; rewrite Vm.setP_eq.
 move: htr; rewrite hty /= => /vm_truncate_valE.
@@ -744,21 +744,21 @@ Qed.
 (* An array is always defined: the total read is the raw one. *)
 Lemma get_total_arr vm x : is_arr_var x -> Vm.get (sm := total) vm x = vm.[x].
 Proof.
-move=> /is_aarrP [ws [len hty]]; apply: Vm.get_totalE; have := Vm.getP vm x.
+move=> /is_aarrP [ws [len hty]]; apply: Vm.get_totalE; have := Vm.getP (sm := partial) vm x.
 by rewrite hty /= => /compat_valEl [? ->].
 Qed.
 
 Lemma arr_defined (vm : Vm.t) x : is_arr_var x -> is_defined vm.[x].
 Proof.
-rewrite /is_arr_var; have := Vm.getP vm x; move=> /compat_valEl.
+rewrite /is_arr_var; have := Vm.getP (sm := partial) vm x; move=> /compat_valEl.
 by case: (vtype x) => //= ?? [? ->].
 Qed.
 
 Lemma with_vm_evm (s1 s2 : estate) : escs s1 = escs s2 -> emem s1 = emem s2 -> with_vm s1 (evm s2) = s2.
 Proof. by case: s1 s2 => ??? [] ??? /= -> ->. Qed.
 
-Lemma lv_write_scs_mem {sm : SemMode} wdb (x : lval) v s1 s2 :
-  write_lval (sm := sm) wdb gd x v s1 = ok s2 ->
+Lemma lv_write_scs_mem {sm : SemMode} (wdb : enforce_defined_variables) (x : lval) v s1 s2 :
+  write_lval (sm := sm) gd x v s1 = ok s2 ->
   escs s1 = escs s2 /\ (~~ lv_write_mem x -> emem s1 = emem s2).
 Proof.
 case: x => /= [v0 t | v0 | al ws x e | al aa ws v0 e | aa ws len v0 e].
@@ -773,7 +773,7 @@ Qed.
    cell or the memory. *)
 Lemma write_lval_nonarr {sm : SemMode} lv v s s' :
   ~~ is_carr (type_of_val v) ->
-  write_lval (sm := sm) true gd lv v s = ok s' ->
+  write_lval (sm := sm) (wdb := true) gd lv v s = ok s' ->
   match lv with Lvar x => ~~ is_arr_var x | Lasub _ _ _ _ _ => False | _ => True end.
 Proof.
 move=> hv; case: lv => //= [x | aa ws len x e].
@@ -786,7 +786,7 @@ Qed.
 
 Lemma write_none_nonarr {sm : SemMode} vi ty v s s' :
   ~~ is_carr (type_of_val v) ->
-  write_lval (sm := sm) true gd (Lnone vi ty) v s = ok s' -> ~~ is_aarr ty.
+  write_lval (sm := sm) (wdb := true) gd (Lnone vi ty) v s = ok s' -> ~~ is_aarr ty.
 Proof.
 rewrite /= /write_none; t_xrbindP => hv /= htr _.
 by case: ty htr => //= ws len; case: v hv => //= t h _; case: t h.
@@ -794,7 +794,7 @@ Qed.
 
 Lemma write_lval_arr {sm : SemMode} lv v s s' :
   is_carr (type_of_val v) ->
-  write_lval (sm := sm) true gd lv v s = ok s' ->
+  write_lval (sm := sm) (wdb := true) gd lv v s = ok s' ->
   match lv with
   | Lvar x => is_arr_var x | Lnone _ ty => is_aarr ty
   | Lasub _ _ _ _ _ => True | _ => False end : Prop.
@@ -812,17 +812,17 @@ Qed.
 
 (* An array is not written in memory. *)
 Lemma write_lval_arr_nomem {sm : SemMode} lv m s s' :
-  is_carr (type_of_val m) -> write_lval (sm := sm) true gd lv m s = ok s' -> ~~ lv_write_mem lv.
+  is_carr (type_of_val m) -> write_lval (sm := sm) (wdb := true) gd lv m s = ok s' -> ~~ lv_write_mem lv.
 Proof.
 case: lv => //= al ws x e.
 case: m => //=.
-- by move=> > _ _; case: (sem_pexpr _ _ _ e) => //= ?; case: to_pointer.
+- by move=> > _ _; case: (sem_pexpr _ _ e) => //= ?; case: to_pointer.
 by move=> t; case: t.
 Qed.
 
 Lemma write_lvals_arr_mem {sm : SemMode} lvs vs s s' :
   all (fun v => is_carr (type_of_val v)) vs ->
-  write_lvals (sm := sm) true gd s lvs vs = ok s' -> escs s = escs s' /\ emem s = emem s'.
+  write_lvals (sm := sm) (wdb := true) gd s lvs vs = ok s' -> escs s = escs s' /\ emem s = emem s'.
 Proof.
 elim: lvs vs s => [ | lv lvs ih] [ | v vs] s //=; first by move=> _ [<-].
 move=> /andP [hv hvs]; t_xrbindP => s1 hw1 hws.
