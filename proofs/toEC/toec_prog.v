@@ -36,7 +36,7 @@ Definition toec_uprog : _uprog -> cexec _uprog :=
 Definition toec_uprog_safety (mask : var -> var) (p : _uprog) : cexec _uprog :=
   let fresh_var_ident0 k ii := fresh_var_ident k ii 0%uint63 in
   Let p := normalize_calls_prog (pT := progUnit) fresh_var_ident arrays_by_size p in
-  Let p := contracts_to_asserts_prog fresh_var_ident0 p in
+  Let p := contracts_to_asserts_prog fresh_var_ident p in
   Let p := sc_prog p in
   let p := toec_while_prog (pT := progUnit) p in
   Let p := toec_for_prog (pT := progUnit) fresh_var_ident0 p in
