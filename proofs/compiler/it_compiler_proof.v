@@ -996,6 +996,7 @@ Definition back_end_pre lfd s t :=
   let: argt := lget_args lfd vmt in
   let: mt := t.(emem) in
   [/\ vmt.[vid tp.(lp_rsp)] = Vword (top_stack ms)
+    , is_align (top_stack ms) (lip_export_sp_align aparams.(ap_lip))
     , vmt.[vid tp.(lp_rip)] = Vword rip
     , values_uincl args argt
     , match_mem ms mt
@@ -1028,7 +1029,26 @@ Definition lin_sz_pre lp fn lfd i2 i3 :=
 Definition lin_sz_post szi sp lp fn zfd i1 i3 :=
   rcompose (lin_post sp lp fn i1 i3) (sz_post szi lp fn zfd i3 i3).
 
+(* An export function that does not align its frame itself needs no more than
+   the alignment of the stack pointer that its caller guarantees. *)
+Lemma linear_prog_top_stack_aligned lp fn sfd (m : mem) :
+  linear_prog aparams.(ap_lip) sp = ok lp ->
+  get_fundef sp.(p_funcs) fn = Some sfd ->
+  is_RAnone sfd.(f_extra).(sf_return_address) ->
+  is_align (top_stack m) (lip_export_sp_align aparams.(ap_lip)) ->
+  top_stack_aligned sfd m.
+Proof.
+move=> ok_lp get_sfd exp_sfd al_m.
+have := [elaborate it_linearization_proof.checked_prog ok_lp get_sfd].
+rewrite /check_fd /=; t_xrbindP=> _ _ _ _ _ _ _.
+rewrite /top_stack_aligned /aligns_stack exp_sfd /=.
+case: sf_save_stack => //= /and5P [] hle _ _ _ _ _.
+exact: is_align_m hle al_m.
+Qed.
+
 Lemma trans_pre_ovm_lin_sz lp fn sfd lfd tfd i1 i3 :
+  linear_prog aparams.(ap_lip) sp = ok lp ->
+  is_RAnone sfd.(f_extra).(sf_return_address) ->
   tp.(lp_rsp) = sp.(p_extra).(sp_rsp) ->
   tp.(lp_rip) = sp.(p_extra).(sp_rip) ->
   tp.(lp_rsp) = lp.(lp_rsp) ->
@@ -1046,14 +1066,15 @@ Lemma trans_pre_ovm_lin_sz lp fn sfd lfd tfd i1 i3 :
   back_end_pre tfd i1 i3 ->
   exists2 i2, ovm_pre sp rip fn i1 i2 & lin_sz_pre lp fn lfd i2 i3.
 Proof.
-move=> rsp_tp_sp rip_tp_sp rsp_tp_lp rip_tp_lp al_tfd_sfd al_tfd_lfd exp_tfd
-  exp_tfd_lfd cs_tfd_lfd stkmax_tfd_sfd stkmax_tfd_lfd args_tfd_sfd get_sfd
-  get_lfd [hrsp hrip] uvals mmem hscs init alloc.
+move=> ok_lp exp_sfd rsp_tp_sp rip_tp_sp rsp_tp_lp rip_tp_lp al_tfd_sfd
+  al_tfd_lfd exp_tfd exp_tfd_lfd cs_tfd_lfd stkmax_tfd_sfd stkmax_tfd_lfd
+  args_tfd_sfd get_sfd get_lfd [hrsp hal hrip] uvals mmem hscs init alloc.
 set vs' := lget_args tfd i3.(evm) in uvals.
 set i2 := with_vm (estate0 i1) i3.(evm).
 exists i2.
 - split=> //.
   rewrite get_sfd /=; exists vs'; split; last exact: uvals.
+  + exact: linear_prog_top_stack_aligned ok_lp get_sfd exp_sfd hal.
   + by rewrite -rsp_tp_sp hrsp.
   + by rewrite -rip_tp_sp hrip.
   by rewrite get_var_is_allow_undefined -args_tfd_sfd.
@@ -1175,7 +1196,7 @@ move=> ok_lp ok_zfd hszi get_sfd get_lfd exp_sfd al_lfd_sfd exp_lfd
 move=> ++ [o2 [+ valid] [o3 ++]].
 rewrite /ovm_pre /lin_sz_pre /lin_pre /ovm_post /lin_post /sz_post get_sfd
   get_lfd.
-move=> [scs_i12 mem_i12 -[vargs [rsp_sp rip_sp hvargs uvargs]]].
+move=> [scs_i12 mem_i12 -[vargs [_ rsp_sp rip_sp hvargs uvargs]]].
 move=> [[rsp_i3 rip_lp init _ vm_i23 scs_i23 mem_i23] alloc].
 move=> [scs_o12 mem_o12 [vres [ok_vres uvres]]].
 move=> [rsp_o3 mmem_o23 tmu scs_o23 stkstbl].
@@ -1422,7 +1443,7 @@ apply: (wkequiv_io_trans
   _ _ wovm).
 - move=> >.
   (* Avoid [=> //] to track hypotheses more easily. *)
-  apply: (trans_pre_ovm_lin_sz rsp_tp_sp rip_tp_sp) get_sfd get_lfd.
+  apply: (trans_pre_ovm_lin_sz ok_lp exp_sfd rsp_tp_sp rip_tp_sp) get_sfd get_lfd.
   + by rewrite rsp_lp_zp rsp_zp_tp.
   + by rewrite rip_lp_zp rip_zp_tp.
   + by rewrite -al_zfd.
@@ -1544,6 +1565,7 @@ Definition back_end_to_asm_pre xfd (s : fstate) (t : asmmem) :=
   let: argt := get_typed_reg_values t xfd.(asm_fd_arg) in
   let: mt := t.(asm_mem) in
   [/\ rm ad_rsp = top_stack ms
+    , is_align (top_stack ms) (lip_export_sp_align aparams.(ap_lip))
     , t.(asm_rip) = rip
     , values_uincl args argt
     , match_mem ms mt
@@ -1611,7 +1633,7 @@ apply: (
     w_be
     _
 ).
-- move=> fs xm [hrsp hrip hargs hmm hscs hstk].
+- move=> fs xm [hrsp hal hrip hargs hmm hscs hstk].
   have Meq :=
     lom_eqv_estate_of_asm_mem (top_stack (fmem fs)) (lp_rsp lp) xm disj_rip.
   exists (estate_of_asm_mem (top_stack (fmem fs)) (lp_rip lp) (lp_rsp lp) xm)
@@ -1621,6 +1643,7 @@ apply: (
       exact:
         (get_var_vmap_of_asm_mem
            _ (lp_rip lp) (to_ident ad_rsp) xm (ARReg ad_rsp)).
+    * exact: hal.
     * rewrite -hrip; by case: Meq.
     * rewrite /lget_args (lget_vars_vmap_of_asm_mem
         (top_stack (fmem fs)) (lp_rip lp) (lp_rsp lp) xm ok_xargs).
@@ -1688,6 +1711,7 @@ Definition full_pre fn xfd (s : fstate) (t : asmmem) :=
       , enough_stack_space xp fn (top_stack ms) mt
       , t.(asm_scs) = s.(fscs)
       , rm ad_rsp = top_stack ms
+      , is_align (top_stack ms) (lip_export_sp_align aparams.(ap_lip))
       , wf_args_x t.(asm_rip) fn ms mi args argt
       & Forall3 (value_uincl_or_in_mem mt) (get_wptrs up fn) args argt ].
 
@@ -1725,7 +1749,7 @@ have [sfd [xfd [get_sfd get_xfd xfd_export align_args_eq]]] :=
   compiler_back_end_to_asm_get_fundef ok_xp ok_fn.
 exists xfd; split => //.
 move=> fs xm hpre.
-case: hpre => mi [hmga hesp hscs_eq hrsp_eq hwfa hfuim].
+case: hpre => mi [hmga hesp hscs_eq hrsp_eq hal hwfa hfuim].
 have FE := it_compiler_front_endP ok_sp ok_fn.
 
 have [xfd2 [get_xfd2 _ BE]] :=
@@ -1848,6 +1872,7 @@ clear hvalidw.
 
 have /BE h_be : back_end_to_asm_pre (asm_rip xm) xfd fs_sp xm.
 - split.
+  - by rewrite -(ss_top_stack hmga.(ma_stack_stable)).
   - by rewrite -(ss_top_stack hmga.(ma_stack_stable)).
   - reflexivity. (* asm_rip xm = asm_rip xm *)
   - exact: hsp_uincl. (* values_uincl (fvals fs_sp) argt — STEP 1 output *)
