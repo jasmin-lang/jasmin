@@ -96,11 +96,11 @@ Qed.
 
 (* The source writes all the parameters, the transformed program those kept:
    the states agree on the variables [I] that contain no removed one. *)
-Lemma write_vars_keep_only wdb I (xs : seq var_i) k vs t s t' s' :
+Lemma write_vars_keep_only (wdb : enforce_defined_variables) I (xs : seq var_i) k vs t s t' s' :
   (forall b x, List.In (b, x) (zip k xs) -> ~~ b -> ~ Sv.In (v_var x) I) ->
   [/\ escs t = escs s, emem t = emem s & evm t =[I] evm s] ->
-  write_vars wdb (keep_only xs k) (keep_only vs k) t = ok t' ->
-  write_vars wdb xs vs s = ok s' ->
+  write_vars (keep_only xs k) (keep_only vs k) t = ok t' ->
+  write_vars xs vs s = ok s' ->
   [/\ escs t' = escs s', emem t' = emem s' & evm t' =[I] evm s'].
 Proof.
 have hset : forall vm1 vm2 (y : var) w, vm1 =[I] vm2 -> vm1.[y <- w] =[I] vm2.[y <- w].
@@ -126,9 +126,9 @@ Qed.
    accept them in sequence. *)
 Lemma total_ok_write_vars (xs : seq var_i) tys vs vs' :
   List.Forall2 (fun x ty =>
-      forall s v v', dc_truncate_val ty v = ok v' -> is_ok (write_var true x v' s)) xs tys ->
+      forall s v v', dc_truncate_val ty v = ok v' -> is_ok (write_var (wdb := true) x v' s)) xs tys ->
   mapM2 ErrType dc_truncate_val tys vs = ok vs' ->
-  forall s, is_ok (write_vars true xs vs' s).
+  forall s, is_ok (write_vars (wdb := true) xs vs' s).
 Proof.
 move=> h; elim: h vs vs' => {xs tys} [ | x ty xs tys hx _ ih] [ | v vs] vs' //=; first by move=> [<-].
 t_xrbindP => v' hv vs1 /ih{}ih <- s.
@@ -343,7 +343,7 @@ move=> xs f es ii hoki _ I_ c_ O /=.
 set sxs := (X in Let sxs := X in _).
 case heq: sxs => [[I xs'] | ] //= [??]; subst c_ I_.
 (* The source evaluates all the arguments, of the types of the parameters. *)
-have hes : forall s, exists2 vs, sem_pexprs (sm := sm) true (p_globs q) s es = ok vs &
+have hes : forall s, exists2 vs, sem_pexprs (sm := sm) (wdb := true) (p_globs q) s es = ok vs &
   forall fd, get_fundef (p_funcs q) f = Some fd ->
     is_ok (mapM2 ErrType dc_truncate_val (map eval_atype fd.(f_tyin)) vs).
 + move=> s; rewrite (sem_pexprs_is_totalE _ (sm1 := sm) (sm2 := total)) ?hsm //.
@@ -356,7 +356,7 @@ apply wequiv_call_wa with (Pf := rpreF (eS := da_round_spec)) (Qf := rpostF (eS 
        is_ok (mapM2 ErrType dc_truncate_val (map eval_atype fd.(f_tyin)) vs2)).
 + rewrite hg => t s vs1 [_ hmem [heq' _]] h.
   have [vs2 hvs2 htr] := hes s; exists vs2 => //; split => //.
-  have : sem_pexprs (sm := sm) true (p_globs q) s (fn_keep_only kp f es) = ok vs1.
+  have : sem_pexprs (sm := sm) (wdb := true) (p_globs q) s (fn_keep_only kp f es) = ok vs1.
   + rewrite -h; symmetry; apply: eq_on_sem_pexprs => //; apply: eq_on_total_sm hsm (eq_onI _ heq').
     by rewrite read_esE; SvD.fsetdec.
   rewrite /fn_keep_only; case: (kp f) => [k | ]; last by rewrite hvs2 => -[].
@@ -429,7 +429,7 @@ split => //=.
 move=> t' s' fr1 [hscs' hmem' [heq _]]; rewrite /finalize_funcall /=.
 t_xrbindP => vres1 hget1 vres1' htr1 <-.
 have hgv : forall vm (xs : seq var_i),
-  get_var_is (sm := sm) true vm xs = get_var_is (sm := total) true vm xs.
+  get_var_is (sm := sm) (wdb := true) vm xs = get_var_is (sm := total) (wdb := true) vm xs.
 + move=> vm; elim => //= x xs ->.
   by rewrite (get_var_is_totalE (sm1 := sm) (sm2 := total)) ?hsm.
 move: (hres s'); rewrite -hgv.

@@ -586,9 +586,9 @@ Proof.
   by apply on_arr_varP; t_xrbindP => *; apply: write_var_memP; eauto.
 Qed.
 
-Lemma write_lvals_memP wdb gd xs vs s1 s2 :
+Lemma write_lvals_memP (wdb : enforce_defined_variables) gd xs vs s1 s2 :
   ~~ has lv_write_mem xs ->
-  write_lvals wdb gd s1 xs vs = ok s2 ->
+  write_lvals gd s1 xs vs = ok s2 ->
   emem s1 = emem s2.
 Proof.
   elim: xs vs s1 => [ | x xs ih] [ | v vs] s1 //=; first by move=> _ [<-].
@@ -597,8 +597,8 @@ Proof.
 Qed.
 
 (* A write to left values keeps the readable bytes of the memory readable. *)
-Lemma write_lval_validr wdb gd (x:lval) v s1 s2 al p ws :
-  write_lval wdb gd x v s1 = ok s2 ->
+Lemma write_lval_validr (wdb : enforce_defined_variables) gd (x:lval) v s1 s2 al p ws :
+  write_lval gd x v s1 = ok s2 ->
   validr (emem s1) al p ws -> validr (emem s2) al p ws.
 Proof.
   case: (boolP (lv_write_mem x)) => [ | h /(lv_write_memP h) -> //].
@@ -606,16 +606,16 @@ Proof.
   by move=> ? ? _ _ ? _ m hw <-; apply: write_validr hw.
 Qed.
 
-Lemma write_lvals_validr wdb gd xs vs s1 s2 al p ws :
-  write_lvals wdb gd s1 xs vs = ok s2 ->
+Lemma write_lvals_validr (wdb : enforce_defined_variables) gd xs vs s1 s2 al p ws :
+  write_lvals gd s1 xs vs = ok s2 ->
   validr (emem s1) al p ws -> validr (emem s2) al p ws.
 Proof.
   elim: xs vs s1 => [ | x xs ih] [ | v vs] s1 //=; first by move=> [<-].
   by t_xrbindP => s /write_lval_validr h /ih{}ih /h.
 Qed.
 
-Lemma write_var_scsP wdb x v s1 s2 :
-  write_var wdb x v s1 = ok s2 → escs s1 = escs s2.
+Lemma write_var_scsP (wdb : enforce_defined_variables) x v s1 s2 :
+  write_var x v s1 = ok s2 → escs s1 = escs s2.
 Proof. by apply: rbindP=> ?? [] <-. Qed.
 
 Lemma lv_write_scsP (wdb: enforce_defined_variables) gd (x:lval) v s1 s2:
@@ -1528,12 +1528,12 @@ Qed.
 
 End Expr.
 
-Lemma eq_gvarP {sm : SemMode} wdb gd vm x x' : eq_gvar x x' → get_gvar wdb gd vm x = get_gvar wdb gd vm x'.
+Lemma eq_gvarP {sm : SemMode} (wdb : enforce_defined_variables) gd vm x x' : eq_gvar x x' → get_gvar gd vm x = get_gvar gd vm x'.
 Proof. by rewrite /eq_gvar /get_gvar /is_lvar => /andP [] /eqP -> /eqP ->. Qed.
 
-Lemma eq_exprP_pair {sm : SemMode} wdb gd s :
-  (∀ e e', eq_expr e e' → sem_pexpr wdb gd s e = sem_pexpr wdb gd s e') ∧
-  (∀ es es', all2 eq_expr es es' → sem_pexprs wdb gd s es = sem_pexprs wdb gd s es').
+Lemma eq_exprP_pair {sm : SemMode} (wdb : enforce_defined_variables) gd s :
+  (∀ e e', eq_expr e e' → sem_pexpr gd s e = sem_pexpr gd s e') ∧
+  (∀ es es', all2 eq_expr es es' → sem_pexprs gd s es = sem_pexprs gd s es').
 Proof.
   apply: pexprs_ind_pair; split =>
     [| e he es hes |?|?|??|?|????? He|????? He|??? He|?? He|?? He1 ? He2|?? hes|?? He ? He1 ? He2] [] //=.
@@ -1549,11 +1549,11 @@ Proof.
   by move=> > /andP[]/andP[]/andP[] /eqP -> /He -> /He1 -> /He2 ->.
 Qed.
 
-Lemma eq_exprP {sm : SemMode} wdb gd s e1 e2 : eq_expr e1 e2 -> sem_pexpr wdb gd s e1 = sem_pexpr wdb gd s e2.
+Lemma eq_exprP {sm : SemMode} (wdb : enforce_defined_variables) gd s e1 e2 : eq_expr e1 e2 -> sem_pexpr gd s e1 = sem_pexpr gd s e2.
 Proof. exact: (proj1 (eq_exprP_pair wdb gd s)). Qed.
 
-Lemma eq_exprsP {sm : SemMode} wdb gd m es1 es2:
-  all2 eq_expr es1 es2 → sem_pexprs wdb gd m es1 = sem_pexprs wdb gd m es2.
+Lemma eq_exprsP {sm : SemMode} (wdb : enforce_defined_variables) gd m es1 es2:
+  all2 eq_expr es1 es2 → sem_pexprs gd m es1 = sem_pexprs gd m es2.
 Proof. exact: (proj2 (eq_exprP_pair wdb gd m)). Qed.
 
 (* Assertions equal up to the information on the variables evaluate alike. *)
@@ -1567,7 +1567,7 @@ Proof.
   by move=> /andP [] /h1 -> /h2 ->.
 Qed.
 
-Lemma eq_lvalP wdb gd m lv lv' v :
+Lemma eq_lvalP (wdb : enforce_defined_variables) gd m lv lv' v :
   eq_lval lv lv' ->
   write_lval gd lv v m = write_lval gd lv' v m.
 Proof.

@@ -100,7 +100,7 @@ Definition vlen (v : value) : Z := if v is Varr n _ then n else 0.
 
 Lemma arr_lenE {sm : SemMode} vm x : arr_len x = vlen vm.[x].
 Proof.
-have := Vm.getP_mode (sm := sm) vm x; rewrite /arr_len.
+have := Vm.getP (sm := sm) vm x; rewrite /arr_len.
 case: (vtype x) => /= [ | | ws len | ws] /compat_valEl.
 1,2: by move=> [-> | [? ->]].
 + by move=> [? ->].
@@ -140,7 +140,7 @@ Context
   {syscall_state : Type} {ep : EstateParams syscall_state} {spp : SemPexprParams}
   (gd : glob_decls).
 
-Notation sem s e := (sem_pexpr (sm := total) true gd s e).
+Notation sem s e := (sem_pexpr (sm := total) (wdb := true) gd s e).
 
 (* The value of [x] in [s], read as the expressions of the total mode do. *)
 Notation vget s x := (Vm.get (sm := total) (evm s) x).
@@ -223,7 +223,7 @@ move=> hS; elim: e => //=.
   by rewrite (val_of_litP s h) /get_gvar hx /get_var (val_of_lit_defined h).
 + by move=> o e he; rewrite fold_app1P /= he.
 + by move=> o e1 h1 e2 h2; rewrite fold_app2P /= h1 h2.
-move=> o es hes; have -> // : mapM (sem_pexpr (sm := total) true gd s) [seq simpl_e S i | i <- es] = mapM (sem_pexpr (sm := total) true gd s) es.
+move=> o es hes; have -> // : mapM (sem_pexpr (sm := total) (wdb := true) gd s) [seq simpl_e S i | i <- es] = mapM (sem_pexpr (sm := total) (wdb := true) gd s) es.
 elim: es hes => //= e es ih hes.
 by rewrite hes; [rewrite ih // => e' he'; apply hes; right | left].
 Qed.
@@ -344,7 +344,7 @@ move=> hk hm hlo hn h; rewrite /= hm hlo hn /= (barr_initE _ _ _ hk); congr ok.
 by apply/allP => j; rewrite in_ziota => /andP [/ZleP ? /ZltP ?]; apply h; lia.
 Qed.
 Lemma vget_arr s x ws len : vtype x = aarr ws len -> exists t : WArray.array (arr_size ws len), vget s x = Varr t.
-Proof. by move=> hx; have := Vm.getP_mode (sm := total) (evm s) x; rewrite hx => /compat_valEl. Qed.
+Proof. by move=> hx; have := Vm.getP (sm := total) (evm s) x; rewrite hx => /compat_valEl. Qed.
 Lemma sem_psubE s aa ws slen x e i n (t : WArray.array n) :
   is_lvar x -> vget s x.(gv) = Varr t -> sem s e = ok (Vint i) ->
   sem s (Psub aa ws slen x e) =
@@ -558,7 +558,7 @@ by rewrite (to_boolI h1) (to_boolI h2).
 Qed.
 
 Lemma simpl_esP S s es : ahold S s ->
-  mapM (sem_pexpr (sm := total) true gd s) (map (simpl_e S) es) = mapM (sem_pexpr (sm := total) true gd s) es.
+  mapM (sem_pexpr (sm := total) (wdb := true) gd s) (map (simpl_e S) es) = mapM (sem_pexpr (sm := total) (wdb := true) gd s) es.
 Proof. by move=> hS; elim: es => //= e es ->; rewrite simpl_eP. Qed.
 
 (* When the simplified assertion holds, so does the original one. *)
@@ -814,12 +814,12 @@ all: have hd : forall z, Sv.In z (Sv.union (read_e lo) (read_e n)) -> ~ Sv.In z 
 rewrite -hn'; symmetry; apply: stable_semP hn _ => z hz; apply: vget_eq_ex heq _; apply hd; SvD.fsetdec.
 Qed.
 Lemma write_var_vget s s' (x : var_i) v :
-  write_var true x v s = ok s' -> is_defined v -> type_of_val v = eval_atype (vtype x) ->
+  write_var (wdb := true) x v s = ok s' -> is_defined v -> type_of_val v = eval_atype (vtype x) ->
   vget s' x = v /\ evm s =[\ Sv.singleton x] evm s'.
 Proof.
 move=> hw hd ht; split; last exact: vrvP_var hw.
 move: hw; rewrite /write_var; t_xrbindP => vm /set_varP [_ _ ->] <- /=.
-by rewrite Vm.get_modeE /= Vm.setP_eq vm_truncate_val_eq // hd.
+by rewrite Vm.getE /= Vm.setP_eq vm_truncate_val_eq // hd.
 Qed.
 
 Lemma aassignP S s s' x oa :
@@ -853,7 +853,7 @@ Proof. by rewrite /arr_len; case: (vtype x) => //= > []. Qed.
 
 Lemma write_arr_vget s s' (x : var_i) ws len v v' :
   eval_atype (vtype x) = carr (arr_size ws len) -> truncate_val (eval_atype (aarr ws len)) v = ok v' ->
-  write_var true x v' s = ok s' -> vget s' x = v /\ evm s =[\ Sv.singleton x] evm s'.
+  write_var (wdb := true) x v' s = ok s' -> vget s' x = v /\ evm s =[\ Sv.singleton x] evm s'.
 Proof.
 move=> hx /truncate_val_typeE [t -> ->] hw.
 by apply: (write_var_vget hw) => //=; rewrite hx.
@@ -861,7 +861,7 @@ Qed.
 
 Lemma aval_of_e_ivs S s s' (x : var_i) ws len e v v' a :
   ahold S s -> sem s e = ok v -> eval_atype (vtype x) = carr (arr_size ws len) ->
-  truncate_val (eval_atype (aarr ws len)) v = ok v' -> write_var true x v' s = ok s' ->
+  truncate_val (eval_atype (aarr ws len)) v = ok v' -> write_var (wdb := true) x v' s = ok s' ->
   aof_ivs (arr_len x) (ivs_of_e S (arr_len x) e) = Some a -> afact s' x a.
 Proof.
 move=> hS he hx htr hw; have [hv _] := write_arr_vget hx htr hw.
@@ -870,7 +870,7 @@ Qed.
 
 Lemma aval_of_e_fill S s s' (x : var_i) ws len es v v' :
   ahold S s -> sem s (PappN (Oarr_fill ws len) es) = ok v -> eval_atype (vtype x) = carr (arr_size ws len) ->
-  truncate_val (eval_atype (aarr ws len)) v = ok v' -> write_var true x v' s = ok s' ->
+  truncate_val (eval_atype (aarr ws len)) v = ok v' -> write_var (wdb := true) x v' s = ok s' ->
   (is_full_fill ws len es -> afact s' x Afull) /\
   (forall lo n, is_ones_fill es = Some (lo, n) -> afact s' x (Afill lo n)).
 Proof.
@@ -899,7 +899,7 @@ Qed.
 
 Lemma aval_of_eP S s s' x ty e v v' a :
   ahold S s -> sem s e = ok v -> truncate_val (eval_atype ty) v = ok v' ->
-  write_var true x v' s = ok s' -> aval_of_e S x ty e = Some a -> a <> Acopy x -> afact s' x a.
+  write_var (wdb := true) x v' s = ok s' -> aval_of_e S x ty e = Some a -> a <> Acopy x -> afact s' x a.
 Proof.
 move=> hS he htr hw; rewrite /aval_of_e; case: ifPn => // /negPn hfit.
 have hw' : forall v'', v' = v'' -> is_defined v'' -> type_of_val v'' = eval_atype (vtype x) ->
@@ -1005,7 +1005,7 @@ Proof. by move=> hsub h k /hsub; apply h. Qed.
 Lemma ffbw_nil v : ffbw v [::].
 Proof. by []. Qed.
 Lemma vget_arr_type s x n (t : WArray.array n) : vget s x = Varr t -> eval_atype (vtype x) = carr n.
-Proof. by move=> h; have := Vm.getP_mode (sm := total) (evm s) x; rewrite h => /compat_valE. Qed.
+Proof. by move=> h; have := Vm.getP (sm := total) (evm s) x; rewrite h => /compat_valE. Qed.
 Lemma is_onesP s ws ty e v v' (w : word ws) : is_ones ws ty e -> sem s e = ok v ->
   truncate_val (eval_atype ty) v = ok v' -> to_word ws v' = ok w -> w = wrepr ws (-1).
 Proof.
@@ -1016,7 +1016,7 @@ Qed.
 
 Lemma aassgnP S s s' lv ty e v v' :
   ahold S s -> sem s e = ok v -> truncate_val (eval_atype ty) v = ok v' ->
-  write_lval (sm := total) true gd lv v' s = ok s' -> ahold (aassgn S lv ty e) s'.
+  write_lval (sm := total) (wdb := true) gd lv v' s = ok s' -> ahold (aassgn S lv ty e) s'.
 Proof.
 move=> hS he htr hw; rewrite /aassgn; rewrite -(simpl_eP _ hS) in he; move: (simpl_e S e) he => {}e he.
 case: lv hw => [vi tyn | x | al ws y ei | al aa ws x i | aa ws len x i] /= hw.
@@ -1203,10 +1203,10 @@ Context (p : uprog) (ev : extra_val_t).
 Notation p' := (simplify_asserts_prog p).
 Notation gd := (p_globs p).
 
-Lemma sem_tot s e : sem_pexpr (sm := total_init) true gd s e = sem_pexpr (sm := total) true gd s e.
+Lemma sem_tot s e : sem_pexpr (sm := total_init) (wdb := true) gd s e = sem_pexpr (sm := total) (wdb := true) gd s e.
 Proof. by apply: sem_pexpr_is_totalE. Qed.
 
-Lemma write_lval_tot x v s : write_lval (sm := total_init) true gd x v s = write_lval (sm := total) true gd x v s.
+Lemma write_lval_tot x v s : write_lval (sm := total_init) (wdb := true) gd x v s = write_lval (sm := total) (wdb := true) gd x v s.
 Proof. by apply: write_lval_is_totalE. Qed.
 
 Lemma ahold_add S0 s x (oa : option aval) (b : aval -> bool) :

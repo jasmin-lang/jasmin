@@ -112,20 +112,20 @@ Context
 Section RENAME.
 
 Context {sm : SemMode}.
-Context (r : Mvar.t var) (wdb : bool) (gd : glob_decls) (t s : estate) (R : Sv.t).
+Context (r : Mvar.t var) (wdb : enforce_defined_variables) (gd : glob_decls) (t s : estate) (R : Sv.t).
 Hypothesis hmem : emem t = emem s.
 Hypothesis hR : forall z, Sv.In z R -> (evm t).[odflt z (Mvar.get r z)] = (evm s).[z].
 
 Let P e :=
-  Sv.Subset (read_e e) R -> sem_pexpr wdb gd t (rename_e r e) = sem_pexpr wdb gd s e.
+  Sv.Subset (read_e e) R -> sem_pexpr gd t (rename_e r e) = sem_pexpr gd s e.
 
 Let Q es :=
   Sv.Subset (read_es es) R ->
-  sem_pexprs wdb gd t (map (rename_e r) es) = sem_pexprs wdb gd s es.
+  sem_pexprs gd t (map (rename_e r) es) = sem_pexprs gd s es.
 
 Lemma rename_gvarP x :
   Sv.Subset (read_gvar x) R ->
-  get_gvar wdb gd (evm t) (rename_gvar r x) = get_gvar wdb gd (evm s) x.
+  get_gvar gd (evm t) (rename_gvar r x) = get_gvar gd (evm s) x.
 Proof using hR sip wa.
   rewrite /rename_gvar /get_gvar /read_gvar; case: ifP => hl /= hsub.
   2: by rewrite hl.
@@ -148,7 +148,7 @@ Proof using hR hmem sip wa.
   - by move=> op e he hz; rewrite he.
   - move=> op e1 he1 e2 he2 hsub; rewrite /read_e /= read_eE in hsub.
     rewrite he1 ?he2 //; rewrite /read_e; SvD.fsetdec.
-  - by move=> op es hes hz; rewrite -!/(sem_pexprs _ _ _ _) hes.
+  - by move=> op es hes hz; rewrite -!/(sem_pexprs _ _ _) hes.
   move=> ty e he e1 he1 e2 he2 hsub; rewrite /read_e /= !read_eE in hsub.
   rewrite he ?he1 ?he2 //; rewrite /read_e; SvD.fsetdec.
 Qed.

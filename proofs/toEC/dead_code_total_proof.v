@@ -58,13 +58,13 @@ Fixpoint total_ok_i (p : uprog) (i : instr) : Prop :=
   | Ccall xs f es =>
     if get_fundef (p_funcs p) f is Some fd then
       (forall s,
-         is_ok (Let vs := sem_pexprs (sm := total) true (p_globs p) s es in
+         is_ok (Let vs := sem_pexprs (sm := total) (wdb := true) (p_globs p) s es in
                 mapM2 ErrType dc_truncate_val (map eval_atype fd.(f_tyin)) vs))
       /\ List.Forall2 (fun x ty =>
            forall s v v', dc_truncate_val ty v = ok v' ->
-             is_ok (write_lval (sm := total) true (p_globs p) x v' s))
+             is_ok (write_lval (sm := total) (wdb := true) (p_globs p) x v' s))
          xs (map eval_atype fd.(f_tyout))
-    else forall s, is_ok (sem_pexprs (sm := total) true (p_globs p) s es)
+    else forall s, is_ok (sem_pexprs (sm := total) (wdb := true) (p_globs p) s es)
   | Csyscall _ _ _ | Cassert _ => True
   | Cif _ c1 c2 | Cwhile _ c1 _ _ c2 => total_ok_c c1 /\ total_ok_c c2
   | Cfor _ _ c => total_ok_c c
@@ -74,10 +74,10 @@ Fixpoint total_ok_i (p : uprog) (i : instr) : Prop :=
    results, read in the total mode from any state, have their types. *)
 Definition total_ok_fd (fd : ufundef) : Prop :=
   List.Forall2 (fun x ty =>
-      forall s v v', dc_truncate_val ty v = ok v' -> is_ok (write_var true x v' s))
+      forall s v v', dc_truncate_val ty v = ok v' -> is_ok (write_var (wdb := true) x v' s))
     fd.(f_params) (map eval_atype fd.(f_tyin))
   /\ forall s,
-     is_ok (Let vs := get_var_is (sm := total) true (evm s) fd.(f_res) in
+     is_ok (Let vs := get_var_is (sm := total) (wdb := true) (evm s) fd.(f_res) in
             mapM2 ErrType dc_truncate_val (map eval_atype fd.(f_tyout)) vs).
 
 Definition total_ok (p : uprog) : Prop :=
@@ -137,9 +137,9 @@ Qed.
 
 (* Writes that do not touch the memory change only the variables written. *)
 
-Lemma write_lvals_dead {sm : SemMode} wdb gd xs vs s s' :
+Lemma write_lvals_dead {sm : SemMode} (wdb : enforce_defined_variables) gd xs vs s s' :
   ~~ has lv_write_mem xs ->
-  write_lvals wdb gd s xs vs = ok s' ->
+  write_lvals gd s xs vs = ok s' ->
   [/\ escs s' = escs s, emem s' = emem s & evm s =[\ vrvs xs] evm s'].
 Proof.
 move=> hnm hw; split; last exact: vrvsP hw.
@@ -156,7 +156,7 @@ Qed.
 
 Lemma get_total_sm {sm : SemMode} vm y :
   is_total (sm := sm) -> Vm.get (sm := sm) vm y = Vm.get (sm := total) vm y.
-Proof. by move=> h; rewrite [LHS]Vm.get_modeE [RHS]Vm.get_modeE h. Qed.
+Proof. by move=> h; rewrite [LHS]Vm.getE [RHS]Vm.getE h. Qed.
 
 Lemma eq_on_total_sm {sm : SemMode} X vm1 vm2 :
   is_total (sm := sm) -> eq_on (sm := total) X vm1 vm2 -> eq_on (sm := sm) X vm1 vm2.
@@ -164,7 +164,7 @@ Proof. by move=> h heq y hy; rewrite !(get_total_sm _ _ h); apply heq. Qed.
 
 Lemma get_total_defined vm y : is_defined (Vm.get (sm := total) vm y).
 Proof.
-rewrite Vm.get_modeE /=; case: ifPn => [_ | ]; last by rewrite negbK.
+rewrite Vm.getE /=; case: ifPn => [_ | ]; last by rewrite negbK.
 by case: (eval_atype (vtype y)).
 Qed.
 
@@ -178,10 +178,10 @@ by rewrite (write_lval_is_totalE _ (sm1 := sm) (sm2 := total)) ?h.
 Qed.
 
 Lemma write_lval_dflt gd x v a a' c :
-  escs a = escs c -> emem a = emem c -> DB true v ->
+  escs a = escs c -> emem a = emem c -> DB (wdb := true) v ->
   (forall y, Vm.get (sm := total) (evm a) y = Vm.get (sm := total) (evm c) y) ->
-  write_lval (sm := total) true gd x v a = ok a' ->
-  exists2 c', write_lval (sm := total) true gd x (value_dflt v) c = ok c' &
+  write_lval (sm := total) (wdb := true) gd x v a = ok a' ->
+  exists2 c', write_lval (sm := total) (wdb := true) gd x (value_dflt v) c = ok c' &
     [/\ escs a' = escs c', emem a' = emem c' &
         forall y, Vm.get (sm := total) (evm a') y = Vm.get (sm := total) (evm c') y].
 Proof.
@@ -202,7 +202,7 @@ case: x heq => [vi ty | xi | al ws vi e | al aa ws xi e | aa ws len xi e] /= heq
   rewrite (set_var_truncate (wdb := true) (x := xi) (v := Vbool false)) //=; last by rewrite hty.
   eexists; first reflexivity.
   split => //= y; case: (v_var xi =P y) => [<- | hne].
-  + by rewrite [LHS]Vm.get_modeE [RHS]Vm.get_modeE !Vm.setP_eq hty.
+  + by rewrite [LHS]Vm.getE [RHS]Vm.getE !Vm.setP_eq hty.
   have h1 : forall vm w, Vm.get (sm := total) vm.[xi <- w] y = Vm.get (sm := total) vm y.
   + by move=> vm w; apply: (Vm.get_eq_mode erefl); rewrite Vm.setP_neq //; apply/eqP.
   by rewrite !h1; apply: h.
@@ -212,10 +212,10 @@ by apply: on_arr_varP => n t _ _; t_xrbindP => ? ? _ _ ? /to_arrI.
 Qed.
 
 Lemma write_lvals_dflt gd xs vs a a' c :
-  escs a = escs c -> emem a = emem c -> all (DB true) vs ->
+  escs a = escs c -> emem a = emem c -> all (DB (wdb := true)) vs ->
   (forall y, Vm.get (sm := total) (evm a) y = Vm.get (sm := total) (evm c) y) ->
-  write_lvals (sm := total) true gd a xs vs = ok a' ->
-  exists2 c', write_lvals (sm := total) true gd c xs (map value_dflt vs) = ok c' &
+  write_lvals (sm := total) (wdb := true) gd a xs vs = ok a' ->
+  exists2 c', write_lvals (sm := total) (wdb := true) gd c xs (map value_dflt vs) = ok c' &
     [/\ escs a' = escs c', emem a' = emem c' &
         forall y, Vm.get (sm := total) (evm a') y = Vm.get (sm := total) (evm c') y].
 Proof.
@@ -244,9 +244,9 @@ Qed.
 Lemma total_ok_writes gd xs tys vs vs' :
   List.Forall2 (fun x ty =>
       forall s v v', dc_truncate_val ty v = ok v' ->
-        is_ok (write_lval (sm := total) true gd x v' s)) xs tys ->
+        is_ok (write_lval (sm := total) (wdb := true) gd x v' s)) xs tys ->
   mapM2 ErrType dc_truncate_val tys vs = ok vs' ->
-  forall s, is_ok (write_lvals (sm := total) true gd s xs vs').
+  forall s, is_ok (write_lvals (sm := total) (wdb := true) gd s xs vs').
 Proof.
 move=> h; elim: h vs vs' => {xs tys} [ | x ty xs tys hx _ ih] [ | v vs] vs' //=; first by move=> [<-].
 t_xrbindP => v' hv vs1 /ih{}ih <- s.
@@ -255,9 +255,9 @@ Qed.
 
 (* ** The results kept *)
 
-Lemma get_var_is_keep_only {sm : SemMode} wdb vm (res : seq var_i) vres tokeep :
-  get_var_is wdb vm res = ok vres ->
-  get_var_is wdb vm (keep_only res tokeep) = ok (keep_only vres tokeep).
+Lemma get_var_is_keep_only {sm : SemMode} (wdb : enforce_defined_variables) vm (res : seq var_i) vres tokeep :
+  get_var_is vm res = ok vres ->
+  get_var_is vm (keep_only res tokeep) = ok (keep_only vres tokeep).
 Proof.
 elim: tokeep res vres => // b tokeep ih [ | x res] //= vres; first by move=> [<-].
 t_xrbindP => v hv vres1 /ih{}ih <-; case: b => //=.
@@ -277,9 +277,9 @@ Lemma map_keep_only {A B : Type} (f : A -> B) l tokeep :
   map f (keep_only l tokeep) = keep_only (map f l) tokeep.
 Proof. by elim: tokeep l => // b tokeep ih [ | x l] //=; case: b; rewrite /= ih. Qed.
 
-Lemma get_var_is_eq_on {sm : SemMode} wdb X (xs : seq var_i) vm1 vm2 :
+Lemma get_var_is_eq_on {sm : SemMode} (wdb : enforce_defined_variables) X (xs : seq var_i) vm1 vm2 :
   Sv.Subset (vars_l xs) X -> eq_on (sm := sm) X vm1 vm2 ->
-  get_var_is wdb vm1 xs = get_var_is wdb vm2 xs.
+  get_var_is vm1 xs = get_var_is vm2 xs.
 Proof using ep sip spp.
 move=> hsub heq; elim: xs hsub => //= x xs ih hsub.
 rewrite (get_var_eq_on _ _ heq) ?ih //; SvD.fsetdec.
@@ -295,17 +295,17 @@ Section KEEP.
 Context {sm : SemMode} (gd : glob_decls) (R : Sv.t -> estate -> estate -> Prop).
 Hypothesis R_sub : forall X X' s t, Sv.Subset X' X -> R X s t -> R X' s t.
 Hypothesis R_write : forall X x v s t s',
-  Sv.Subset (read_rv x) X -> R X s t -> write_lval true gd x v s = ok s' ->
-  exists2 t', write_lval true gd x v t = ok t' & R (Sv.union (vrv x) X) s' t'.
+  Sv.Subset (read_rv x) X -> R X s t -> write_lval (wdb := true) gd x v s = ok s' ->
+  exists2 t', write_lval (wdb := true) gd x v t = ok t' & R (Sv.union (vrv x) X) s' t'.
 Hypothesis R_dead : forall X x v s t s',
   disjoint X (vrv x) -> ~~ lv_write_mem x -> R X s t ->
-  write_lval true gd x v s = ok s' -> R X s' t.
+  write_lval (wdb := true) gd x v s = ok s' -> R X s' t.
 
 Lemma check_keep_onlyP tokeep xs I O xs' vs s t s' :
   check_keep_only xs tokeep O = ok (I, xs') ->
   R I s t ->
-  write_lvals true gd s xs vs = ok s' ->
-  exists2 t', write_lvals true gd t xs' (keep_only vs tokeep) = ok t' & R O s' t'.
+  write_lvals (wdb := true) gd s xs vs = ok s' ->
+  exists2 t', write_lvals (wdb := true) gd t xs' (keep_only vs tokeep) = ok t' & R O s' t'.
 Proof using sip R_dead R_sub R_write.
 elim: tokeep xs xs' I vs s t => [ | b tokeep ih] [ | x xs] //= xs' I [ | v vs] s t //.
 + by move=> [<- <-] hR [<-]; exists t.
@@ -326,7 +326,7 @@ End KEEP.
 
 Lemma st_eq_on_dead gd X x v s t s' :
   disjoint X (vrv x) -> ~~ lv_write_mem x -> st_eq_on X s t ->
-  write_lval true gd x v s = ok s' -> st_eq_on X s' t.
+  write_lval (wdb := true) gd x v s = ok s' -> st_eq_on X s' t.
 Proof using sip.
 move=> hd hnm [hscs hmem hvm] hw; split.
 + by rewrite -(lv_write_scsP hw).
@@ -345,8 +345,8 @@ by move=> z hz; rewrite hget -hvm //; case: Sv.mem.
 Qed.
 
 Lemma st_eq_on_write gd X x v s t s' :
-  Sv.Subset (read_rv x) X -> st_eq_on X s t -> write_lval true gd x v s = ok s' ->
-  exists2 t', write_lval true gd x v t = ok t' & st_eq_on (Sv.union (vrv x) X) s' t'.
+  Sv.Subset (read_rv x) X -> st_eq_on X s t -> write_lval (wdb := true) gd x v s = ok s' ->
+  exists2 t', write_lval (wdb := true) gd x v t = ok t' & st_eq_on (Sv.union (vrv x) X) s' t'.
 Proof using sip.
 move=> hsub [hscs hmem hvm] hw.
 have [vm2 hw2 hvm2] := write_lval_eq_on hsub hw hvm.
@@ -388,10 +388,10 @@ Proof. by move=> hsub [h1 h2]; split; [apply: eq_onI h1 | move=> x hx; apply: h2
 Lemma st_dc_sub X X' t s : Sv.Subset X' X -> st_dc X t s -> st_dc X' t s.
 Proof. by move=> hsub; apply: st_rel_weaken => ??; apply: vm_dc_sub. Qed.
 
-Lemma write_lval_same {sm : SemMode} wdb gd x v a a' c :
+Lemma write_lval_same {sm : SemMode} (wdb : enforce_defined_variables) gd x v a a' c :
   escs a = escs c -> emem a = emem c -> eq_on (sm := sm) (read_rv x) (evm a) (evm c) ->
-  write_lval wdb gd x v a = ok a' ->
-  exists2 c', write_lval wdb gd x v c = ok c' &
+  write_lval gd x v a = ok a' ->
+  exists2 c', write_lval gd x v c = ok c' &
     [/\ escs a' = escs c', emem a' = emem c' & evm a' =[vrv x] evm c'].
 Proof.
 move=> hscs hmem heq hw.
@@ -410,20 +410,20 @@ move=> [h1 h2] he1 he2 hW; split => y hy; case: (Sv_memP y W) => hyW.
 by rewrite /is_var_init -(he1 y hyW) -(he2 y hyW); apply: h2; SvD.fsetdec.
 Qed.
 
-Lemma st_dc_write {sm : SemMode} wdb gd X x v t s t' :
+Lemma st_dc_write {sm : SemMode} (wdb : enforce_defined_variables) gd X x v t s t' :
   is_total (sm := sm) -> Sv.Subset (read_rv x) X -> st_dc X t s ->
-  write_lval (sm := sm) wdb gd x v t = ok t' ->
-  exists2 s', write_lval (sm := sm) wdb gd x v s = ok s' & st_dc (Sv.union (vrv x) X) t' s'.
+  write_lval (sm := sm) gd x v t = ok t' ->
+  exists2 s', write_lval (sm := sm) gd x v s = ok s' & st_dc (Sv.union (vrv x) X) t' s'.
 Proof using ep sip spp.
 move=> hsm hsub [hscs hmem [heq hinit]] hw.
 have [s' hw' [h1 h2 h3]] := write_lval_same hscs hmem (eq_on_total_sm hsm (eq_onI hsub heq)) hw.
 by exists s' => //; split => //; apply: vm_dc_union (conj heq hinit) (vrvP hw) (vrvP hw') h3.
 Qed.
 
-Lemma st_dc_write_rev {sm : SemMode} wdb gd X x v t s s' :
+Lemma st_dc_write_rev {sm : SemMode} (wdb : enforce_defined_variables) gd X x v t s s' :
   is_total (sm := sm) -> Sv.Subset (read_rv x) X -> st_dc X t s ->
-  write_lval (sm := sm) wdb gd x v s = ok s' ->
-  exists2 t', write_lval (sm := sm) wdb gd x v t = ok t' & st_dc (Sv.union (vrv x) X) t' s'.
+  write_lval (sm := sm) gd x v s = ok s' ->
+  exists2 t', write_lval (sm := sm) gd x v t = ok t' & st_dc (Sv.union (vrv x) X) t' s'.
 Proof using ep sip spp.
 move=> hsm hsub [hscs hmem [heq hinit]] hw.
 have [t' hw' [h1 h2 h3]] :=
@@ -432,10 +432,10 @@ exists t' => //; split => //; apply: vm_dc_union (conj heq hinit) (vrvP hw') (vr
 by move=> y hy; rewrite h3.
 Qed.
 
-Lemma st_dc_writes {sm : SemMode} wdb gd X xs vs t s t' :
+Lemma st_dc_writes {sm : SemMode} (wdb : enforce_defined_variables) gd X xs vs t s t' :
   is_total (sm := sm) -> Sv.Subset (read_rvs xs) X -> st_dc X t s ->
-  write_lvals (sm := sm) wdb gd t xs vs = ok t' ->
-  exists2 s', write_lvals (sm := sm) wdb gd s xs vs = ok s' & st_dc (Sv.union (vrvs xs) X) t' s'.
+  write_lvals (sm := sm) gd t xs vs = ok t' ->
+  exists2 s', write_lvals (sm := sm) gd s xs vs = ok s' & st_dc (Sv.union (vrvs xs) X) t' s'.
 Proof using ep sip spp.
 move=> hsm; elim: xs vs X t s => [ | x xs ih] [ | v vs] //= X t s.
 + by move=> _ h [<-]; exists s => //; apply: st_dc_sub h; SvD.fsetdec.
@@ -445,9 +445,9 @@ have [ | s' -> h'] := ih _ _ _ _ _ h1 hws; first by SvD.fsetdec.
 by exists s' => //; apply: st_dc_sub h'; rewrite vrvs_cons; SvD.fsetdec.
 Qed.
 
-Lemma st_dc_deads {sm : SemMode} wdb gd X xs vs t s s' :
+Lemma st_dc_deads {sm : SemMode} (wdb : enforce_defined_variables) gd X xs vs t s s' :
   disjoint X (vrvs xs) -> ~~ has lv_write_mem xs -> st_dc X t s ->
-  write_lvals (sm := sm) wdb gd s xs vs = ok s' -> st_dc X t s'.
+  write_lvals (sm := sm) gd s xs vs = ok s' -> st_dc X t s'.
 Proof using ep sip spp.
 move=> hd hnm [hscs hmem [heq hinit]] /(write_lvals_dead hnm) [h1 h2 hex].
 have hX : forall y, Sv.In y X -> ~ Sv.In y (vrvs xs).
@@ -457,9 +457,9 @@ split; [by rewrite h1 | by rewrite h2 | split] => y hy.
 by rewrite /is_var_init -(hex y (hX _ hy)); apply: hinit.
 Qed.
 
-Lemma st_dc_dead {sm : SemMode} wdb gd X x v t s s' :
+Lemma st_dc_dead {sm : SemMode} (wdb : enforce_defined_variables) gd X x v t s s' :
   disjoint X (vrv x) -> ~~ lv_write_mem x -> st_dc X t s ->
-  write_lval (sm := sm) wdb gd x v s = ok s' -> st_dc X t s'.
+  write_lval (sm := sm) gd x v s = ok s' -> st_dc X t s'.
 Proof using ep sip spp.
 move=> hd hnm h hw; apply: (st_dc_deads (wdb := wdb) (gd := gd) (xs := [:: x]) (vs := [:: v])) h _.
 + by rewrite /vrvs /= -/(vrv x).
@@ -473,7 +473,7 @@ Lemma st_dc_nop {sm : SemMode} (pp : uprog) X x tg ty e t s s' :
 Proof.
 move=> hsm hnop [hscs hmem [heq hinit]] /(sem_assgn_nop hnop) [h1 h2 hget].
 split; [by rewrite h1 | by rewrite h2 | split] => y hy.
-+ rewrite heq // [RHS]Vm.get_modeE hget; case: Sv.mem; last by rewrite -Vm.get_modeE.
++ rewrite heq // [RHS]Vm.getE hget; case: Sv.mem; last by rewrite -Vm.getE.
   by rewrite (get_total_sm _ _ hsm) get_total_defined.
 rewrite /is_var_init hget; case: Sv.mem; last by apply: hinit.
 by rewrite (get_total_sm _ _ hsm) get_total_defined.
@@ -887,7 +887,7 @@ split => //=.
 move=> t' s' fr1 [hscs hmem [heq _]]; rewrite /finalize_funcall /=.
 t_xrbindP => vres1 hget1 vres1' htr1 <-.
 have hgv : forall vm (xs : seq var_i),
-  get_var_is (sm := sm) true vm xs = get_var_is (sm := total) true vm xs.
+  get_var_is (sm := sm) (wdb := true) vm xs = get_var_is (sm := total) (wdb := true) vm xs.
 + move=> vm; elim => //= x xs ->.
   by rewrite (get_var_is_totalE (sm1 := sm) (sm2 := total)) ?hsm.
 move: (hres s'); rewrite -hgv.

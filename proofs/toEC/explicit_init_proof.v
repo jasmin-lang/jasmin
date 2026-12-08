@@ -489,7 +489,7 @@ split.
   subst z; have [/negbTE -> ?] := hdef hz; subst m.
   move: hs1 hs2 => /set_varP [_ htm ->] /set_varP [_ htv ->].
   rewrite Vm.setP_eq; have /= <- := vm_truncate_val_defined htv.
-  by rewrite Vm.get_modeE Vm.setP_eq (mask_type hx) (negbTE hz).
+  by rewrite Vm.getE Vm.setP_eq (mask_type hx) (negbTE hz).
 move=> z hzU; case: (x =P z) => [? | hne]; last first.
 - rewrite -(get_total_eq_ex (z := mask z) hz1); last by move=> /SvD.F.singleton_iff /(mask_inj hx hzU).
   by rewrite -hz2; [apply: har | move=> /SvD.F.singleton_iff].
@@ -497,7 +497,7 @@ subst z; case hxa: (is_arr_var x); last first.
 - by move=> i; rewrite is_initbv_scalar ?is_initv_scalar ?(is_arr_var_mask hx) ?hxa.
 rewrite (set_var_arr_get hs2 hxa) Vm.get_totalE.
 - by rewrite (set_var_arr_get hs1) // (is_arr_var_mask hx).
-move: hxa => /is_aarrP [ws [len hty]]; have := Vm.getP vm1' (mask x).
+move: hxa => /is_aarrP [ws [len hty]]; have := Vm.getP (sm := partial) vm1' (mask x).
 by rewrite (mask_type hx) /is_arr_var hty /= => /compat_valEl [? ->].
 Qed.
 
@@ -621,7 +621,7 @@ split => z hzU.
   subst z; rewrite /SvD.F.eqb; case: SvD.F.eq_dec => //= _; rewrite andbF.
   move: hx; rewrite (negbTE hz) => ?; subst m.
   move: hs1 => /set_varP [_ htm ->].
-  by rewrite Vm.get_modeE Vm.setP_eq (mask_type hxU) (negbTE hz).
+  by rewrite Vm.getE Vm.setP_eq (mask_type hxU) (negbTE hz).
 case: (x =P z) => [? | hne]; last first.
 - rewrite -(get_total_eq_ex (z := mask z) hz1); first by apply: har.
   by move=> /SvD.F.singleton_iff /(mask_inj hxU hzU).
@@ -631,7 +631,7 @@ by rewrite get_total_arr // (set_var_arr_get hs1).
 Qed.
 (* Writing a mask leaves the variables of the program untouched. *)
 Lemma prog_eq_set_mask x m a a' c :
-  Sv.In x pvars -> set_var true a (mask x) m = ok a' -> prog_eq a c -> prog_eq a' c.
+  Sv.In x pvars -> set_var (wdb := true) a (mask x) m = ok a' -> prog_eq a c -> prog_eq a' c.
 Proof using explicit_init_ok spp.
 move=> hx /set_var_eq_ex hz h y hy; rewrite -(get_total_eq_ex hz); first by apply: h.
 by move=> /SvD.F.singleton_iff hm; apply: (mask_fresh hx); rewrite hm.
@@ -858,11 +858,11 @@ Qed.
 (* The mask of an array expression has the type of the expression. *)
 Lemma mask_of_type s e v m :
   is_arr_expr e -> no_mask (read_e e) ->
-  sem_pexpr (sm := total) true gd s e = ok v ->
-  sem_pexpr (sm := total) true gd s (mask_of e) = ok m ->
+  sem_pexpr (sm := total) (wdb := true) gd s e = ok v ->
+  sem_pexpr (sm := total) (wdb := true) gd s (mask_of e) = ok m ->
   type_of_val m = type_of_val v.
 Proof using explicit_init_ok spp.
-have hpif : forall ty b e1 e2 m, sem_pexpr (sm := total) true gd s (Pif ty b e1 e2) = ok m -> type_of_val m = eval_atype ty.
+have hpif : forall ty b e1 e2 m, sem_pexpr (sm := total) (wdb := true) gd s (Pif ty b e1 e2) = ok m -> type_of_val m = eval_atype ty.
 - move=> ty b e1 e2 m0 /=; t_xrbindP => > _ _ > _ /truncate_val_has_type h1 > _ /truncate_val_has_type h2 <-.
   by case: ifP.
 case: e => //=.
@@ -1239,7 +1239,7 @@ Qed.
 Lemma arr_mask_writeP ii ws len lv me s0 s1 :
   esem (sm := total_init) pm ev [:: set_arr_mask mask ii ws len lv me] s0 = ok s1 ->
   no_mask (vrv lv) ->
-  exists m m', [/\ sem_pexpr (sm := total) true gd s0 me = ok m,
+  exists m m', [/\ sem_pexpr (sm := total) (wdb := true) gd s0 me = ok m,
     truncate_val (carr (arr_size ws len)) m = ok m',
     write_lval (sm := total) (wdb := true) gd (mask_lv lv) m' s0 = ok s1,
     [/\ escs s1 = escs s0, emem s1 = emem s0 & forall vm, prog_eq (evm s0) vm -> prog_eq (evm s1) vm] &
@@ -1561,8 +1561,8 @@ Qed.
 
 Lemma write_vars_mask X xs vs1 vs2 s1 s1' s2 :
   mask_st_ex X s1 s2 -> no_mask (vars_l xs) -> mask_vals vs1 vs2 ->
-  write_vars true (List.flat_map (with_mask_x mask) xs) vs1 s1 = ok s1' ->
-  exists2 s2', write_vars true xs vs2 s2 = ok s2' & mask_st_ex (Sv.union (vars_l xs) X) s1' s2'.
+  write_vars (wdb := true) (List.flat_map (with_mask_x mask) xs) vs1 s1 = ok s1' ->
+  exists2 s2', write_vars (wdb := true) xs vs2 s2 = ok s2' & mask_st_ex (Sv.union (vars_l xs) X) s1' s2'.
 Proof using asm_op ep explicit_init_ok mask p sip spp syscall_state.
 elim: xs vs1 vs2 X s1 s2 => [ | x xs ih] vs1 vs2 X s1 s2 hst hX hv /=.
 - by case: hv => //= [[<-]]; exists s2.
@@ -1648,8 +1648,8 @@ Qed.
 Lemma same_write_step X lv v a a1 c :
   mask_st_ex X a c -> no_mask (vars_lval lv) -> is_defined v ->
   (if lv is Lvar x then ~~ is_arr_var x else if lv is Lnone _ _ then true else false) ->
-  write_lval (sm := total) true gd lv v a = ok a1 ->
-  exists2 c1, write_lval (sm := total) true gd lv v c = ok c1 & mask_st_ex (Sv.union (vrv lv) X) a1 c1.
+  write_lval (sm := total) (wdb := true) gd lv v a = ok a1 ->
+  exists2 c1, write_lval (sm := total) (wdb := true) gd lv v c = ok c1 & mask_st_ex (Sv.union (vrv lv) X) a1 c1.
 Proof using explicit_init_ok spp.
 move=> [hscs hmem [hp hinv]] hX hdef hlv hw.
 have [c1 hw2 [hsa hma hpa]] := prog_eq_write_lval hp hscs hmem hX hw.
@@ -1667,9 +1667,9 @@ Qed.
 (* An array result of a call followed by its mask. *)
 Lemma mask_write_step X (x : var_i) len (t tm : WArray.array len) a a1 a2 c :
   mask_st_ex X a c -> Sv.In x pvars -> arr_mask_of t tm ->
-  write_var true x (Varr t) a = ok a1 ->
-  write_var true (mask_v x) (Varr tm) a1 = ok a2 ->
-  exists2 c1, write_var true x (Varr t) c = ok c1 & mask_st_ex X a2 c1.
+  write_var (wdb := true) x (Varr t) a = ok a1 ->
+  write_var (wdb := true) (mask_v x) (Varr tm) a1 = ok a2 ->
+  exists2 c1, write_var (wdb := true) x (Varr t) c = ok c1 & mask_st_ex X a2 c1.
 Proof using explicit_init_ok spp.
 move=> [hscs hmem [hp hinv]] hx htm.
 rewrite /write_var; t_xrbindP => vm0 hs0 <- vm1 hs1 <-.
@@ -1753,8 +1753,8 @@ Qed.
 (* The arguments of a call: an array is followed by its mask. *)
 Lemma with_mask_esP X s1 s2 es vs1 :
   mask_st_ex X s1 s2 -> no_mask (read_es es) ->
-  sem_pexprs (sm := total) true gd s1 (List.flat_map (with_mask_e mask) es) = ok vs1 ->
-  exists2 vs2, sem_pexprs (sm := total) true gd s2 es = ok vs2 & mask_vals vs1 vs2.
+  sem_pexprs (sm := total) (wdb := true) gd s1 (List.flat_map (with_mask_e mask) es) = ok vs1 ->
+  exists2 vs2, sem_pexprs (sm := total) (wdb := true) gd s2 es = ok vs2 & mask_vals vs1 vs2.
 Proof using explicit_init_ok spp.
 move=> hst; elim: es vs1 => [ | e es ih] vs1 hX /=.
 - by move=> [<-]; exists [::] => //; constructor.
@@ -1817,9 +1817,9 @@ Qed.
 Lemma mask_vm_init : mask_vm Sv.empty Vm.init Vm.init.
 Proof using explicit_init_ok spp.
 split => //; split => x hxU.
-- move=> hx; rewrite SvD.F.empty_b (Vm.get_modeE (sm := total) Vm.init (mask x)) Vm.initP (mask_type hxU) (negbTE hx) /=.
+- move=> hx; rewrite SvD.F.empty_b (Vm.getE (sm := total) Vm.init (mask x)) Vm.initP (mask_type hxU) (negbTE hx) /=.
   by rewrite Vm.initP; move: hx; rewrite /is_arr_var; case: (vtype x).
-move=> i; rewrite (Vm.get_modeE (sm := total) Vm.init (mask x)) !Vm.initP (mask_type hxU).
+move=> i; rewrite (Vm.getE (sm := total) Vm.init (mask x)) !Vm.initP (mask_type hxU).
 by rewrite /is_arr_var; case: (vtype x).
 Qed.
 
@@ -1936,8 +1936,8 @@ Qed.
 (* The results of a function: an array is followed by its mask. *)
 Lemma get_var_is_mask X xs vm1 vm2 vs1 :
   mask_vm X vm1 vm2 -> no_mask (vars_l xs) ->
-  get_var_is (sm := total) true vm1 (List.flat_map (with_mask_x mask) xs) = ok vs1 ->
-  exists2 vs2, get_var_is (sm := total) true vm2 xs = ok vs2 & mask_vals vs1 vs2.
+  get_var_is (sm := total) (wdb := true) vm1 (List.flat_map (with_mask_x mask) xs) = ok vs1 ->
+  exists2 vs2, get_var_is (sm := total) (wdb := true) vm2 xs = ok vs2 & mask_vals vs1 vs2.
 Proof using ep explicit_init_ok spp syscall_state.
 move=> hvm; elim: xs vs1 => [ | x xs ih] vs1 /= hX.
 - by move=> [<-]; exists [::] => //; constructor.
@@ -1948,7 +1948,7 @@ rewrite hgx /with_mask_x; case ha: (is_arr_var x) => /=; t_xrbindP.
 - move=> v hv _ m hm vs hvs <- <-; have [vs2 hvs2 hmv] := ih _ hXs hvs.
   move: hv hm; rewrite /get_var; t_xrbindP => _ <- _ <-.
   have hmo := mask_vm_self hvm hXx.
-  move: (Vm.getP_mode (sm := total) vm1 x) (Vm.getP_mode (sm := total) vm1 (mask x)) hmo.
+  move: (Vm.getP (sm := total) vm1 x) (Vm.getP (sm := total) vm1 (mask x)) hmo.
   rewrite (mask_type hXx); move: ha; rewrite /is_arr_var; case: (vtype x) => //= ws len _.
   move=> /compat_valEl [t ->] /compat_valEl [tm ->] hmo /=.
   by exists (Varr t :: vs2); [rewrite hvs2 | constructor].
@@ -2038,8 +2038,8 @@ Qed.
 (* The counter of a loop: a defined integer, written alike on both sides; its
    mask is written at the start of the body. *)
 Lemma for_writeP (x : var_i) i s1 s2 s1' :
-  mask_st s1 s2 -> Sv.In x pvars -> write_var true x (Vint i) s1 = ok s1' ->
-  exists2 s2', write_var true x (Vint i) s2 = ok s2' &
+  mask_st s1 s2 -> Sv.In x pvars -> write_var (wdb := true) x (Vint i) s1 = ok s1' ->
+  exists2 s2', write_var (wdb := true) x (Vint i) s2 = ok s2' &
     mask_st_ex (Sv.add x Sv.empty) s1' s2'.
 Proof using asm_op explicit_init_ok p sip spp.
 move=> hst hx hw.
@@ -2094,10 +2094,10 @@ Qed.
    of the same type when one of them is an array. *)
 Lemma mask_of_arrP s len e lo n :
   no_mask (read_e e) -> check_arr_init gd (PappN_safety (Ois_arr_init len) [:: e; lo; n]) ->
-  match sem_pexpr (sm := total) true gd s e with
-  | Ok v => exists2 m, sem_pexpr (sm := total) true gd s (mask_of e) = ok m &
+  match sem_pexpr (sm := total) (wdb := true) gd s e with
+  | Ok v => exists2 m, sem_pexpr (sm := total) (wdb := true) gd s (mask_of e) = ok m &
       (is_carr (type_of_val v) || is_carr (type_of_val m) -> type_of_val m = type_of_val v)
-  | Error err => sem_pexpr (sm := total) true gd s (mask_of e) = Error err
+  | Error err => sem_pexpr (sm := total) (wdb := true) gd s (mask_of e) = Error err
   end.
 Proof using explicit_init_ok spp.
 move=> hX; case: e hX => // [x | aa ws alen x i] hX /= hx.
@@ -2132,7 +2132,7 @@ have /is_aarrP [ws' [len' hty]] := hxa.
 move: htv htm; rewrite hty /=.
 case: v hv => //= [n0 t | ty hty0] hv htv; last by subst ty.
 case: m hm => //= [n1 tm | ty' hty1] hm htm; last by subst ty'.
-by case: (Let x := sem_pexpr true gd s i in to_int x) => //= z; eexists.
+by case: (Let x := sem_pexpr (wdb := true) gd s i in to_int x) => //= z; eexists.
 Qed.
 
 (* The test of the initialisation of an array evaluates on its mask as on the
@@ -2145,7 +2145,7 @@ Lemma arr_init_aE X s1 s2 len e lo n :
 Proof using explicit_init_ok spp.
 move=> hst hXs hc; have [hscs hmem hvm] := hst.
 have hsame : forall e0, no_mask (read_e e0) ->
-    sem_pexpr (sm := total) true gd s2 e0 = sem_pexpr (sm := total) true gd s1 e0.
+    sem_pexpr (sm := total) (wdb := true) gd s2 e0 = sem_pexpr (sm := total) (wdb := true) gd s1 e0.
 - by move=> e0 h0; symmetry; apply: prog_eq_sem_pexpr => //; exact: hvm.1.
 have hXe : no_mask (read_e e) by apply: no_maskI hXs; rewrite !read_es_cons; SvD.fsetdec.
 have hXl : no_mask (read_e lo) by apply: no_maskI hXs; rewrite !read_es_cons; SvD.fsetdec.
@@ -2153,10 +2153,10 @@ have hXn : no_mask (read_e n) by apply: no_maskI hXs; rewrite !read_es_cons; SvD
 simpl sem_eassert.
 rewrite (hsame e hXe) (hsame lo hXl) (hsame n hXn).
 have := mask_of_arrP s1 hXe hc.
-case hv: (sem_pexpr (sm := total) true gd s1 e) => [v | err] /=; last by move=> ->.
+case hv: (sem_pexpr (sm := total) (wdb := true) gd s1 e) => [v | err] /=; last by move=> ->.
 move=> [m hm hty]; rewrite hm /=.
-case: (sem_pexpr (sm := total) true gd s1 lo) => [vl | ?] //=.
-case: (sem_pexpr (sm := total) true gd s1 n) => [vn | ?] //=.
+case: (sem_pexpr (sm := total) (wdb := true) gd s1 lo) => [vl | ?] //=.
+case: (sem_pexpr (sm := total) (wdb := true) gd s1 n) => [vn | ?] //=.
 apply: barr_init_arr_initV hty _.
 exact: mask_ofP hXe (fun y hy => mask_vm_self hvm hy) hv hm.
 Qed.
@@ -2169,11 +2169,11 @@ Lemma explicit_init_aE s1 s2 a :
 Proof using explicit_init_ok spp.
 move=> hst; have [hscs hmem hvm] := hst.
 have hs : forall e0, no_mask (read_e e0) ->
-    sem_pexpr (sm := total) true gd s1 e0 = sem_pexpr (sm := total) true gd s2 e0.
+    sem_pexpr (sm := total) (wdb := true) gd s1 e0 = sem_pexpr (sm := total) (wdb := true) gd s2 e0.
 - by move=> e0 h0; apply: prog_eq_sem_pexpr => //; exact: hvm.1.
 elim: a => [e | o es | x | e1 e2 | a1 ih1 a2 ih2] hX hc.
 - by rewrite /= hs.
-- have heqs : mapM (sem_pexpr (sm := total) true gd s1) es = mapM (sem_pexpr (sm := total) true gd s2) es.
+- have heqs : mapM (sem_pexpr (sm := total) (wdb := true) gd s1) es = mapM (sem_pexpr (sm := total) (wdb := true) gd s2) es.
   + by apply: (prog_eq_sem_pexprs (sm2 := total)) hvm.1 hmem.
   have hunch : forall o', sem_eassert gd s1 (PappN_safety o' es) = sem_eassert gd s2 (PappN_safety o' es).
   + by move=> o'; rewrite /= heqs.
