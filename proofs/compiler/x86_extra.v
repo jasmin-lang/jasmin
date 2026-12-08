@@ -63,8 +63,29 @@ HB.instance Definition _ := hasDecEq.Build x86_extra_op x86_extra_op_eqb_OK.
 
 Local Notation E n := (ADExplicit n ACR_any).
 
+(* The instructions that need a CPUID flag among those an extra operator is
+   assembled into (see [assemble_extra]). *)
+Definition x86_extra_op_instrs (o : x86_extra_op) : seq x86_op :=
+  match o with
+  | Oset0 sz => if (sz <= U64)%CMP then [::] else [:: VPXOR sz]
+  | Oconcat128 => [:: VINSERTI128]
+  | Ox86MULX sz | Ox86MULX_hi sz => [:: MULX_lo_hi sz]
+  | Ox86SLHprotect Normal ws =>
+      if (ws <= Uptr)%CMP then [::]
+      else VPINSR VE64 :: (if ws == U256 then [:: VINSERTI128] else [::]) ++ [:: VPOR ws]
+  | Ox86MOVZX32 | Ox86SLHinit | Ox86SLHupdate | Ox86SLHmove
+  | Ox86SLHprotect Extra _ => [::]
+  end.
+
 Section Section.
-Context {atoI : arch_toIdent}.
+Context {cpu : x86_cpu} {atoI : arch_toIdent}.
+
+(* The processor has all the instructions of [l]. *)
+Definition x86_ops_valid (l : seq x86_op) : bool :=
+  all (fun o => all cpu_has (x86_op_cpuid o)) l.
+
+Definition slh_protect_large_valid (ws : wsize) : bool :=
+  x86_ops_valid (x86_extra_op_instrs (Ox86SLHprotect Normal ws)).
 
 Definition Oset0_instr sz  :=
   if (sz <= U64)%CMP then
@@ -81,7 +102,7 @@ Definition Oset0_instr sz  :=
              [::] [::]
              (map atype_of_ltype (w_ty sz)) [::E 0]
              (0%w: word sz)
-             [:: IBool true] true DOIT.
+             [:: IBool true] (x86_ops_valid (x86_extra_op_instrs (Oset0 sz))) DOIT.
 
 Definition Oconcat128_instr :=
   mk_instr_desc_safe (pp_s "concat_2u128")
@@ -89,7 +110,7 @@ Definition Oconcat128_instr :=
            [:: aword U256] [:: E 0]
            (λ h l : u128, make_vec U256 [::l;h])
            [:: IBool true]
-           true DOIT.
+           (x86_ops_valid (x86_extra_op_instrs Oconcat128)) DOIT.
 
 Definition Ox86MOVZX32_instr :=
   mk_instr_desc_safe (pp_s "MOVZX32")
@@ -109,7 +130,7 @@ Definition Ox86MULX_instr sz :=
         [:: aword sz; aword sz] [:: E 0; E 1] (* hi, lo *)
         (@x86_MULX sz)
         [:: IBool true; IBool true]
-        (size_32_64 sz) DOIT.
+        (size_32_64 sz && x86_ops_valid (x86_extra_op_instrs (Ox86MULX sz))) DOIT.
 
 Definition x86_MULX_hi sz (v1 v2: word sz) : tpl (w_ty sz) :=
   wmulhu v1 v2.
@@ -121,7 +142,7 @@ Definition Ox86MULX_hi_instr sz :=
         [:: aword sz] [:: E 0]
         (@x86_MULX_hi sz)
         [:: IBool true]
-        (size_32_64 sz) DOIT.
+        (size_32_64 sz && x86_ops_valid (x86_extra_op_instrs (Ox86MULX_hi sz))) DOIT.
 
 
 Definition Ox86SLHinit_str := append "Ox86_" SLHinit_str.
@@ -205,7 +226,7 @@ Definition Ox86SLHprotect_instr rk :=
                   [:: E 2; E 0]
                   (@se_protect_large_sem ws)
                   [:: IBool true; IBool true]
-                  (Uptr < ws)%CMP DOIT.
+                  ((Uptr < ws)%CMP && slh_protect_large_valid ws) DOIT.
 
 Definition get_instr_desc o :=
   match o with

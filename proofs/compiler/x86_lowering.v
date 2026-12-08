@@ -11,7 +11,7 @@ Require Import x86_decl x86_instr_decl x86_extra.
 
 Section Section.
 
-Context {atoI : arch_toIdent}.
+Context {cpu : x86_cpu} {atoI : arch_toIdent}.
 
 Definition is_regx_e (e:pexpr) := 
   if e is Pvar x then is_regx x.(gv)
@@ -205,8 +205,8 @@ Definition check_signed_range (m: option wsize) sz' (n: Z) : bool :=
       if h <=? z then z <? -h else false)%Z
   else false.
 
-(* x =(ty) e *)
-Definition lower_cassgn_classify ty e x : lower_cassgn_t :=
+(* x =(ty) e, whatever the processor *)
+Definition lower_cassgn_classify_base ty e x : lower_cassgn_t :=
   let chk (b: bool) r := if b then r else LowerAssgn in
   let kb b sz := chk (b && convertible (aword sz) ty) in
   let k8 sz := kb (sz ≤ U64)%CMP sz in
@@ -385,6 +385,22 @@ Definition lower_cassgn_classify ty e x : lower_cassgn_t :=
 
   | _ => LowerAssgn
   end.
+
+(* The operator of a classification is valid on the processor. *)
+Definition lower_cassgn_valid (l : lower_cassgn_t) : bool :=
+  match l with
+  | LowerCopn o _ | LowerInc o _ | LowerFopn _ o _ _ | LowerDiscardFlags _ o _
+  | LowerDivMod _ _ _ o _ _ =>
+      i_valid (sopn.get_instr_desc o)
+  | LowerConcat _ _ => i_valid (sopn.get_instr_desc (Oasm (ExtOp Oconcat128)))
+  | _ => true
+  end.
+
+(* x =(ty) e: an assignment whose instruction the processor does not have is
+   not lowered. *)
+Definition lower_cassgn_classify ty e x : lower_cassgn_t :=
+  let l := lower_cassgn_classify_base ty e x in
+  if lower_cassgn_valid l then l else LowerAssgn.
 
 (* TODO: other sizes than U64 *)
 Variant opn_5flags_cases_t : Type :=

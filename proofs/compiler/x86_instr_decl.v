@@ -42,6 +42,7 @@ Variant x86_op : Type :=
 | LZCNT  of wsize             (* number of leading zero *)
 | TZCNT  of wsize             (* number of trailing zero *)
 | BSR    of wsize             (* bit scan reverse *)
+| BSF    of wsize             (* bit scan forward *)
 
   (* Flag *)
 | SETcc                           (* Set byte on condition *)
@@ -978,6 +979,26 @@ Definition Ox86_BSR_instr :=
        (pp_iname "bsr" sz) (x86_BSR_wf sz)
 
   , ("BSR"%string, prim_16_64 BSR)).
+
+(* The index of the least significant bit set, i.e., TZCNT on a non-zero
+   argument. *)
+Definition x86_BSF_t sz (w: word sz) : sem_ltuple_t (b5w_ty sz) :=
+  flags_w ((:: undefined_flag, undefined_flag, undefined_flag, undefined_flag & false) : sem_ltuple_t b5_ty)
+    (trailing_zero w).
+
+(* BSF, like BSR, is safe only on a non-zero argument. *)
+Definition Ox86_BSF_instr :=
+  (fun sz =>
+     mk_instr
+       (pp_sz "BSF" sz)
+       [:: lword sz ] (b5w_ty sz) [:: Eu 1 ] (implicit_flags ++ [:: Ea 0 ])
+       (reg_msb_flag sz)
+       (@x86_BSF_t sz) init_bsr
+       [:: r_rm ] 2
+       [:: sc_not_zero sz 0 ] ErrArith (size_16_64 sz) NOT_DOIT
+       (pp_iname "bsf" sz) (x86_BSR_wf sz)
+
+  , ("BSF"%string, prim_16_64 BSF)).
 
 Definition check_setcc := [:: [::c; rm]].
 
@@ -2200,7 +2221,8 @@ Definition Ox86_SHA256MSG2_instr :=
 
 (* -------------------------------------------------------------------------------------- *)
 
-Definition x86_instr_desc o : instr_desc_t :=
+(* The descriptors, whatever the processor. *)
+Definition x86_instr_desc_base o : instr_desc_t :=
   match o with
   | MOV sz             => Ox86_MOV_instr.1 sz
   | MOVSX sz sz'       => Ox86_MOVSX_instr.1 sz sz'
@@ -2233,6 +2255,7 @@ Definition x86_instr_desc o : instr_desc_t :=
   | LZCNT sz           => Ox86_LZCNT_instr.1 sz
   | TZCNT sz           => Ox86_TZCNT_instr.1 sz
   | BSR sz             => Ox86_BSR_instr.1 sz
+  | BSF sz             => Ox86_BSF_instr.1 sz
   | SETcc              => Ox86_SETcc_instr.1
   | BT sz              => Ox86_BT_instr.1 sz
   | CLC                => Ox86_CLC_instr.1
@@ -2357,6 +2380,96 @@ Definition x86_instr_desc o : instr_desc_t :=
   end.
 
 (* -------------------------------------------------------------------- *)
+(* The CPUID flags that an instruction needs (see x86_cpuid_flag), from
+   the Intel manual. The instructions on vectors are VEX-encoded: those on
+   128 bits need AVX, and those on 256 bits need AVX2 when they compute on
+   integers. *)
+
+Definition avx_avx2 (sz : wsize) : seq x86_cpuid_flag :=
+  if sz == U256 then [:: CPUID_AVX2 ] else [:: CPUID_AVX ].
+
+Definition x86_op_cpuid (o : x86_op) : seq x86_cpuid_flag :=
+  match o with
+  | LZCNT _ => [:: CPUID_LZCNT ]
+  | TZCNT _ | ANDN _ => [:: CPUID_BMI1 ]
+  | RORX _ | SARX _ | SHRX _ | SHLX _ | MULX_lo_hi _ | PEXT _ | PDEP _ =>
+      [:: CPUID_BMI2 ]
+  | ADCX _ | ADOX _ => [:: CPUID_ADX ]
+  | POPCNT _ => [:: CPUID_POPCNT ]
+  | RDTSCP _ => [:: CPUID_RDTSCP ]
+
+  | VMOV _ | VMOVDQA _ | VMOVDQU _ | VPEXTR _ | VPINSR _ | VSHUFPS _
+  | VMOVSHDUP _ | VMOVSLDUP _ | VMOVLPD | VMOVHPD | VPTEST _ =>
+      [:: CPUID_AVX ]
+  | VPMOVSX _ _ _ sz | VPMOVZX _ _ _ sz
+  | VPAND sz | VPANDN sz | VPOR sz | VPXOR sz | VPADD _ sz | VPSUB _ sz
+  | VPAVG _ sz | VPMULL _ sz | VPMULH sz | VPMULHU sz | VPMULHRS sz
+  | VPMUL sz | VPMULU sz | VPSLL _ sz | VPSRL _ sz | VPSRA _ sz
+  | VPSLLDQ sz | VPSRLDQ sz | VPSHUFB sz | VPSHUFD sz | VPSHUFHW sz
+  | VPSHUFLW sz | VPACKUS _ sz | VPACKSS _ sz | VPALIGNR sz
+  | VPUNPCKH _ sz | VPUNPCKL _ sz | VPCMPEQ _ sz | VPCMPGT _ sz
+  | VPSIGN _ sz | VPMADDUBSW sz | VPMADDWD sz | VPMINU _ sz | VPMINS _ sz
+  | VPMAXU _ sz | VPMAXS _ sz | VPABS _ sz =>
+      avx_avx2 sz
+  (* vpblendd needs AVX2, vpblendw does not on 128 bits *)
+  | VPBLEND ve sz => if ve is VE32 then [:: CPUID_AVX2 ] else avx_avx2 sz
+  (* vpblendvb and vpmovmskb compute on integers, the others on floats *)
+  | BLENDV ve sz | MOVEMASK ve sz =>
+      if ve is VE8 then avx_avx2 sz else [:: CPUID_AVX ]
+  | VPSLLV _ _ | VPSRLV _ _ | VPBROADCAST _ _ | VBROADCASTI128
+  | VEXTRACTI128 | VINSERTI128 | VPERM2I128 | VPERMD | VPERMQ =>
+      [:: CPUID_AVX2 ]
+
+  | AESDEC | AESDECLAST | AESENC | AESENCLAST | AESIMC | AESKEYGENASSIST =>
+      [:: CPUID_AES ]
+  | VAESIMC | VAESKEYGENASSIST => [:: CPUID_AES; CPUID_AVX ]
+  | VAESDEC sz | VAESDECLAST sz | VAESENC sz | VAESENCLAST sz =>
+      if sz == U256 then [:: CPUID_VAES; CPUID_AVX ]
+      else [:: CPUID_AES; CPUID_AVX ]
+  | PCLMULQDQ => [:: CPUID_PCLMULQDQ ]
+  | VPCLMULQDQ sz =>
+      if sz == U256 then [:: CPUID_VPCLMULQDQ; CPUID_AVX ]
+      else [:: CPUID_PCLMULQDQ; CPUID_AVX ]
+  | SHA256RNDS2 | SHA256MSG1 | SHA256MSG2 => [:: CPUID_SHA ]
+
+  | _ => [::]
+  end.
+
+Section CPU.
+
+Context {cpu : x86_cpu}.
+
+(* The flags of [o] that the processor does not have. *)
+Definition x86_op_missing_cpuid (o : x86_op) : seq x86_cpuid_flag :=
+  [seq f <- x86_op_cpuid o | ~~ cpu_has f ].
+
+(* The descriptor of [o] on the processor: [o] is valid when the processor
+   has the flags it needs. *)
+Definition x86_instr_desc (o : x86_op) : instr_desc_t :=
+  let d := x86_instr_desc_base o in
+  {| id_valid      := d.(id_valid) && all cpu_has (x86_op_cpuid o);
+     id_msb_flag   := d.(id_msb_flag);
+     id_tin        := d.(id_tin);
+     id_in         := d.(id_in);
+     id_tout       := d.(id_tout);
+     id_out        := d.(id_out);
+     id_semi_total := d.(id_semi_total);
+     id_nargs      := d.(id_nargs);
+     id_args_kinds := d.(id_args_kinds);
+     id_eq_size    := d.(id_eq_size);
+     id_check_dest := d.(id_check_dest);
+     id_str_jas    := d.(id_str_jas);
+     id_safe       := d.(id_safe);
+     id_err        := d.(id_err);
+     id_init       := d.(id_init);
+     id_doit       := d.(id_doit);
+     id_pp_asm     := d.(id_pp_asm);
+     id_wf         := d.(id_wf);
+  |}.
+
+End CPU.
+
+(* -------------------------------------------------------------------- *)
 
 Definition x86_prim_string :=
  [::
@@ -2391,6 +2504,7 @@ Definition x86_prim_string :=
    Ox86_LZCNT_instr.2;
    Ox86_TZCNT_instr.2;
    Ox86_BSR_instr.2;
+   Ox86_BSF_instr.2;
    Ox86_SETcc_instr.2;
    Ox86_BT_instr.2;
    Ox86_CLC_instr.2;
@@ -2525,9 +2639,10 @@ Instance eqC_x86_op : eqTypeC x86_op :=
   { ceqP := x86_op_eqb_OK }.
 
 #[global]
-Instance x86_op_decl : asm_op_decl x86_op := {
+Instance x86_op_decl {cpu : x86_cpu} : asm_op_decl x86_op := {
    instr_desc_op  := x86_instr_desc;
    prim_string    := x86_prim_string;
 }.
 
-Definition x86_prog := @asm_prog register _ _ _ _ _ _ x86_op_decl.
+Definition x86_prog {cpu : x86_cpu} :=
+  @asm_prog register _ _ _ _ _ _ x86_op_decl.

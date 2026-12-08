@@ -328,6 +328,10 @@ and type asm_op = X86_instr_decl.x86_op
 
   open AsmSyntax
 
+  (* The descriptors, built once; their printing does not depend on the
+     processor. *)
+  let op_decl = X86_instr_decl.x86_op_decl X86_decl.x86_cpu_full
+
   let pp_imm (imm : Z.t) =
     Format.asprintf "%s%s" imm_pre (Z.to_string imm)
 
@@ -402,7 +406,7 @@ and type asm_op = X86_instr_decl.x86_op
     | Declassify_mem (len, a) ->
       declassify_mem x86_decl len a
     | AsmOp(op, args) ->
-      let id = instr_desc X86_decl.x86_decl X86_instr_decl.x86_op_decl (None, op) in
+      let id = instr_desc X86_decl.x86_decl op_decl (None, op) in
       let pp = id.id_pp_asm args in
       let name = pp_name_ext pp in
       [Instr(name, (pp_asm_args (pp_full_args pp)))]

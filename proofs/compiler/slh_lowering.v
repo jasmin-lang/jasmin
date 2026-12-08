@@ -81,9 +81,17 @@ Definition cond_uses_mem (ii : instr_info) e : pp_error_loc :=
     (pp_vbox [:: pp_s "Condition has a memory access:";
                  pp_e e]).
 
-Definition lowering_failed (ii : instr_info) : pp_error_loc :=
-  pp_user_error (Some ii) None
-    (pp_s "The architecture does not provides protection for selective speculative load hardening").
+(* Unlike the errors above, it does not depend on the program having been
+   checked first. *)
+Definition lowering_failed (ii : instr_info) : pp_error_loc := {|
+  pel_msg := pp_s "the architecture has no instruction for this operator with these arguments";
+  pel_fn := None;
+  pel_fi := None;
+  pel_ii := Some ii;
+  pel_vi := None;
+  pel_pass := Some pass;
+  pel_internal := false
+|}.
 
 Definition invalid_type_for_msf (ii : instr_info) : pp_error_loc :=
   pp_user_error (Some ii) None (pp_s "Invalid type for msf variable").
