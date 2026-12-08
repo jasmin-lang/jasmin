@@ -651,6 +651,7 @@ Definition Zkn_AES_instruction valid semi jazz_name asm_name : instr_desc_t :=
     id_pp_asm := pp_name asm_name;
     id_wf := refl_equal;
     id_init_dflt := init_dflt_true erefl erefl;
+    id_init_expr := erefl;
   |}.
 
 (* AES Decryption *)
