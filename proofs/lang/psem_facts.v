@@ -497,7 +497,7 @@ Context
 Lemma get_var_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} vm x :
   is_total (sm := sm1) = is_total (sm := sm2) ->
   get_var (sm := sm1) vm x = get_var (sm := sm2) vm x.
-Proof. by move=> h; rewrite /get_var Vm.get_modeE h -Vm.get_modeE. Qed.
+Proof. by move=> h; rewrite /get_var (Vm.getE (sm := sm1)) (Vm.getE (sm := sm2)) h. Qed.
 
 Lemma get_gvar_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} vm x :
   is_total (sm := sm1) = is_total (sm := sm2) ->
