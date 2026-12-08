@@ -1,5 +1,6 @@
 (* ** Imports and settings *)
 From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat seq eqtype.
+From Coq Require Import Uint63.
 Require Import expr compiler_util normalize_calls.
 
 Local Open Scope seq_scope.
@@ -58,6 +59,32 @@ Module Import E.
 
 End E.
 
+(* Renaming of the local variables of an expression. *)
+Section RENAME_E.
+
+Context (r : Mvar.t var).
+
+Definition rename_var (x : var_i) : var_i :=
+  if Mvar.get r x is Some y then {| v_var := y; v_info := v_info x |} else x.
+
+Definition rename_gvar (x : gvar) : gvar :=
+  if is_lvar x then mk_lvar (rename_var (gv x)) else x.
+
+Fixpoint rename_e (e : pexpr) : pexpr :=
+  match e with
+  | Pconst _ | Pbool _ | Parr_init _ _ => e
+  | Pvar x => Pvar (rename_gvar x)
+  | Pget al aa ws x e => Pget al aa ws (rename_gvar x) (rename_e e)
+  | Psub aa ws len x e => Psub aa ws len (rename_gvar x) (rename_e e)
+  | Pload al ws e => Pload al ws (rename_e e)
+  | Papp1 o e => Papp1 o (rename_e e)
+  | Papp2 o e1 e2 => Papp2 o (rename_e e1) (rename_e e2)
+  | PappN o es => PappN o (map rename_e es)
+  | Pif t e e1 e2 => Pif t (rename_e e) (rename_e e1) (rename_e e2)
+  end.
+
+End RENAME_E.
+
 (* Renaming of the local variables of an assertion. *)
 Section RENAME.
 
@@ -84,7 +111,7 @@ Definition rename_map (xs ys : seq var_i) : Mvar.t var :=
 Section ASM_OP.
 
 Context `{asmop : asmOp}.
-Context (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+Context (fresh_var_ident : v_kind -> instr_info -> int -> string -> atype -> Ident.ident).
 
 (* [xs_k := es_k], at the type [tys_k]. *)
 Definition copy_es ii (xs : seq var_i) (tys : seq atype) (es : pexprs) : cmd :=
@@ -93,15 +120,18 @@ Definition copy_es ii (xs : seq var_i) (tys : seq atype) (es : pexprs) : cmd :=
 Definition assert_all ii (asrts : assertions) : cmd :=
   map (fun a => MkI ii (Cassert a)) asrts.
 
-(* A fresh variable of the type of [x], named after it. The tally is the number
+(* A fresh variable of the type of [x], named after it. The rank is the number
    of auxiliary variables already generated in the function: two copies of the
    same instruction receive distinct names from the memoising oracle. *)
+Definition cvar_rank (acc : Sv.t) : int :=
+  Sv.fold (fun _ k => Uint63.succ k) acc 0%uint63.
+
 Definition fresh_cvar ii (X acc : Sv.t) (x : var_i) : cexec (Sv.t * var_i) :=
   let ty := vtype x in
   let y :=
     {| vtype := ty;
-       vname := fresh_var_ident (Reg (Normal, Direct)) ii
-                  (Ident.id_name (vname x) ++ pos_tally (Sv.cardinal acc)) ty;
+       vname := fresh_var_ident (Reg (Normal, Direct)) ii (cvar_rank acc)
+                  (Ident.id_name (vname x)) ty;
     |}
   in
   Let _ := assert (~~ Sv.mem y (Sv.union X acc)) (E.fresh_error ii) in

@@ -25,7 +25,7 @@ Axiom contracts_to_asserts_tgt_src :
   forall {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
     {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state} {sm : SemMode}
     {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
-    (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident)
+    (fresh_var_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident)
     (p p' : prog) (ev : extra_val_t),
   contracts_to_asserts_prog fresh_var_ident p = ok p' ->
   forall fn,
@@ -39,7 +39,7 @@ Axiom contracts_to_asserts_src_tgt :
   forall {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
     {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state} {sm : SemMode}
     {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
-    (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident)
+    (fresh_var_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident)
     (p p' : prog) (ev : extra_val_t),
   contracts_to_asserts_prog fresh_var_ident p = ok p' ->
   forall fn,
