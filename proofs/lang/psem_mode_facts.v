@@ -55,24 +55,24 @@ Context
   (gd : glob_decls).
 
 Lemma get_var_partialE vm x v :
-  get_var (sm := partial) true vm x = ok v ->
-  get_var (sm := total) true vm x = ok v.
+  get_var (sm := partial) (wdb := true) vm x = ok v ->
+  get_var (sm := total) (wdb := true) vm x = ok v.
 Proof.
   rewrite /get_var /=.
   by case heq: is_defined => //= -[<-]; rewrite (Vm.get_totalE heq) heq.
 Qed.
 
 Lemma get_var_is_partialE vm xs vs :
-  get_var_is (sm := partial) true vm xs = ok vs ->
-  get_var_is (sm := total) true vm xs = ok vs.
+  get_var_is (sm := partial) (wdb := true) vm xs = ok vs ->
+  get_var_is (sm := total) (wdb := true) vm xs = ok vs.
 Proof.
   elim: xs vs => [ | x xs ih] vs //=.
   by t_xrbindP => v /get_var_partialE -> vs' /ih -> <-.
 Qed.
 
 Lemma write_lval_partialE x v s s' :
-  write_lval (sm := partial) true gd x v s = ok s' ->
-  write_lval (sm := total) true gd x v s = ok s'.
+  write_lval (sm := partial) (wdb := true) gd x v s = ok s' ->
+  write_lval (sm := total) (wdb := true) gd x v s = ok s'.
 Proof.
   case: x => //=.
   + move=> al ws _ e; t_xrbindP => p vp /sem_pexpr_partialE -> /= -> w -> m hw <-.
@@ -87,8 +87,8 @@ Proof.
 Qed.
 
 Lemma write_lvals_partialE s xs vs s' :
-  write_lvals (sm := partial) true gd s xs vs = ok s' ->
-  write_lvals (sm := total) true gd s xs vs = ok s'.
+  write_lvals (sm := partial) (wdb := true) gd s xs vs = ok s' ->
+  write_lvals (sm := total) (wdb := true) gd s xs vs = ok s'.
 Proof.
   elim: xs vs s => [ | x xs ih] [ | v vs] s //=.
   by t_xrbindP => s1 /write_lval_partialE -> /ih.
@@ -147,19 +147,19 @@ Proof. by move=> [h1 h2 h3] [h1' h2' h3']; split => [ | | x]; rewrite ?h1 ?h2 ?h
 Lemma st_total_eq_on s1 s2 X : st_total s1 s2 -> eq_on (sm := total) X (evm s1) (evm s2).
 Proof. by move=> [_ _ h] x _; apply h. Qed.
 
-Lemma st_total_sem_pexpr wdb s1 s2 e :
+Lemma st_total_sem_pexpr (wdb : enforce_defined_variables) s1 s2 e :
   st_total s1 s2 ->
-  sem_pexpr (sm := total) wdb gd s1 e = sem_pexpr (sm := total) wdb gd s2 e.
+  sem_pexpr (sm := total) gd s1 e = sem_pexpr (sm := total) gd s2 e.
 Proof. by move=> h; apply: eq_on_sem_pexpr; [case: h | apply: st_total_eq_on h]. Qed.
 
-Lemma st_total_sem_pexprs wdb s1 s2 es :
+Lemma st_total_sem_pexprs (wdb : enforce_defined_variables) s1 s2 es :
   st_total s1 s2 ->
-  sem_pexprs (sm := total) wdb gd s1 es = sem_pexprs (sm := total) wdb gd s2 es.
+  sem_pexprs (sm := total) gd s1 es = sem_pexprs (sm := total) gd s2 es.
 Proof. by move=> h; apply: eq_on_sem_pexprs; [case: h | apply: st_total_eq_on h]. Qed.
 
-Lemma st_total_get_var_is wdb s1 s2 xs :
+Lemma st_total_get_var_is (wdb : enforce_defined_variables) s1 s2 xs :
   st_total s1 s2 ->
-  get_var_is (sm := total) wdb (evm s1) xs = get_var_is (sm := total) wdb (evm s2) xs.
+  get_var_is (sm := total) (evm s1) xs = get_var_is (sm := total) (evm s2) xs.
 Proof. by case=> _ _ h; elim: xs => //= x xs ->; rewrite /get_var h. Qed.
 
 Lemma st_total_sem_eassert s1 s2 a :
@@ -173,10 +173,10 @@ Proof.
   by move=> e1 he1 e2 he2 /andP [/he1 -> /he2 ->].
 Qed.
 
-Lemma st_total_write_lval wdb x v s1 s2 s1' :
+Lemma st_total_write_lval (wdb : enforce_defined_variables) x v s1 s2 s1' :
   st_total s1 s2 ->
-  write_lval (sm := total) wdb gd x v s1 = ok s1' ->
-  exists2 s2', write_lval (sm := total) wdb gd x v s2 = ok s2' & st_total s1' s2'.
+  write_lval (sm := total) gd x v s1 = ok s1' ->
+  exists2 s2', write_lval (sm := total) gd x v s2 = ok s2' & st_total s1' s2'.
 Proof.
   move=> hst hw.
   have [vm2 hw2 heq] :=
@@ -193,8 +193,8 @@ Qed.
 (* Writing the default value of an undefined boolean instead of the undefined
    value gives the same total reads. *)
 Lemma st_total_write_lval_dflt x v s s' :
-  write_lval (sm := total) true gd x v s = ok s' ->
-  exists2 s'', write_lval (sm := total) true gd x (value_dflt v) s = ok s'' & st_total s' s''.
+  write_lval (sm := total) (wdb := true) gd x v s = ok s' ->
+  exists2 s'', write_lval (sm := total) (wdb := true) gd x (value_dflt v) s = ok s'' & st_total s' s''.
 Proof.
   rewrite /value_dflt; case: ifP => hdef; first by move=> ->; exists s' => //; apply: st_total_refl.
   case: v hdef => // t h _.
@@ -206,7 +206,7 @@ Proof.
     move: hdb htr; rewrite /DB /= => /eqP ?; subst t => /eqP htx.
     rewrite /= set_var_truncate //=; last by rewrite -htx.
     eexists; first reflexivity; split => //= z.
-    by rewrite !(Vm.get_modeE (sm := total)) !Vm.setP; case: eqP => // <-; rewrite -htx /=.
+    by rewrite !(Vm.getE (sm := total)) !Vm.setP; case: eqP => // <-; rewrite -htx /=.
   + by move=> al ws _ e; t_xrbindP => p vp hvp hp w hw; case: t h hw.
   + move=> al aa ws x e; apply on_arr_varP => n t0 _ _.
     by t_xrbindP => i vi hvi hi w hw; case: t h hw.
@@ -216,8 +216,8 @@ Qed.
 
 Lemma st_total_write_lvals s1 s2 xs vs s1' :
   st_total s1 s2 ->
-  write_lvals (sm := total) true gd s1 xs vs = ok s1' ->
-  exists2 s2', write_lvals (sm := total) true gd s2 xs vs = ok s2' & st_total s1' s2'.
+  write_lvals (sm := total) (wdb := true) gd s1 xs vs = ok s1' ->
+  exists2 s2', write_lvals (sm := total) (wdb := true) gd s2 xs vs = ok s2' & st_total s1' s2'.
 Proof.
   elim: xs vs s1 s2 => [ | x xs ih] [ | v vs] s1 s2 //=; first by move=> h [<-]; exists s2.
   by move=> h; t_xrbindP => s1a /(st_total_write_lval h) [s2a -> ha] /(ih _ _ _ ha).
@@ -225,8 +225,8 @@ Qed.
 
 Lemma st_total_write_lvals_dflt s1 s2 xs vs s1' :
   st_total s1 s2 ->
-  write_lvals (sm := total) true gd s1 xs vs = ok s1' ->
-  exists2 s2', write_lvals (sm := total) true gd s2 xs (map value_dflt vs) = ok s2'
+  write_lvals (sm := total) (wdb := true) gd s1 xs vs = ok s1' ->
+  exists2 s2', write_lvals (sm := total) (wdb := true) gd s2 xs (map value_dflt vs) = ok s2'
              & st_total s1' s2'.
 Proof.
   elim: xs vs s1 s2 => [ | x xs ih] [ | v vs] s1 s2 //=; first by move=> h [<-]; exists s2.
@@ -237,24 +237,24 @@ Qed.
 (* From a partial run to a [total_init] run. *)
 
 Lemma st_total_sem_pexpr_partial e :
-  wrequiv st_total (fun s => sem_pexpr (sm := partial) true gd s e)
-                   (fun s => sem_pexpr (sm := total_init) true gd s e) eq.
+  wrequiv st_total (fun s => sem_pexpr (sm := partial) (wdb := true) gd s e)
+                   (fun s => sem_pexpr (sm := total_init) (wdb := true) gd s e) eq.
 Proof.
   move=> s1 s2 v h /sem_pexpr_partialE; rewrite (st_total_sem_pexpr _ _ h).
   by rewrite (sem_pexpr_is_totalE gd (sm2 := total_init)) // => ->; exists v.
 Qed.
 
 Lemma st_total_sem_pexprs_partial es :
-  wrequiv st_total (fun s => sem_pexprs (sm := partial) true gd s es)
-                   (fun s => sem_pexprs (sm := total_init) true gd s es) eq.
+  wrequiv st_total (fun s => sem_pexprs (sm := partial) (wdb := true) gd s es)
+                   (fun s => sem_pexprs (sm := total_init) (wdb := true) gd s es) eq.
 Proof.
   move=> s1 s2 v h /sem_pexprs_partialE; rewrite (st_total_sem_pexprs _ _ h).
   by rewrite (sem_pexprs_is_totalE gd (sm2 := total_init)) // => ->; exists v.
 Qed.
 
 Lemma st_total_write_lval_partial x v :
-  wrequiv st_total (write_lval (sm := partial) true gd x v)
-                   (write_lval (sm := total_init) true gd x v) st_total.
+  wrequiv st_total (write_lval (sm := partial) (wdb := true) gd x v)
+                   (write_lval (sm := total_init) (wdb := true) gd x v) st_total.
 Proof.
   move=> s1 s2 s1' h /write_lval_partialE hw.
   by rewrite -(write_lval_is_totalE gd (sm1 := total)) //; apply: st_total_write_lval h hw.
@@ -262,8 +262,8 @@ Qed.
 
 Lemma st_total_write_lvals_partial xs vs1 vs2 :
   vs2 = vs1 \/ vs2 = map value_dflt vs1 ->
-  wrequiv st_total (fun s => write_lvals (sm := partial) true gd s xs vs1)
-                   (fun s => write_lvals (sm := total_init) true gd s xs vs2) st_total.
+  wrequiv st_total (fun s => write_lvals (sm := partial) (wdb := true) gd s xs vs1)
+                   (fun s => write_lvals (sm := total_init) (wdb := true) gd s xs vs2) st_total.
 Proof.
   move=> hvs s1 s2 s1' h /write_lvals_partialE hw.
   rewrite -(write_lvals_is_totalE gd (sm1 := total)) //.
@@ -303,7 +303,7 @@ Proof.
   3: by move=> ?? ->.
   2: { move=> s1 s2 fr h; rewrite /finalize_funcall; t_xrbindP => vs /get_var_is_partialE.
        rewrite (st_total_get_var_is _ _ h) => hvs.
-       have -> : get_var_is (sm := total_init) true (evm s2) (f_res fd) = ok vs.
+       have -> : get_var_is (sm := total_init) (wdb := true) (evm s2) (f_res fd) = ok vs.
        + by rewrite -hvs /get_var_is; apply: mapM_ext => x _; apply: get_var_is_totalE.
        by case: h => <- <- _ vs' /= -> <-; eexists; first reflexivity. }
   have : all no_var_init_i (f_body fd).

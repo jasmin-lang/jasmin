@@ -240,7 +240,7 @@ Lemma exec_sopn_total_ok o vs : i_valid (get_instr_desc o) ->
   List.Forall2 (fun t v => is_defined v /\ subctype t (type_of_val v))
     (map eval_atype (sopn_tin o)) vs ->
   exists2 vs', exec_sopn (sm := total) o vs = ok vs' &
-    List.Forall2 (fun t v => type_of_val v = eval_atype t /\ DB true v) (sopn_tout o) vs'.
+    List.Forall2 (fun t v => type_of_val v = eval_atype t /\ DB (wdb := true) v) (sopn_tout o) vs'.
 Proof.
 move=> hv hall; rewrite /exec_sopn /sopn_sem hv /=.
 have hf : sem_forall (fun r => is_ok r) _ (sopn_sem_ (sm := total) o).

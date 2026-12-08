@@ -206,10 +206,10 @@ Proof.
   change (readable_incl (emem (with_vm s (evm s'))) (emem s')) in hr.
   move: (with_vm s (evm s')) hr => {heq} s1 hr hvm.
   have he e : ~~ use_mem e ->
-    sem_pexpr (sm := total) true gd s1 e = sem_pexpr (sm := total) true gd s' e.
+    sem_pexpr (sm := total) (wdb := true) gd s1 e = sem_pexpr (sm := total) (wdb := true) gd s' e.
   + exact: use_memP.
   have hes es : ~~ has use_mem es ->
-    mapM (sem_pexpr (sm := total) true gd s1) es = mapM (sem_pexpr (sm := total) true gd s') es.
+    mapM (sem_pexpr (sm := total) (wdb := true) gd s1) es = mapM (sem_pexpr (sm := total) (wdb := true) gd s') es.
   + by elim: es => //= e es ih; rewrite negb_or => /andP [] /he -> /ih ->.
   elim: a => /=.
   + by move=> e /he ->.

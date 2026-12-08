@@ -49,7 +49,7 @@ Context (gd : glob_decls) (hgd : allM check_global_decl gd = ok tt).
 (* A declared global reads a value of its type. *)
 Lemma get_gvar_total_ok vm x ty :
   ty_gvar gd x = ok ty ->
-  exists2 v, get_gvar (sm := total) true gd vm x = ok v &
+  exists2 v, get_gvar (sm := total) (wdb := true) gd vm x = ok v &
     type_of_val v = eval_atype ty /\ is_defined v.
 Proof using hgd.
 rewrite /ty_gvar /get_gvar; case: ifP => _.
@@ -63,7 +63,7 @@ Qed.
    its type. *)
 Lemma ty_expr_total_ok s e ty :
   ty_expr gd e = ok ty ->
-  exists2 v, sem_pexpr (sm := total) true gd s e = ok v &
+  exists2 v, sem_pexpr (sm := total) (wdb := true) gd s e = ok v &
     type_of_val v = eval_atype ty /\ is_defined v.
 Proof using hgd.
 elim: e ty => [z | b | ws n | x | al aa ws x e ih | aa ws len x e ih | al ws e ih
@@ -121,7 +121,7 @@ elim: e ty => [z | b | ws n | x | al aa ws x e ih | aa ws len x e ih | al ws e i
   - by move: hc; case: type_of_opN.
   t_xrbindP => hes <-.
   have [vs -> hvs] :
-    exists2 vs, mapM (sem_pexpr (sm := total) true gd s) es = ok vs &
+    exists2 vs, mapM (sem_pexpr (sm := total) (wdb := true) gd s) es = ok vs &
       List.Forall2 (fun t v => is_defined v /\ subctype t (type_of_val v))
         (map eval_atype (type_of_opN o).1) vs.
   - elim: es (type_of_opN o).1 ih hes => [ | e es ihes] [ | t ts] //= ih.
@@ -145,21 +145,21 @@ Qed.
 
 Lemma check_exprs_total_ok s es tys :
   check_exprs (ty_expr gd) es tys = ok tt ->
-  exists2 vs, sem_pexprs (sm := total) true gd s es = ok vs &
+  exists2 vs, sem_pexprs (sm := total) (wdb := true) gd s es = ok vs &
     List.Forall2 (fun t v => is_defined v /\ subctype t (type_of_val v)) (map eval_atype tys) vs.
 Proof using hgd.
 elim: es tys => [ | e es ih] [ | t ts] //=; first by move=> _; exists [::].
 rewrite /check_exprs /= /check_expr.
 t_xrbindP => te /(ty_expr_total_ok s) [v -> [ht hd]] /check_typeP; rewrite -ht => hsub.
-move=> /ih [vs hvs hall]; rewrite /sem_pexprs /= -/(sem_pexprs _ _ _ es) hvs /=.
+move=> /ih [vs hvs hall]; rewrite /sem_pexprs /= -/(sem_pexprs _ _ es) hvs /=.
 by eexists; first reflexivity; constructor.
 Qed.
 
 (* A well typed destination accepts the values of its type. *)
 Lemma check_lval_total_ok x ty v s :
   check_lval gd x ty = ok tt ->
-  type_of_val v = eval_atype ty -> DB true v ->
-  is_ok (write_lval (sm := total) true gd x v s).
+  type_of_val v = eval_atype ty -> DB (wdb := true) v ->
+  is_ok (write_lval (sm := total) (wdb := true) gd x v s).
 Proof using hgd.
 rewrite /check_lval; t_xrbindP => tx htx /check_typeP + hty hdb.
 rewrite -hty => hsub.
@@ -205,8 +205,8 @@ Qed.
 
 Lemma check_lvals_total_ok xs tys vs s :
   check_lvals gd xs tys = ok tt ->
-  List.Forall2 (fun t v => type_of_val v = eval_atype t /\ DB true v) tys vs ->
-  is_ok (write_lvals (sm := total) true gd s xs vs).
+  List.Forall2 (fun t v => type_of_val v = eval_atype t /\ DB (wdb := true) v) tys vs ->
+  is_ok (write_lvals (sm := total) (wdb := true) gd s xs vs).
 Proof using hgd.
 move=> hc hall; elim: hall xs hc s => {tys vs} [ | t v ts vs [ht hdb] _ ih] [ | x xs] //= hc s.
 rewrite /check_lvals /= in hc; move: hc; t_xrbindP => hx hxs.
@@ -269,8 +269,8 @@ rewrite /check_fun; t_xrbindP => hpar hres hbody _; split; first split.
   apply: write_var_total_ok; last by apply: truncate_val_DB htr.
   by rewrite (truncate_val_has_type htr).
 + move=> s.
-  have -> : get_var_is (sm := total) true (evm s) (f_res fd.2) =
-            sem_pexprs (sm := total) true (p_globs p) s (map Plvar (f_res fd.2)).
+  have -> : get_var_is (sm := total) (wdb := true) (evm s) (f_res fd.2) =
+            sem_pexprs (sm := total) (wdb := true) (p_globs p) s (map Plvar (f_res fd.2)).
   - by rewrite /get_var_is /sem_pexprs; elim: (f_res fd.2) => //= x xs ->.
   have [vs -> hall] := check_exprs_total_ok hgd s hres.
   by apply: truncate_vals_defined_ok.
