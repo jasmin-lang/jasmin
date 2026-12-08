@@ -497,23 +497,6 @@ Proof.
   by move: hsub => /subctypeE [ws' [-> hle]]; eexists; rewrite /truncate_val /= truncate_word_le.
 Qed.
 
-Lemma sem_pexpr_type_of gd0 s e v :
-  sem_pexpr (sm := partial) (wdb := true) gd0 s e = ok v ->
-  type_of_val v = eval_atype (type_of_expr e).
-Proof.
-  case: e => /=.
-  1-3: by move=> > [<-].
-  + by move=> x /type_of_get_gvar /eqP.
-  1-2: by move=> >; apply on_arr_gvarP; t_xrbindP => > _ _ > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ /sem_sop1I [?] [?] [_ _ ->]; apply type_of_to_val.
-  + by move=> >; t_xrbindP => > _ > _ /sem_sop2I [?] [?] [?] [_ _ _ ->]; apply type_of_to_val.
-  + by rewrite /sem_opN => >; t_xrbindP => > _ > _ <-; apply type_of_to_val.
-  t_xrbindP => > _ _ > _ ht1 > _ ht2 <-; case: ifP => ?.
-  + by apply: truncate_val_has_type ht1.
-  by apply: truncate_val_has_type ht2.
-Qed.
-
 (* ------------------------------------------------------------------------- *)
 (* Correctness of the pass                                                    *)
 

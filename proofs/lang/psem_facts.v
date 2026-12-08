@@ -421,6 +421,36 @@ Qed.
 
 End EQ_EX.
 
+(* The type of the value of an expression, without subwords. *)
+Section TYPE_OF_EXPR.
+
+#[local] Existing Instance nosubword.
+
+Context
+  {asm_op syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  (gd : glob_decls).
+
+Lemma sem_pexpr_type_of s e v :
+  sem_pexpr (sm := partial) (wdb := true) gd s e = ok v ->
+  type_of_val v = eval_atype (type_of_expr e).
+Proof.
+  case: e => /=.
+  1-3: by move=> > [<-].
+  + by move=> x /type_of_get_gvar /eqP.
+  1-2: by move=> >; apply on_arr_gvarP; t_xrbindP => > _ _ > _ _ > _ <-.
+  + by move=> >; t_xrbindP => > _ _ > _ <-.
+  + by move=> >; t_xrbindP => > _ /sem_sop1I [?] [?] [_ _ ->]; apply type_of_to_val.
+  + by move=> >; t_xrbindP => > _ > _ /sem_sop2I [?] [?] [?] [_ _ _ ->]; apply type_of_to_val.
+  + by rewrite /sem_opN => >; t_xrbindP => > _ > _ <-; apply type_of_to_val.
+  t_xrbindP => > _ _ > _ ht1 > _ ht2 <-; case: ifP => ?.
+  + by apply: truncate_val_has_type ht1.
+  by apply: truncate_val_has_type ht2.
+Qed.
+
+End TYPE_OF_EXPR.
+
 Section SYSCALL_U.
 
 Context

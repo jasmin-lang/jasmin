@@ -122,21 +122,6 @@ Definition sc_op2 (o : sop2) (e1 e2 : pexpr) : safety_asserts :=
 (* ------------------------------------------------------------------------- *)
 (* Expressions                                                                *)
 
-Definition type_of_expr (e:pexpr) : atype :=
-  match e with
-  | Pconst _ => aint
-  | Pbool _ => abool
-  | Parr_init ws len => aarr ws len
-  | Pvar x => vtype (gv x)
-  | Pget al aa ws x e => aword ws
-  | Psub aa ws len x e => aarr ws len
-  | Pload al ws e => aword ws
-  | Papp1 o e => (type_of_op1 o).2
-  | Papp2 o e1 e2 => (type_of_op2 o).2
-  | PappN o es => (type_of_opN o).2
-  | Pif ty e1 e2 e3 => ty
-  end.
-
 Fixpoint sc_pexpr (e : pexpr) : safety_asserts :=
   match e with
   | Pconst _ | Pbool _ | Parr_init _ _ => [::]
