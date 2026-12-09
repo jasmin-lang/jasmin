@@ -59,11 +59,12 @@ let parse_and_extract arch call_conv idirs =
          it does not accept --after";
     let prog = parse_and_compile (module A) pass file idirs in
     let wi2i = not no_wi2i in
+    let arrays_by_size = amodel = ToEC.BArray in
     let prog =
       if safety then
-        Compile.do_toec_safety (module A) ~wi2i ~fnames:functions
-          ~default_contracts:(not no_default_contracts) prog
-      else Compile.do_toec (module A) ~wi2i prog
+        Compile.do_toec_safety (module A) ~arrays_by_size ~wi2i
+          ~fnames:functions ~default_contracts:(not no_default_contracts) prog
+      else Compile.do_toec (module A) ~arrays_by_size ~wi2i prog
     in
     try
       extract_to_file prog arch A.reg_size A.msf_size A.asmOp model amodel
