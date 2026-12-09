@@ -11,4 +11,3 @@ Require toec_prog.
 Require type_checking.
 Require safety.
 Require explicit_init.
-Require typing_check.

@@ -53,13 +53,10 @@ Context
   {asm_e : asm_extra reg regx xreg rflag cond asm_op extra_op}
   {call_conv : calling_convention}
   {asm_scsem : asm_syscall_sem}
-  {vregs : veneer_regs_info} {avs : asm_veneer_sem}
+  {vregs : veneer_regs_info} {avs : asm_veneer_sem} {lbll : label.label_layout}
   (aparams : arch_params.architecture_params)
   (haparams : arch_params_proof.h_architecture_params aparams)
-  (cparams : compiler_params)
-  (print_uprogP : forall s p, cparams.(print_uprog) s p = p)
-  (print_sprogP : forall s p, cparams.(print_sprog) s p = p)
-  (print_linearP : forall s p, cparams.(print_linear) s p = p).
+  (cparams : compiler_params).
 
 #[local] Existing Instance progUnit.
 #[local] Existing Instance nosubword.
@@ -80,7 +77,9 @@ Definition isem_ec (p : uprog) (fn : funname) (fs : fstate) :
 
 (* The parameters of [Compile.do_toec_safety]. *)
 Context
-  (fresh_var_ident fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident)
+  (fresh_var_ident fresh_copy_ident :
+     v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident)
+  (arrays_by_size : bool)
   (mask : var -> var)
   (protect : funname -> var -> bool)
   (dead_info : (funname -> var -> bool) -> _uprog ->
@@ -131,7 +130,7 @@ End FN.
    of EasyCrypt that does not fail corresponds to a run of [xp] that does not
    fail, with results related through a run of [up]. *)
 Theorem toec_compiler_tgt_src (wi2i : bool) entries (up p' : uprog) xp fn fd :
-  toec_uprog_safety fresh_var_ident get_info fresh_copy_ident wi2i mask protect dead_info up
+  toec_uprog_safety fresh_var_ident arrays_by_size get_info fresh_copy_ident wi2i mask protect dead_info up
     = ok p' ->
   compile_prog_to_asm aparams cparams entries up = ok xp ->
   fn \in entries ->
@@ -139,8 +138,8 @@ Theorem toec_compiler_tgt_src (wi2i : bool) entries (up p' : uprog) xp fn fd :
   let fsig := (build_sig (get_info up).2 (fn, fd)).2 in
   exists pc p5 p6 info xfd,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_common fresh_var_ident get_info wi2i up = ok pc,
-      toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info wi2i up = ok p5,
+  [/\ toec_uprog_common fresh_var_ident arrays_by_size get_info wi2i up = ok pc,
+      toec_uprog_pre_init fresh_var_ident fresh_copy_ident arrays_by_size get_info wi2i up = ok p5,
       explicit_init_prog mask p5 = ok p6,
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (p', info),
       get_fundef xp.(asm_funcs) fn = Some xfd,
@@ -150,7 +149,7 @@ Theorem toec_compiler_tgt_src (wi2i : bool) entries (up p' : uprog) xp fn fd :
         (isem_ec p' fn)
         (isem_asm xp fn)
         (toec_post wi2i up xp info p8 pc fn fsig xfd)].
-Proof using haparams print_linearP print_sprogP print_uprogP.
+Proof using haparams.
   move=> hp' hxp hfn hfd fsig.
   have hinj : forall l, is_assume_label l ->
     EPreRel (wE_l := with_Error0) (wE_r := with_Error0) (rE0 := HandlerContract)
@@ -160,7 +159,7 @@ Proof using haparams print_linearP print_sprogP print_uprogP.
       (sip := sip_of_asm_e) (E := ErrEvent) (wE := with_Error0) (rE := HandlerContract)
       (rE_trans := HandlerContract_trans) hinj tt hp'.
   have [xfd [hxfd hexp hcomp]] :=
-    it_compile_prog_to_asmP haparams print_uprogP print_sprogP print_linearP hxp hfn.
+    it_compile_prog_to_asmP haparams hxp hfn.
   exists pc, p5, p6, info, xfd; split => //.
   have hkeep :=
     wiequiv_f_default_keep (asm_op := extended_op)
@@ -219,7 +218,7 @@ Proof. by elim: xs tys => [|x xs ih] [|ty tys] //= /andP [+ /ih ->]; case: ty. Q
    arrays and whose variables are protected, the arguments and the results of
    [p'] are those of [up], read through [wi2i]. *)
 Theorem toec_compiler_scalars_tgt_src entries (up p' : uprog) xp fn fd :
-  toec_uprog_safety fresh_var_ident get_info fresh_copy_ident true mask protect dead_info up
+  toec_uprog_safety fresh_var_ident arrays_by_size get_info fresh_copy_ident true mask protect dead_info up
     = ok p' ->
   compile_prog_to_asm aparams cparams entries up = ok xp ->
   fn \in entries ->
@@ -230,8 +229,8 @@ Theorem toec_compiler_scalars_tgt_src entries (up p' : uprog) xp fn fd :
   let fsig := (build_sig (get_info up).2 (fn, fd)).2 in
   exists pc p5 p6 xfd,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_common fresh_var_ident get_info true up = ok pc,
-      toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info true up = ok p5,
+  [/\ toec_uprog_common fresh_var_ident arrays_by_size get_info true up = ok pc,
+      toec_uprog_pre_init fresh_var_ident fresh_copy_ident arrays_by_size get_info true up = ok p5,
       explicit_init_prog mask p5 = ok p6,
       get_fundef xp.(asm_funcs) fn = Some xfd,
       xfd.(asm_fd_export) &
@@ -240,7 +239,7 @@ Theorem toec_compiler_scalars_tgt_src entries (up p' : uprog) xp fn fd :
         (isem_ec p' fn)
         (isem_asm xp fn)
         (toec_scalars_post up xp fn fsig xfd)].
-Proof using haparams print_linearP print_sprogP print_uprogP.
+Proof using haparams.
   move=> hp' hxp hfn hfd htyin htyout hpr fsig.
   have [pc [p5 [p6 [info [xfd]]]]] := toec_compiler_tgt_src hp' hxp hfn hfd.
   move=> /= [hpc h5 h6 h9 hxfd hexp hall]; exists pc, p5, p6, xfd; split => //.

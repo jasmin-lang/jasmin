@@ -510,7 +510,7 @@ Proof.
 by move=> hsub hdb; rewrite /write_var /set_var hdb (subctype_truncatable _ hsub).
 Qed.
 
-Lemma get_gvar_is_totalE {sm1 sm2 : SemMode} (wdb : enforce_defined_variables) vm x :
+Lemma get_gvar_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} vm x :
   is_total (sm := sm1) = is_total (sm := sm2) ->
   get_gvar (sm := sm1) gd vm x = get_gvar (sm := sm2) gd vm x.
 Proof. by move=> h; rewrite /get_gvar (get_var_is_totalE _ _ h). Qed.

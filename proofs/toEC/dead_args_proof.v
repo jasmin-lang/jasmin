@@ -132,7 +132,7 @@ Lemma total_ok_write_vars (xs : seq var_i) tys vs vs' :
 Proof.
 move=> h; elim: h vs vs' => {xs tys} [ | x ty xs tys hx _ ih] [ | v vs] vs' //=; first by move=> [<-].
 t_xrbindP => v' hv vs1 /ih{}ih <- s.
-case: (write_var _ _ _ s) (hx s _ _ hv) => //= s1 _; apply: ih.
+case: (write_var _ _ s) (hx s _ _ hv) => //= s1 _; apply: ih.
 Qed.
 
 (* The destinations that [check_keep_only] keeps. *)

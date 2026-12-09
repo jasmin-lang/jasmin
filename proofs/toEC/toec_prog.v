@@ -1,5 +1,7 @@
-Require Import wint_int toec_for toec_while for_to_while normalize_calls contracts_to_asserts
-  safety explicit_init simplify_asserts assert_facts typing_check dead_args drop_asserts.
+From Coq Require Import Uint63.
+Require Import wint_int toec_for toec_while normalize_calls for_to_while toec_cast toec_norm_cond
+  contracts_to_asserts safety explicit_init simplify_asserts assert_facts type_checking dead_args
+  drop_asserts.
 Import compiler_util expr.
 
 #[local] Instance toec_LoopCounter : LoopCounter :=
@@ -16,15 +18,19 @@ Context (get_info : _uprog -> Sv.t * (var -> option (signedness * var))).
 
 (* The passes common to both extractions: the words annotated [wint] become
    integers when [wi2i] holds (on a program without [wint], [wi2i_prog] is the
-   identity); then the destinations of the calls are normalised, so that the
-   results of a call are in distinct variables, the loops are put in the
-   form that EasyCrypt expects, and the [for] loops become [while] loops. *)
+   identity); then the loops are put in the form that EasyCrypt expects, the
+   destinations of the calls are normalised, so that the results of a call
+   are in distinct variables, and the [for] loops become [while] loops. Last,
+   the implicit truncations are made explicit, and the comparisons [>] and
+   [>=] are replaced by [<] and [<=]. *)
 Definition toec_uprog_common (wi2i : bool) (p : _uprog) : cexec _uprog :=
+  let fresh_var_ident0 k ii := fresh_var_ident k ii 0%uint63 in
   Let p := if wi2i then wi2i_prog get_info p else ok p in
-  Let p := normalize_calls_prog (pT := progUnit) fresh_var_ident p in
   let p := toec_while_prog (pT := progUnit) p in
-  Let p := toec_for_prog (pT := progUnit) fresh_var_ident p in
-  for_to_while_prog (pT := progUnit) fresh_var_ident p.
+  Let p := toec_for_prog (pT := progUnit) fresh_var_ident0 p in
+  Let p := normalize_calls_prog (pT := progUnit) fresh_var_ident arrays_by_size p in
+  Let p := for_to_while_prog (pT := progUnit) fresh_var_ident0 p in
+  ok (norm_cond_prog (pT := progUnit) (toec_cast_prog (pT := progUnit) p)).
 
 (* The plain extraction: the common passes, then the assertions of the source
    are removed. *)
@@ -55,7 +61,7 @@ Definition toec_uprog (wi2i : bool) (p : _uprog) : cexec _uprog :=
    protect] those that are dead. In the result, the contracts are not checks
    but specifications: the semantics of the extracted program evaluates its
    assertions, not its contracts. *)
-Context (fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+Context (fresh_copy_ident : v_kind -> instr_info -> int -> string -> atype -> Ident.ident).
 
 Definition toec_uprog_safety (wi2i : bool) (mask : var -> var)
     (protect : funname -> var -> bool)

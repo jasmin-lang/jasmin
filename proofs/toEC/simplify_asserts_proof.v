@@ -1280,8 +1280,8 @@ apply wequiv_opn_esem => s _ s' [<- hS] h; exists s'; last by split => //; apply
 by rewrite esem1 /= h.
 Qed.
 
-Lemma ahold_upd S s s' wdb xs fr :
-  ahold gd S s -> upd_estate (sm := total_init) wdb gd xs fr s = ok s' -> ahold gd (akill S (vrvs xs)) s'.
+Lemma ahold_upd S s s' (wdb : enforce_defined_variables) xs fr :
+  ahold gd S s -> upd_estate (sm := total_init) gd xs fr s = ok s' -> ahold gd (akill S (vrvs xs)) s'.
 Proof.
 move=> hS hw; apply: akillP (vrvsP hw).
 by apply: ahold_vm hS.

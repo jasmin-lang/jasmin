@@ -91,5 +91,4 @@ Separate Extraction
   toec_prog
   type_checking
   safety
-  explicit_init
-  typing_check.
+  explicit_init.

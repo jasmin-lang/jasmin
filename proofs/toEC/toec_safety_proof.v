@@ -33,10 +33,11 @@
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype.
 Require Import compiler_util psem psem_facts.
 Require Import wint_int toec_for toec_while for_to_while normalize_calls contracts_to_asserts
-  safety explicit_init simplify_asserts assert_facts typing_check dead_code dead_args toec_prog.
+  safety explicit_init simplify_asserts assert_facts type_checking dead_code dead_args toec_prog.
 Require Import wint_int_proof normalize_calls_proof contracts_to_asserts_proof safety_proof
-  toec_while_proof toec_for_proof for_to_while_proof explicit_init_proof simplify_asserts_proof
-  assert_facts_proof typing_check_proof dead_code_total_proof dead_args_proof safety_common_proof.
+  toec_while_proof toec_for_proof for_to_while_proof toec_cast toec_cast_proof
+  toec_norm_cond toec_norm_cond_proof explicit_init_proof simplify_asserts_proof
+  assert_facts_proof typing_total_proof dead_code_total_proof dead_args_proof safety_common_proof.
 
 Section PROOF.
 
@@ -70,7 +71,8 @@ Notation wiequiv_fk k1 k2 wa1 wa2 sm1 sm2 :=
   (wiequiv_f (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2) (keep1 := k1) (keep2 := k2)).
 
 Context
-  (fresh_var_ident fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+  (fresh_var_ident fresh_copy_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident).
+Context (arrays_by_size : bool).
 Context (get_info : _uprog -> Sv.t * (var -> option (signedness * var))).
 Context (ev : extra_val_t).
 
@@ -85,27 +87,32 @@ Definition common_rel (wi2i : bool) (R : values -> values -> Prop) : fstate -> f
    to a run of the source, in the same mode, that does not fail, with
    arguments and results related by [common_rel]. *)
 Lemma common_tgt_src (wi2i : bool) (p pc : uprog) :
-  toec_uprog_common fresh_var_ident get_info wi2i p = ok pc ->
+  toec_uprog_common fresh_var_ident arrays_by_size get_info wi2i p = ok pc ->
   forall fn fd, get_fundef (p_funcs p) fn = Some fd ->
   let fsig := (build_sig (get_info p).2 (fn, fd)).2 in
   wiequiv_f_ withassert withassert partial partial pc p ev ev
     (fun _ _ => common_rel wi2i (vs_pre fsig.1)) fn fn
     (fun _ _ _ _ => common_rel wi2i (vs_post fsig.2)).
 Proof using rE_trans.
-  move=> + fn fd hfd fsig; rewrite /toec_uprog_common; t_xrbindP => pi hpi pn hpn pf hpf hpc.
+  move=> + fn fd hfd fsig; rewrite /toec_uprog_common; t_xrbindP => pi hpi pf hpf pn hpn pw hpw <-.
   have hk : forall inj', @None (forall T, AssumeEvent T -> E T) = Some inj' ->
       forall l, is_assume_label l -> EPreRel (rE0 := rE) (inj' _ (Assume l)) (inj' _ (Assume l)).
   - by [].
-  have hc : wiequiv_f_ withassert withassert partial partial pc pi ev ev
+  have hc : wiequiv_f_ withassert withassert partial partial
+      (norm_cond_prog (toec_cast_prog pw)) pi ev ev
       (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-  - apply: (wiequiv_f_trans_eq_r (wa2 := withassert) (sm2 := partial) (p2 := pf)).
-    + exact: (for_to_while_l (rE := rE) ev hpc).
-    apply: (wiequiv_f_trans_eq_r (wa2 := withassert) (sm2 := partial)
-             (p2 := toec_while_prog pn)).
-    + exact: (toec_for_l (rE := rE) ev hpf).
+  - apply: (wiequiv_f_trans_eq_r (wa2 := withassert) (sm2 := partial) (p2 := toec_cast_prog pw)).
+    + exact: (norm_cond_l (rE := rE)).
+    apply: (wiequiv_f_trans_eq_r (wa2 := withassert) (sm2 := partial) (p2 := pw)).
+    + exact: (toec_cast_l (rE := rE)).
     apply: (wiequiv_f_trans_eq_r (wa2 := withassert) (sm2 := partial) (p2 := pn)).
-    + exact: (toec_while_l (rE := rE) hk pn ev).
-    exact: (normalize_calls_l (rE := rE) ev hpn).
+    + exact: (for_to_while_l (rE := rE) ev hpw).
+    apply: (wiequiv_f_trans_eq_r (wa2 := withassert) (sm2 := partial) (p2 := pf)).
+    + exact: (normalize_calls_l (rE := rE) ev hpn).
+    apply: (wiequiv_f_trans_eq_r (wa2 := withassert) (sm2 := partial)
+             (p2 := toec_while_prog pi)).
+    + exact: (toec_for_l (rE := rE) ev hpf).
+    exact: (toec_while_l (rE := rE) hk pi ev).
   case: wi2i hpi => hpi /=.
   - apply: wkequiv_io_trans hc (wi2w_callP ev hpi hfd).
     + by move=> fs1 fs3 h; exists fs1.
@@ -234,7 +241,7 @@ Qed.
 
 (* The program that [explicit_init] receives in [toec_uprog_safety]. *)
 Definition toec_uprog_pre_init (wi2i : bool) (p : _uprog) : cexec _uprog :=
-  Let p := toec_uprog_common fresh_var_ident get_info wi2i p in
+  Let p := toec_uprog_common fresh_var_ident arrays_by_size get_info wi2i p in
   Let p := contracts_to_asserts_prog fresh_copy_ident p in
   Let p := sc_prog p in
   ok (toec_while_prog (pT := progUnit) p).
@@ -269,11 +276,11 @@ Definition safety_wi_post (wi2i : bool) (info : keep_info) (p8 pc : uprog)
    no assumption: the run of the result that raises an assumption event is
    not constrained. *)
 Theorem toec_uprog_safety_tgt_src (wi2i : bool) (p p' : uprog) :
-  toec_uprog_safety fresh_var_ident get_info fresh_copy_ident wi2i mask protect dead_info p
+  toec_uprog_safety fresh_var_ident arrays_by_size get_info fresh_copy_ident wi2i mask protect dead_info p
     = ok p' ->
   exists pc p5 p6 info,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_common fresh_var_ident get_info wi2i p = ok pc,
+  [/\ toec_uprog_common fresh_var_ident arrays_by_size get_info wi2i p = ok pc,
       toec_uprog_pre_init wi2i p = ok p5,
       explicit_init_prog mask p5 = ok p6,
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (p', info) &
@@ -334,7 +341,8 @@ Context (inj : forall T, AssumeEvent T -> E T)
 Notation safe_fk wa sm := (safe_f (wa := wa) (sm := sm) (keep := Some inj) (wE := wE)).
 
 Context
-  (fresh_var_ident fresh_copy_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+  (fresh_var_ident fresh_copy_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident).
+Context (arrays_by_size : bool).
 Context (get_info : _uprog -> Sv.t * (var -> option (signedness * var))).
 Context (ev : extra_val_t).
 Context (mask : var -> var).
@@ -348,12 +356,12 @@ Context (dead_info : (funname -> var -> bool) -> _uprog ->
    with the assertions and the contracts evaluated, on the related
    arguments. *)
 Lemma toec_uprog_safety_safe (wi2i : bool) (p pc ps : uprog) :
-  toec_uprog_common fresh_var_ident get_info wi2i p = ok pc ->
-  toec_uprog_safety fresh_var_ident get_info fresh_copy_ident wi2i mask protect dead_info p
+  toec_uprog_common fresh_var_ident arrays_by_size get_info wi2i p = ok pc ->
+  toec_uprog_safety fresh_var_ident arrays_by_size get_info fresh_copy_ident wi2i mask protect dead_info p
     = ok ps ->
   exists p5 p6 info,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info wi2i p = ok p5,
+  [/\ toec_uprog_pre_init fresh_var_ident fresh_copy_ident arrays_by_size get_info wi2i p = ok p5,
       explicit_init_prog mask p5 = ok p6,
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (ps, info) &
       forall fn fd, get_fundef (p_funcs p) fn = Some fd ->
@@ -385,12 +393,12 @@ Qed.
    arguments related to those of the extraction that satisfy the
    precondition of the result [pc] of [toec_uprog_common] ([safety_spec]). *)
 Corollary toec_uprog_safety_safe_all (wi2i : bool) (p pc ps : uprog) :
-  toec_uprog_common fresh_var_ident get_info wi2i p = ok pc ->
-  toec_uprog_safety fresh_var_ident get_info fresh_copy_ident wi2i mask protect dead_info p
+  toec_uprog_common fresh_var_ident arrays_by_size get_info wi2i p = ok pc ->
+  toec_uprog_safety fresh_var_ident arrays_by_size get_info fresh_copy_ident wi2i mask protect dead_info p
     = ok ps ->
   exists p5 p6 info,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info wi2i p = ok p5,
+  [/\ toec_uprog_pre_init fresh_var_ident fresh_copy_ident arrays_by_size get_info wi2i p = ok p5,
       explicit_init_prog mask p5 = ok p6,
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (ps, info) &
       forall fn fd, get_fundef (p_funcs p) fn = Some fd ->
@@ -417,13 +425,13 @@ Qed.
    holds in both directions. So a property of [p'] proved in EasyCrypt,
    together with the safety of [ps], gives the same property of [p]. *)
 Theorem toec_uprog_equiv (wi2i : bool) (p ps p' : uprog) :
-  toec_uprog_safety fresh_var_ident get_info fresh_copy_ident wi2i mask protect dead_info p
+  toec_uprog_safety fresh_var_ident arrays_by_size get_info fresh_copy_ident wi2i mask protect dead_info p
     = ok ps ->
-  toec_uprog fresh_var_ident get_info wi2i p = ok p' ->
+  toec_uprog fresh_var_ident arrays_by_size get_info wi2i p = ok p' ->
   exists pc p5 p6 info,
   let p8 := assert_facts_prog (simplify_asserts_prog p6) in
-  [/\ toec_uprog_common fresh_var_ident get_info wi2i p = ok pc,
-      toec_uprog_pre_init fresh_var_ident fresh_copy_ident get_info wi2i p = ok p5,
+  [/\ toec_uprog_common fresh_var_ident arrays_by_size get_info wi2i p = ok pc,
+      toec_uprog_pre_init fresh_var_ident fresh_copy_ident arrays_by_size get_info wi2i p = ok p5,
       explicit_init_prog mask p5 = ok p6,
       dead_args_info (LC := toec_LoopCounter) protect (dead_info protect) p8 = ok (ps, info) &
       forall fn fd, get_fundef (p_funcs p) fn = Some fd ->

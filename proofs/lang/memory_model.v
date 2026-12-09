@@ -171,13 +171,11 @@ Class coreMem (core_mem: Type) := CoreMem {
   set_total_ok : forall m p w, is_ok (set (sm := total) m p w);
   get_totalE : forall m p w, get (sm := partial) m p = ok w -> get (sm := total) m p = ok w;
   set_totalE : forall m p w m', set (sm := partial) m p w = ok m' -> set (sm := total) m p w = ok m';
-  setP_total :
-    forall m p w p' m',
-      set (sm := total) m p w = ok m' ->
-      get (sm := total) m' p' = if (p == p') && set_dom m p then ok w else get (sm := total) m p';
-  valid8_set_total : forall m p w m' p', set (sm := total) m p w = ok m' -> valid8 m' p' = valid8 m p';
-  valid8_set_dom : forall m p, valid8 m p -> set_dom m p;
-  set_dom_set : forall m p w m' p', set (sm := total) m p w = ok m' -> set_dom m' p' = set_dom m p';
+
+  (* The type error never comes from an access, in either mode. *)
+  get_noerrty : forall {sm : SemMode} m p e, get m p = Error e -> e <> ErrType;
+  set_noerrty : forall {sm : SemMode} m p e w, set m p w = Error e -> e <> ErrType;
+
   (* A write in the total mode outside the writable bytes does not change the
      readable ones. *)
   get_set_total_invalid : forall m p w m' p',
