@@ -28,8 +28,10 @@ Context
 #[local] Existing Instance sCP_unit.
 #[local] Existing Instance nosubword.
 #[local] Existing Instance indirect_c.
-(* The assertions that the pass adds are evaluated. *)
-#[local] Existing Instance withassert.
+(* The assertions that the pass adds are evaluated: [withassert] or
+   [withassert_nocontract]. *)
+Context {wa : WithAssert}.
+Hypothesis assert_allowed_wa : assert_allowed.
 
 Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
 
@@ -509,7 +511,7 @@ Hypothesis check_dest_body :
 Lemma safety_callP_aux fn :
   wiequiv_f (sm1 := total) (sm2 := partial) psc p ev ev
     (rpreF (eS:=eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using E E0 Pe Qe asm_op assert_allowed_wa ep ev get_global_arr_init hinj inj p psc rE sip spp syscall_state wE wa.
+Proof using assert_allowed_wa check_dest_body get_global_arr_init hinj.
   apply wequiv_fun_ind_wa => {}fn _ fs _ [<- <-] fd hgetsc.
   have : exists fd2, get_fundef (p_funcs p) fn = Some fd2 /\ fd = sc_fun fd2.
   + move: hgetsc; rewrite /psc get_map_prog /=.
@@ -638,7 +640,7 @@ Proof using E E0 Pe Qe asm_op assert_allowed_wa ep ev get_global_arr_init hinj i
                    (aands (sc_lvals xs)) = ok true by rewrite sc_lvals_vars.
       by rewrite (sc_lvalsP (fun _ => hvar) hsc hws); exists sf.
 
-    + move=> [lbl a] ii; apply wequiv_assert_same; first by move=> _ [<-]; exact: hinj.
+    + move=> [lbl a] ii _; apply wequiv_assert_same; first by move=> _ [<-]; exact: hinj.
       by move=> _ si s [hst _]; have ? := estate_eq hst; subst si.
 
     + move=> e c1 c2 hc1 hc2 ii /=; t_xrbindP => /hc1{}hc1 /hc2{}hc2.
@@ -709,8 +711,8 @@ Lemma safety_callP psc2 :
   forall fn,
   wiequiv_f (sm1 := total) (sm2 := partial) psc2 p ev ev
     (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof using E E0 asm_op assert_allowed_wa ep ev hinj inj p rE sip spp syscall_state wE wa.
-  rewrite /sc_prog; t_xrbindP => hall <- fn.
+Proof using assert_allowed_wa hinj.
+  rewrite /sc_prog; t_xrbindP => hall hfuns <- fn.
   apply safety_callP_aux.
   + move=> x len t /get_globalI [gv] [hget hgv hty].
     Opaque ziota.

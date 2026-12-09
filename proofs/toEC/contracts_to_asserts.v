@@ -1,5 +1,6 @@
 (* ** Imports and settings *)
 From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat seq eqtype.
+From Coq Require Import Uint63.
 Require Import expr compiler_util normalize_calls safety_common.
 
 Local Open Scope seq_scope.

@@ -346,8 +346,8 @@ Qed.
 
 (* After a call or a system call whose final memory keeps the readable bytes
    readable. *)
-Lemma Rf_upd_estate m fs wdb gd xs fr s s' :
-  Rf m fs s s -> readable_incl (emem s) (fmem fr) -> upd_estate wdb gd xs fr s = ok s' ->
+Lemma Rf_upd_estate m fs (wdb : enforce_defined_variables) gd xs fr s s' :
+  Rf m fs s s -> readable_incl (emem s) (fmem fr) -> upd_estate gd xs fr s = ok s' ->
   Rf m (fkill fs (vrvs xs) true) s' s'.
 Proof.
   move=> [_ hfs hm] hr hw.

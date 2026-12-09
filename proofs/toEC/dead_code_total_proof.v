@@ -146,7 +146,7 @@ move=> hnm hw; split; last exact: vrvsP hw.
 + elim: xs vs s hw {hnm} => [ | x xs ih] [ | v vs] s //=; first by move=> [<-].
   by t_xrbindP => s1 /lv_write_scsP -> /ih.
 elim: xs vs s hw hnm => [ | x xs ih] [ | v vs] s //=; first by move=> [<-].
-by t_xrbindP => s1 hw /ih{}ih /norP [/lv_write_memP -/(_ _ _ _ _ _ hw) -> /ih].
+by t_xrbindP => s1 hw /ih{}ih /norP [hx /ih ->]; rewrite (lv_write_memP hx hw).
 Qed.
 
 (* The total modes. [total_ok] is stated in the mode [total]. An assignment
@@ -250,7 +250,7 @@ Lemma total_ok_writes gd xs tys vs vs' :
 Proof.
 move=> h; elim: h vs vs' => {xs tys} [ | x ty xs tys hx _ ih] [ | v vs] vs' //=; first by move=> [<-].
 t_xrbindP => v' hv vs1 /ih{}ih <- s.
-case: (write_lval _ _ _ _ s) (hx s _ _ hv) => //= s1 _; apply: ih.
+case: (write_lval _ _ _ s) (hx s _ _ hv) => //= s1 _; apply: ih.
 Qed.
 
 (* ** The results kept *)

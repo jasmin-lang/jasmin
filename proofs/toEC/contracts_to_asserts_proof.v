@@ -28,7 +28,7 @@ Require Import contracts_to_asserts normalize_calls_proof.
 
 Section SYNTAX.
 
-Context (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+Context (fresh_var_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident).
 
 Lemma fresh_cvarP ii X acc x acc' y :
   fresh_cvar fresh_var_ident ii X acc x = ok (acc', y) ->
@@ -201,6 +201,54 @@ Context
   {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
   {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}.
 
+(* A renamed expression evaluates in [t] as the original one in [s] when each
+   variable it reads is read in [t] through the renaming. *)
+Section RENAME_E.
+
+Context {sm : SemMode}.
+Context (r : Mvar.t var) {wdb : enforce_defined_variables} (gd : glob_decls) (t s : estate) (R : Sv.t).
+Hypothesis hmem : emem t = emem s.
+Hypothesis hR : forall z, Sv.In z R -> (evm t).[odflt z (Mvar.get r z)] = (evm s).[z].
+
+Let P e :=
+  Sv.Subset (read_e e) R -> sem_pexpr gd t (rename_e r e) = sem_pexpr gd s e.
+
+Let Q es :=
+  Sv.Subset (read_es es) R ->
+  sem_pexprs gd t (map (rename_e r) es) = sem_pexprs gd s es.
+
+Lemma rename_gvarP x :
+  Sv.Subset (read_gvar x) R ->
+  get_gvar gd (evm t) (rename_gvar r x) = get_gvar gd (evm s) x.
+Proof using hR sip.
+  rewrite /rename_gvar /get_gvar /read_gvar; case: ifP => hl /= hsub.
+  2: by rewrite hl.
+  have hx : Sv.In (gv x) R by SvD.fsetdec.
+  have := hR hx; rewrite /rename_var /get_var.
+  by case: (Mvar.get r (gv x)) => [y|] /= ->.
+Qed.
+
+Lemma rename_e_esP : (forall e, P e) * (forall es, Q es).
+Proof using hR hmem sip.
+  apply: pexprs_ind_pair; split; subst P Q => //=.
+  - move=> e he es hes; rewrite read_es_cons => hsub.
+    rewrite he ?hes //; SvD.fsetdec.
+  - move=> x hsub; apply rename_gvarP; rewrite /read_e /= in hsub; SvD.fsetdec.
+  - move=> al aa sz x e he hsub; rewrite /read_e /= read_eE in hsub.
+    rewrite rename_gvarP ?he //; rewrite /read_e; SvD.fsetdec.
+  - move=> aa sz len x e he hsub; rewrite /read_e /= read_eE in hsub.
+    rewrite rename_gvarP ?he //; rewrite /read_e; SvD.fsetdec.
+  - by move=> al sz e he hsub; rewrite he // hmem.
+  - by move=> op e he hz; rewrite he.
+  - move=> op e1 he1 e2 he2 hsub; rewrite /read_e /= read_eE in hsub.
+    rewrite he1 ?he2 //; rewrite /read_e; SvD.fsetdec.
+  - by move=> op es hes hz; rewrite -!/(sem_pexprs _ _ _) hes.
+  move=> ty e he e1 he1 e2 he2 hsub; rewrite /read_e /= !read_eE in hsub.
+  rewrite he ?he1 ?he2 //; rewrite /read_e; SvD.fsetdec.
+Qed.
+
+End RENAME_E.
+
 (* [vt] holds, in the variables renamed by [r], the values of [vs] in the
    variables of [R]. *)
 Definition ren_on (r : Mvar.t var) (R : Sv.t) (vt vs : Vm.t) :=
@@ -215,13 +263,13 @@ Proof using sip.
 move=> hmem hR.
 have hR' : forall z, Sv.In z R -> Vm.get (sm := total) (evm t) (odflt z (Mvar.get r z)) = Vm.get (sm := total) (evm s) z.
 + by move=> z /hR [hty heq]; apply Vm.get_eq_mode.
-have [he hes] := rename_e_esP (wa := withassert) (sm := total) true gd hmem hR'.
+have [he hes] := rename_e_esP (sm := total) (wdb := true) gd hmem hR'.
 elim: a => /=.
 + by move=> e; rewrite read_eassert_Pexpr => /he ->.
 + by move=> o es; rewrite read_eassert_PappN => /hes; rewrite /sem_pexprs => ->.
 + move=> x; rewrite read_eassert_Pis_var_init => hsub.
   have [_ ] := hR x ltac:(SvD.fsetdec).
-  by rewrite /is_var_init /normalize_calls.rename_var; case: Mvar.get => [y|] /= ->.
+  by rewrite /is_var_init /rename_var; case: Mvar.get => [y|] /= ->.
 + move=> e1 e2; rewrite read_eassert_Pis_mem_init => hsub.
   rewrite (he e1); last by SvD.fsetdec.
   by rewrite (he e2) ?hmem //; SvD.fsetdec.
@@ -749,7 +797,7 @@ move=> /and3P [/hread hpre /hread hpost ->].
 by split.
 Qed.
 
-Context (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident) (p : _uprog).
+Context (fresh_var_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident) (p : _uprog).
 
 (* The variables the pass treats as the variables of a function. *)
 Definition c2a_X (fd : ufundef) := Sv.union (vars_fd fd) (oapp contract_vars Sv.empty fd.(f_contract)).
@@ -886,7 +934,7 @@ Context
    the source checks elsewhere. *)
 Context (inj : forall T, AssumeEvent T -> E T).
 
-Context (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+Context (fresh_var_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident).
 Context (p p' : prog) (ev : extra_val_t).
 Hypothesis Hp : contracts_to_asserts_prog fresh_var_ident p = ok p'.
 
@@ -1162,7 +1210,7 @@ Lemma finalize_eq_on (fd1 fd2 : ufundef) (t s : estate) fr :
   finalize_funcall fd1 t = ok fr -> finalize_funcall fd2 s = ok fr.
 Proof.
 move=> htyo hres [h1 h2 h3]; rewrite /finalize_funcall -htyo -hres; t_xrbindP => vs hvs vs' htr <-.
-have -> : get_var_is (~~ direct_call) (evm s) (f_res fd1) = ok vs.
+have -> : get_var_is (wdb := ~~ direct_call) (evm s) (f_res fd1) = ok vs.
 + rewrite -hvs; elim: (f_res fd1) h3 => //= x xs ih h3.
   rewrite ih; last by move=> z hz; apply h3; rewrite /=; clear -hz; SvD.fsetdec.
   have hx : Vm.get (sm := partial) (evm s) x = Vm.get (sm := partial) (evm t) x.
@@ -1354,7 +1402,7 @@ Context
   {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
   {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}
   {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
-Context (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
+Context (fresh_var_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident).
 Context (p p' : prog) (ev : extra_val_t).
 Hypothesis Hp : contracts_to_asserts_prog fresh_var_ident p = ok p'.
 Section FUN_RULE.
@@ -1463,8 +1511,8 @@ Lemma call_st R Q ii xs1 f es1 c0 xs2 es2 c1 :
      exists2 vs', sem_pexprs (wdb := true) (p_globs p') t0 es2 = ok vs' &
      rpreF (eS := spec_st) f f (mk_fstate vs s) (mk_fstate vs' t0) /\
      forall fr s', sem_post (wa := withassert) p f vs fr = ok tt ->
-       upd_estate true (p_globs p) xs1 fr s = ok s' ->
-       exists2 t', (Let t1 := upd_estate true (p_globs p') xs2 fr t0 in
+       upd_estate (wdb := true) (p_globs p) xs1 fr s = ok s' ->
+       exists2 t', (Let t1 := upd_estate (wdb := true) (p_globs p') xs2 fr t0 in
                     esem (wa := withassert_nocontract) p' ev c1 t1) = ok t' & Q s' t') ->
   wequiv_rec (wa1 := withassert) (wa2 := withassert_nocontract) p p' ev ev spec_st R
     [:: MkI ii (Ccall xs1 f es1)] (c0 ++ MkI ii (Ccall xs2 f es2) :: c1) Q.
@@ -1488,7 +1536,7 @@ move=> fr fr2 /= ?; subst fr2; rewrite /isem_post.
 case hpo: (sem_post (wa := withassert) p f vs fr) => [[] | e]; last first.
 - rewrite /= bind_throw; apply xrutt.xrutt_CutL => //.
   by rewrite /core_logics.errcutoff /is_error /Subevent.subevent /CategoryOps.resum /fromErr mid12.
-case hup: (upd_estate true (p_globs p) xs1 fr s) => [s' | e]; last first.
+case hup: (upd_estate (wdb := true) (p_globs p) xs1 fr s) => [s' | e]; last first.
 - rewrite /= Eqit.bind_ret_l /= /iresult; apply xrutt.xrutt_CutL => //.
   by rewrite /core_logics.errcutoff /is_error /Subevent.subevent /CategoryOps.resum /fromErr mid12.
 have [t' ht' hQ] := hpost _ _ hpo hup.
@@ -1839,7 +1887,7 @@ Theorem contracts_to_asserts_tgt_src :
     {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}
     {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
     (inj : forall T, AssumeEvent T -> E T)
-    (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident)
+    (fresh_var_ident : v_kind -> instr_info -> PrimInt63.int -> string -> atype -> Ident.ident)
     (p p' : prog) (ev : extra_val_t),
   contracts_to_asserts_prog fresh_var_ident p = ok p' ->
   forall fn,
