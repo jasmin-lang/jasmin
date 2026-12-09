@@ -107,7 +107,6 @@ let toec_get_info wi2i prog =
   get_info
 
 (* -------------------------------------------------------------------- *)
-let toec_freshvar vk ii = Conv.fresh_var_ident vk ii (Uint63.of_int 0)
 
 let do_toec
    (type reg regx xreg rflag cond asm_op extra_op)
@@ -118,12 +117,12 @@ let do_toec
        and type rflag = rflag
        and type cond = cond
        and type asm_op = asm_op
-       and type extra_op = extra_op) ?(wi2i = true) prog =
+       and type extra_op = extra_op) ~arrays_by_size ?(wi2i = true) prog =
   let get_info = toec_get_info wi2i prog in
   let cp = Conv.cuprog_of_prog prog in
   let cp =
     Toec_prog.toec_uprog Arch.asmOp Arch.pointer_data Arch.msf_size
-      toec_freshvar get_info wi2i cp in
+      Conv.fresh_var_ident arrays_by_size get_info wi2i cp in
   let cp = catch_error cp in
   Conv.prog_of_cuprog cp
 
@@ -152,10 +151,7 @@ let toec_entries fnames (fds : ('info, 'asm) func list) =
    an array is an array of the same type, the mask of a scalar is a
    boolean. *)
 let toec_safety_vars () =
-  let fresh_copy =
-    let fresh = Conv.fresh_var_ident_gen () in
-    fun vk ii -> fresh vk ii (Uint63.of_int 0)
-  in
+  let fresh_copy = Conv.fresh_var_ident_gen () in
   let masks = Hv.create 101 in
   let mask cx =
     let x = Conv.var_of_cvar cx in
@@ -207,7 +203,7 @@ let do_toec_safety
    (type asm_op extra_op)
     (module Arch : Arch_full.Arch
        with type asm_op = asm_op
-       and type extra_op = extra_op) ?(wi2i = true) ?(fnames = [])
+       and type extra_op = extra_op) ~arrays_by_size ?(wi2i = true) ?(fnames = [])
     ?(default_contracts = true) prog =
   let prog = if default_contracts then add_default_contracts prog else prog in
   let _, fds = prog in
@@ -228,7 +224,7 @@ let do_toec_safety
   let cp = Conv.cuprog_of_prog prog in
   let cp =
     Toec_prog.toec_uprog_safety Arch.asmOp Arch.pointer_data Arch.msf_size
-      toec_freshvar get_info fresh_copy wi2i mask protect dead_info cp in
+      Conv.fresh_var_ident arrays_by_size get_info fresh_copy wi2i mask protect dead_info cp in
   Conv.prog_of_cuprog (catch_error cp)
 
 (*--------------------------------------------------------------------- *)

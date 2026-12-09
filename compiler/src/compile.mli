@@ -40,6 +40,7 @@ val do_toec :
       and type cond = 'cond
       and type asm_op = 'asm_op
       and type extra_op = 'extra_op) ->
+  arrays_by_size:bool ->
   ?wi2i:bool ->
   (unit,
     ('reg, 'regx, 'xreg, 'rflag, 'cond, 'asm_op, 'extra_op) Arch_extra.extended_op Sopn.asm_op_t)
@@ -57,6 +58,7 @@ val do_toec_safety :
   (module Arch_full.Arch
      with type asm_op = 'asm_op
       and type extra_op = 'extra_op) ->
+  arrays_by_size:bool ->
   ?wi2i:bool ->
   ?fnames:string list ->
   ?default_contracts:bool ->
