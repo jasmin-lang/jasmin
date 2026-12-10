@@ -117,14 +117,14 @@ Proof.
   by case heq : (mfun1 e) => [err | e0] /=; rewrite -heq ?(mid12, mid21).
 Qed.
 
-#[global]
 Instance FIso_suml : FIso (E1 +' E) (Err +' (E1 +' E0)) :=
   {| mfun1 := mfun1_suml
    ; mfun2 := mfun2_suml
    ; mid12 := mfun_suml_12
    ; mid21 := mfun_suml_21 |}.
-
 End FIso_suml.
+
+#[global] Hint Extern 1 (FIso (_ +' _) (_ +' _)) => simple apply FIso_suml : typeclass_instances.
 
 Lemma bind_throw E E0 {wE : with_Error E E0} A B e (F : A -> itree E B):
     ITree.bind (Exception.throw e) F
