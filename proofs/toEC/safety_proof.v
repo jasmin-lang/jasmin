@@ -65,15 +65,6 @@ Proof.
   by rewrite /get_var /= (Vm.get_totalE hdef) hdef.
 Qed.
 
-(* A success of the partial mode is a success of the total mode. *)
-Lemma get_gvar_partialE s x v :
-  get_gvar (sm := partial) (wdb := true) gd (evm s) x = ok v ->
-  get_gvar (sm := total) (wdb := true) gd (evm s) x = ok v.
-Proof.
-  rewrite /get_gvar; case: ifP => // _; rewrite /get_var /=.
-  by case heq: is_defined => //= -[<-]; rewrite (Vm.get_totalE heq) heq.
-Qed.
-
 (* ------------------------------------------------------------------------- *)
 (* Global arrays: [sc_prog] checks that they are fully initialised            *)
 
@@ -495,23 +486,6 @@ Proof.
   case: v => [b|z|len a|ws w|//] /= hsub _.
   1-3: by move: hsub => /subctypeE ->; eexists; rewrite /truncate_val /= ?to_arrK.
   by move: hsub => /subctypeE [ws' [-> hle]]; eexists; rewrite /truncate_val /= truncate_word_le.
-Qed.
-
-Lemma sem_pexpr_type_of gd0 s e v :
-  sem_pexpr (sm := partial) (wdb := true) gd0 s e = ok v ->
-  type_of_val v = eval_atype (type_of_expr e).
-Proof.
-  case: e => /=.
-  1-3: by move=> > [<-].
-  + by move=> x /type_of_get_gvar /eqP.
-  1-2: by move=> >; apply on_arr_gvarP; t_xrbindP => > _ _ > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ /sem_sop1I [?] [?] [_ _ ->]; apply type_of_to_val.
-  + by move=> >; t_xrbindP => > _ > _ /sem_sop2I [?] [?] [?] [_ _ _ ->]; apply type_of_to_val.
-  + by rewrite /sem_opN => >; t_xrbindP => > _ > _ <-; apply type_of_to_val.
-  t_xrbindP => > _ _ > _ ht1 > _ ht2 <-; case: ifP => ?.
-  + by apply: truncate_val_has_type ht1.
-  by apply: truncate_val_has_type ht2.
 Qed.
 
 (* ------------------------------------------------------------------------- *)

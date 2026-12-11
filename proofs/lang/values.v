@@ -153,6 +153,18 @@ Proof.
   by move=> <-; case: v; last case; move=> > //=; eauto; rewrite undef_x_vundef; eauto.
 Qed.
 
+(* A defined value has the shape of its type. *)
+Lemma is_definedI v ty :
+  is_defined v ->
+  type_of_val v = ty ->
+  match ty with
+  | cbool => exists b, v = Vbool b
+  | cint => exists i, v = Vint i
+  | carr len => exists a : WArray.array len, v = Varr a
+  | cword ws => exists w : word ws, v = Vword w
+  end.
+Proof. by case: v => [b|i|len a|ws w|//] _ <- /=; eexists; reflexivity. Qed.
+
 Definition check_ty_val (ty:ctype) (v:value) :=
   subctype ty (type_of_val v).
 

@@ -1804,17 +1804,6 @@ Proof.
   by rewrite /sem_sop2 /=; t_xrbindP=> _ _ _ _ ? _ ? _ <-.
 Qed.
 
-Lemma is_definedI v ty :
-  is_defined v ->
-  type_of_val v = ty ->
-  match ty with
-  | cbool => exists b, v = Vbool b
-  | cint => exists i, v = Vint i
-  | carr len => exists a : WArray.array len, v = Varr a
-  | cword ws => exists w : word ws, v = Vword w
-  end.
-Proof. by case: v => [b|i|len a|ws w|//] _ <- /=; eexists; reflexivity. Qed.
-
 (* wft_DEF states that every variable in the set has a value in the current [vme]
    *AND* that this value has the same type as the variable. This second condition
    is needed to avoid problems with word variables with values smaller than their
