@@ -2015,21 +2015,23 @@ allocatable_stack =
 λ (pd : PointerData) (m : mem) (z : Z), 
     0 <= z <= wunsigned (top_stack m) - wunsigned (stack_limit m)
      : ∀ {pd : PointerData}, mem → Z → Prop
-*)
+ *)
+(* NOTE: allocatable_stack is the crucial size condition. weak
+   correctness should not depend on it. *)
 Definition enough_size m sao :=
   let sz := sao_frame_size sao in
   allocatable_stack m (sao.(sao_max_size) - sz).
 
-(* HERE: for weak version, replace with is_align.  
- *)
+(* HERE: for weak version, we don't want enough_size, so replace this
+with is_align.  *)
 Record wf_sao rsp m sao := {
   wf_sao_size     : enough_size m sao;
   wf_sao_align    : is_align rsp sao.(sao_align);
 }.
 
-(* HERE: NEW (not so useful, though); NOTICE: we also need to weaken
-   stk_alloc_oracle_t, by optionizing sao_max_size. 
-   Print stk_alloc_oracle_t. *)
+(* HERE: NEW (not so useful, though); NOTE: we also need to weaken
+   stk_alloc_oracle_t, by optionizing sao_max_size.  
+  Print stk_alloc_oracle_t. *)
 Definition wk_wf_sao (rsp: word Uptr) (sao: stk_alloc_oracle_t) : bool
   := is_align rsp sao.(sao_align).
 
@@ -2549,9 +2551,9 @@ Locate stack_stable.
 Print sf_total_stack.
 *)
 
-(* HERE: allocatable_stack needs to go. it requires that the frame
-   allocation determiend by (sf_total_stack fd.(f_extra)) is within the
-   bounds of m2 *)
+(* HERE: BASIC CHANGE. allocatable_stack needs to go. it requires that
+   the frame allocation determiend by (sf_total_stack fd.(f_extra)) is
+   within the bounds of m2 *)
 Definition alloc_ok (SP: sprog) fn m2 :=
   forall fd, get_fundef (p_funcs SP) fn = Some fd ->
   True /\           
@@ -3707,7 +3709,10 @@ Proof.
   by apply: subset_vars_wft_DEF hvs'.(vs_wf_table).(wft_def).
 Qed.
 
-(* HERE: weaken hwf_sao. uses xrutt through Pc. *)
+(* HERE: BASIC CHANGE. follows from the change in alloc_ok. moreover,
+   we are weakening hwf_sao, by dropping enough_size. in both cases,
+   it is a matter of dropping allocatable_stack.  note: this uses
+   xrutt through Pc. *)
 Lemma it_check_cP_aux : forall c1, Pc c1.
 Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slots wk_hwf_sao.
   apply (cmd_rect (Pr:=Pi_r) (Pi:=Pi) (Pc:=Pc)) => //; subst Pi_r Pc Pi => /=.
@@ -4039,6 +4044,18 @@ wequiv_fun_ind
                (isem_fun_def p2 ev2 fn2) (rpostF fn1 fn2)
 *)
 
+Definition alloc_stack_ok_cond m ws sz ioff sz' : bool := 
+  let: old_size := wunsigned (stack_root m) - wunsigned (top_stack m) in
+  let: max_size := wunsigned (stack_root m) - wunsigned (stack_limit m) in
+  let: available := max_size - old_size in
+  [&& 0 <=? ioff, ioff <=? sz, 0 <=? sz' &
+  if is_align (top_stack m) ws
+  then round_ws ws (sz + sz') <=? available (* tight bound *)
+  else sz + sz' + wsize_size ws - 1 <=? available (* loose bound, exact behavior is under-specified *)
+  ].
+
+Check E.stk_error_gen.
+Check E.stk_oom_gen.
 
 Parameter wk_alloc_stack_complete : forall m ws sz ioff sz',
 (*  let: old_size := wunsigned (stack_root m) - wunsigned (top_stack m) in
@@ -4055,10 +4072,15 @@ Parameter wk_alloc_stack_complete : forall m ws sz ioff sz',
    account for OOM. depends on xrutt through wequiv. *)
 Lemma it_check_cP fn : wiequiv_f P P' tt rip (rpreF (eS:=sa_spec)) fn fn (rpostF (eS:=sa_spec)).
 Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP Halloc_fd rip_rsp_neq.
+(*  unfold wiequiv_f. unfold wkequiv_io.
+  unfold EPreRel. unfold EPreRel0. unfold EPreRel0_. *)
   apply wequiv_fun_ind => {} fn _ [scs1 m1 vargs1] [_ m2 vargs2] [<- /= <-]
                             hext hargs heqinmem_args hok fd hfd.  
   have [fd2 halloc hfd2] := Halloc_fd hfd.
   exists fd2 => //.
+
+Locate isem_fun_def.
+  
   (* unfold wequiv, wkequiv, wkequiv_io. (* shows xrutt *) *)
   move: halloc.
   rewrite /alloc_fd /alloc_fd_aux /=.
@@ -4459,7 +4481,7 @@ Proof using hshparams hsaparams is_move_opP.
         (get_alloc_fd hfds)
         hneq
         (fn := fn)
-        hpre].
+        hpre]. 
     case: ev.
     by apply xrutt_facts.xrutt_weaken => // ?? [].
   - admit.

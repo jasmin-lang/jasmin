@@ -16,7 +16,8 @@ Module Import E.
 
   Definition pass : string := "stack allocation".
 
-  Definition stk_error_gen (internal:bool) (vi:var_info) msg := {|
+  Definition stk_error_gen (internal:bool) (vi:var_info) msg :
+      pp_error_loc := {|
     pel_msg := msg;
     pel_fn := None;
     pel_fi := None;
