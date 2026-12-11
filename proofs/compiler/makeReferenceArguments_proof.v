@@ -337,16 +337,17 @@ Context
   Opaque make_prologue.
 
   Lemma sem_sopn_update_i s1 s2 t o xs es ii X c' vm1 :
+    ~~ is_Odeclassify o →
     sem_sopn (p_globs p) o s1 xs es = ok s2 →
     update_i fresh_reg_ptr p X (MkI ii (Copn xs t o es)) = ok c' →
     Sv.Subset (Sv.union (read_I (MkI ii (Copn xs t o es))) (write_I (MkI ii (Copn xs t o es)))) X →
     evm s1 =[X] vm1 →
     exists2 vm2 : Vm.t, evm s2 =[X] vm2 & esem p' ev c' (with_vm s1 vm1) = ok (with_vm s2 vm2).
   Proof using Hp.
-    move=> He /=.
+    move=> hd He /=.
     case hop: is_swap_op => [ ty | ].
     {
-      case: o He hop => // - [] // [] // ws len He /Some_inj <-{ty}.
+      case: o hd He hop => // - [] // [] // ws len _ He /Some_inj <-{ty}.
       t_xrbindP => - [] prologue es' ok_prologue.
       t_xrbindP => - [] epilogue xs' ok_epilogue.
       move => /ok_inj <- {c'}.
@@ -377,7 +378,7 @@ Context
     case: (write_lvals_eq_on _ hw hvm1); first by clear -hsub; SvD.fsetdec.
     move=> vm2 hw' eq_s2_vm2; exists vm2.
     + by apply: (eq_onI _ eq_s2_vm2); clear; SvD.fsetdec.
-    rewrite /sem_sopn /= Let_Let -(read_es_eq_on _ _ (s := X)); last first.
+    rewrite /= hd /= /sem_sopn Let_Let -(read_es_eq_on _ _ (s := X)); last first.
     + by rewrite read_esE; apply: (eq_onI _ hvm1); clear -hsub; SvD.fsetdec.
     by rewrite Hsem_pexprs /= Hexec_sopn /= hw'.
   Qed.
@@ -405,7 +406,12 @@ Context
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
   #[local] Lemma checker_st_eq_onP : Checker_eq p p' checker_st_eq_on.
   Proof using Hp. apply/checker_st_eq_onP/eq_globs. Qed.
@@ -425,7 +431,7 @@ Context
 
   Lemma it_makeReferenceArguments_callP fn :
     wiequiv_f p p' ev ev pre_eq fn fn post_eq.
-  Proof using Hp.
+  Proof using Hp rE_decl_eq.
     apply wequiv_fun_ind => {}fn _ fs _ [<- <-] fd hget.
     move: Hp; rewrite /makereference_prog; t_xrbindP.
     move=> pfuncs' hmap heq.
@@ -462,12 +468,20 @@ Context
       apply hc; last by clear -hsub; SvD.fsetdec.
       by rewrite /update_c hc'.
     + move=> x tg ty e ii X c' [<-]; rewrite !read_writeE => hsub.
-      apply wequiv_assgn_rel_eq with checker_st_eq_on X => //.
+      apply wequiv_assgn_rel_eq_R with checker_st_eq_on X => //.
       1,2: by split => //; clear -hsub; SvD.fsetdec.
     + move=> xs tg o es ii X c' hup hsub.
-      apply wequiv_opn_esem => s1 s2 t /st_relP [-> /= heq] ho.
-      have [vm2 ??] := sem_sopn_update_i ho hup hsub heq.
-      by exists (with_vm t vm2).
+      case hd: (is_Odeclassify o) => [d|]; last first.
+      * apply wequiv_opn_esem; first by rewrite hd.
+        move=> s1 s2 t /st_relP [-> /= heq] ho.
+        have [|vm2 ??] := sem_sopn_update_i _ ho hup hsub heq; first by rewrite hd.
+        by exists (with_vm t vm2).
+      (* A declassify is not a swap: the instruction is kept unchanged. *)
+      move: hup hsub => /=.
+      have -> : is_swap_op o = None by case: (o) hd => [[]||].
+      move=> [<-]; rewrite !read_writeE => hsub.
+      apply wequiv_opn_rel_eq with checker_st_eq_on X => //; first exact _.
+      1,2: by split => //; clear -hsub; SvD.fsetdec.
     + move=> xs sc es ii X c' hup hsub.
       apply wequiv_syscall_esem => s1 s2 t /st_relP [-> /= heq].
       rewrite /sem_syscall /fexec_syscall /mk_fstate / upd_estate; t_xrbindP.

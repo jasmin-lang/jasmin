@@ -198,7 +198,12 @@ Section PROOF.
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
   Definition dc_spec :=
    {|
@@ -223,7 +228,7 @@ Section PROOF.
 
   Lemma it_dead_calls_callP fn :
     wiequiv_f p p' ev ev (rpreF (eS:= dc_spec)) fn fn (rpostF (eS:=dc_spec)).
-  Proof using pfxp.
+  Proof using pfxp rE_decl_eq.
     apply wequiv_fun_ind => {}fn _ fs _ [<- <- hin] fd hfd; exists fd => //.
     + by apply get_dead_calls.
     move=> s hinit.
@@ -232,8 +237,8 @@ Section PROOF.
     + by move=> ??; apply wequiv_nil.
     + move=> > hi hc; rewrite CallsE => /def_incl_union [??].
       by apply wequiv_cons with (st_eq tt); [apply hi | apply hc].
-    + by move=> > _; apply wequiv_assgn_rel_eq with checker_st_eq tt.
-    + by move=> > _; apply wequiv_opn_rel_eq with checker_st_eq tt.
+    + by move=> > _; apply wequiv_assgn_rel_eq_R with checker_st_eq tt.
+    + by move=> > _; apply wequiv_opn_rel_eq with checker_st_eq tt => //; exact: _.
     + by move=> > _; apply wequiv_syscall_rel_eq with checker_st_eq tt.
     + by move=> > _; apply wequiv_noassert.
     + move=> > hc1 hc2 ii; rewrite !CallsE => /def_incl_union [??].
@@ -281,13 +286,18 @@ Qed.
 
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Lemma it_dead_calls_errP (s : Sf.t) (p p': prog) :
   dead_calls_err s p = ok p' →
   ∀ f ev, Sf.In f s →
   wiequiv_f p p' ev ev (rpreF (eS := eq_spec)) f f (rpostF (eS := eq_spec)).
-Proof.
+Proof using rE_decl_eq.
 rewrite /dead_calls_err.
 case: ifP => // /SfD.F.subset_2 pfx [] <- f ev hin fs _ [_ <-].
 apply: it_dead_calls_callP => //; split => //.
@@ -298,7 +308,7 @@ Theorem it_dead_calls_err_seqP (s : seq funname) (p p': prog) :
   dead_calls_err_seq s p = ok p' →
   ∀ f ev, f \in s →
   wiequiv_f p p' ev ev (rpreF (eS := eq_spec)) f f (rpostF (eS := eq_spec)).
-Proof.
+Proof using rE_decl_eq.
   rewrite /dead_calls_err_seq.
   move=> h f ev fins; apply: (it_dead_calls_errP h).
   elim: {h} s fins=> // a l IH Hin.

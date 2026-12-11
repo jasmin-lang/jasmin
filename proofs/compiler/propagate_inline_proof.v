@@ -539,7 +539,12 @@ Section PROOF.
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
   Definition st_pi pi s1 s2 :=
     st_uincl tt s1 s2 /\ valid_pi gd s1 pi.
@@ -609,7 +614,7 @@ Section PROOF.
   Proof. by move=> hincl s1 s2 [hu hval]; split => //; apply: valid_pi_incl hval. Qed.
 
   Lemma it_pi_callP fn : wiequiv_f p1 p2 ev ev (rpreF (eS:= uincl_spec)) fn fn (rpostF (eS:=uincl_spec)).
-  Proof using hcomp.
+  Proof using hcomp rE_decl_eq.
     apply wequiv_fun_ind => {}fn _ fs ft [<- hfsu] fd1 hget.
     have [fd2 hfun ->] := all_checked hget.
     exists fd2 => // {hget}.
@@ -642,7 +647,9 @@ Section PROOF.
       by eexists; first reflexivity.
     + move=> xs tg o es ii d di /=.
       case heq: pi_lvs => [d' xs'] [<-] /=.
-      apply wequiv_opn_rel_uincl with checker_pi d => //.
+      apply wequiv_opn_rel_uincl_R with checker_pi d => //.
+      + case: is_Odeclassify => [a|//] vs1 vs2 hvs s t e /st_piP [-> _ _].
+        exact: event_of_opn_uincl hvs.
       by rewrite /check_lvals /= /check_lvals_pi heq.
     + move=> xs o es ii d di /=.
       case heq: pi_lvs => [d' xs'] [<-] /=.

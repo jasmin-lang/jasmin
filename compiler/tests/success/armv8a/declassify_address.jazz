@@ -1,0 +1,8 @@
+export fn index(reg ptr u32[8] a, reg u64 p i) -> reg u32 {
+  i &= 3;
+  #declassify(a[i]);
+  #declassify([:u32 p + 4 * i + 8]);
+  #declassify([:u32 4 * i + 8]);
+  reg u32 x = a[i];
+  return x;
+}

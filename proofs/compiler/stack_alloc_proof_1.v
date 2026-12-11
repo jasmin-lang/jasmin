@@ -4922,6 +4922,7 @@ Proof using addr_no_overflow slot_align wf_pmap0 P'_globs hshparams.
   have hto: to_word msf_size vmsf' = ok 0%R.
   + by move: htr'; rewrite /truncate_val /=; t_xrbindP=> _ -> ->.
   rewrite /= P'_globs.
+  rewrite (slh_lowering_proof.hshp_lower_nodeclassify hshparams heq) /=.
   apply
     (slh_lowering_proof.hshp_spec_lower hshparams
       (args := [:: vey; vmsf']) (res := [:: Vword wey]) heq).

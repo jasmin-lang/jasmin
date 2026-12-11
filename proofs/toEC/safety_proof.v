@@ -30,7 +30,9 @@ Context
 (* The assertions that the pass adds are evaluated. *)
 #[local] Existing Instance withassert.
 
-Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {E E0 : Type -> Type} {wE : with_Error E E0} 
+  {sD : Declassify_subevent E0} {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Variable (p : uprog) (ev : extra_val_t).
 
@@ -527,7 +529,7 @@ Hypothesis check_dest_body :
 Lemma safety_callP_aux fn :
   wiequiv_f (sm1 := total) (sm2 := partial) psc p ev ev
     (rpreF (eS:=eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using check_dest_body get_global_arr_init.
+Proof using check_dest_body get_global_arr_init rE_decl_eq.
   apply wequiv_fun_ind_wa => {}fn _ fs _ [<- <-] fd hgetsc.
   have : exists fd2, get_fundef (p_funcs p) fn = Some fd2 /\ fd = sc_fun fd2.
   + move: hgetsc; rewrite /psc get_map_prog /=.
@@ -613,6 +615,12 @@ Proof using check_dest_body get_global_arr_init.
                                   sem_pexprs_t (wdb := true) gd s es = ok vs1 &
                                   sem_pexprs (sm := partial) (wdb := true) gd s es = ok vs2]) eq.
       + by move=> s1 s2 sf [] ??; subst s1 s2 => he; have -> := sc_pexprsP hsce he; exists sf.
+      (* the pass keeps the instruction, hence its event *)
+      + case: is_Odeclassify => [d|//] vs1 vs2 [<- _ _] s1 s2 e [-> ->] he.
+        exists e => //.
+        move: he; case: d => [ty|len] /=; t_xrbindP.
+        + by move=> _ v _ dv _ <-; exact: preRelDeclassifyP.
+        by move=> p0 _ b _ <-; exact: preRelDeclassifyP.
       + move=> s1 s2 [] ??; subst s1 s2 => vs _ vf [] <- hewc he.
         (* the arguments are defined and their types are subtypes of the
            expected ones, so they can be truncated *)
@@ -725,7 +733,7 @@ Lemma safety_callP psc2 :
   forall fn,
   wiequiv_f (sm1 := total) (sm2 := partial) psc2 p ev ev
     (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof using.
+Proof using rE_decl_eq.
   rewrite /sc_prog; t_xrbindP => hall hfuns <- fn.
   apply safety_callP_aux.
   + move=> x len t /get_globalI [gv] [hget hgv hty].

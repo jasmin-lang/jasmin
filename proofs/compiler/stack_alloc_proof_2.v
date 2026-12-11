@@ -3435,9 +3435,28 @@ Proof using P'_globs hsaparams.
   by apply: (valid_state_eq_on _ _ hwft1'' hvs'); rewrite remove_binding_lval_vars.
 Qed.
 
-Local Lemma Hopn_aux : sem_Ind_opn P ePi_r.
+(* The target of a declassify is a single declassify instruction, on which
+   [esem] is not defined: its conclusion is stated on [sem_sopn]. *)
+Local Lemma Hopn_aux s1 s2 t o xs es :
+  sem_sopn gd o s1 xs es = ok s2 ->
+  forall pmap rsp Slots Addr Writable Align table1 rmap1 table2 rmap2 ii1 c2,
+  wf_pmap pmap rsp rip Slots Addr Writable Align ->
+  wf_Slots Slots Addr Writable Align ->
+  forall sao,
+  alloc_i pmap local_alloc P sao (table1, rmap1) (MkI ii1 (Copn xs t o es)) = ok (table2, rmap2, c2) ->
+  forall vme m0 s1', valid_state pmap glob_size rsp rip Slots Addr Writable Align P table1 rmap1 vme m0 s1 s1' ->
+  extend_mem (emem s1) (emem s1') rip global_data ->
+  wf_sao rsp (emem s1') sao ->
+  exists s2' vme', [/\
+    if is_Odeclassify o then
+      exists xs' t' o' es',
+        [/\ c2 = [:: MkI ii1 (Copn xs' t' o' es')]
+          , is_Odeclassify o'
+          & sem_sopn [::] o' s1' xs' es' = ok s2']
+    else esem P' rip c2 s1' = ok s2',
+    valid_state pmap glob_size rsp rip Slots Addr Writable Align P table2 rmap2 vme' m0 s2 s2' &
+    vme =[table1.(vars)] vme'].
 Proof using P'_globs hshparams hsaparams is_move_opP.
-  move=> s1 s2 t o xs es.
   rewrite /sem_sopn; t_xrbindP=> vs va hes hop hw pmap rsp Slots Addr Writable Align table1 rmap1 table2 rmap2 ii1 c2 hpmap hwf sao /=.
   case heq : is_protect_ptr_fail => [[[r e] msf] | ].
   + have [[ws [len ?]]?? {heq}]:= is_protect_ptr_failP heq; subst o xs es.
@@ -3468,20 +3487,30 @@ Proof using P'_globs hshparams hsaparams is_move_opP.
     case => p ofs /addr_from_pkP ok_addr /ok_inj <-{i}.
     move: ok_addr => /(_ true _ _ (hpmap.(wf_locals) ok_pk) hpk (ok_rmap1.(wfr_wf) ok_sr)).
     case => addr; t_xrbindP => vaddr ok_vaddr ok_addr ok_sub_region.
-    rewrite /sem_sopn /= /get_gvar /= ok_vaddr /= /sem_sop2 /= ok_addr /= truncate_word_u /=.
-    move: hop hw; rewrite /exec_sopn /= truncate_word_u /=; t_xrbindP => - [] arr' ok_arr' _ <-{vs}.
+    move: hop hw; rewrite /exec_sopn /=; t_xrbindP => - [] arr' ok_arr' _ <-{vs}.
     case: xs => // /ok_inj<-.
-    by eexists _, _; split; first reflexivity; last reflexivity.
+    exists s1', vme; split=> //.
+    eexists [::], AT_keep, _, _; split; [reflexivity | by [] | ].
+    rewrite /= /get_gvar /= ok_vaddr /= /sem_sop2 /= ok_addr /= truncate_word_u /=.
+    by rewrite truncate_word_u.
   clear hdeclassify.
   t_xrbindP=> {}table2 ok_table2 es' he [{}rmap2 xs'] ha /=
     <- <- <- {c2} vme m0 s1' hvs hext hsao.
   have [s2' /= hw' hvs2] := alloc_lvalsP hwf.(wfsl_no_overflow) hwf.(wfsl_disjoint) hwf.(wfsl_align) hpmap ha hvs (sopn_toutP hop) hw.
-  have hsem': esem P' rip [:: MkI ii1 (Copn xs' t o es')] s1' = ok s2'.
-  + rewrite esem1 /=.
-    rewrite /sem_sopn P'_globs.
+  have hsem': sem_sopn [::] o s1' xs' es' = ok s2'.
+  + rewrite /sem_sopn.
     have [va' [ok_va' hop']] := exec_sopn_truncate_val hop.
     have [vs3 [ok_vs3 htr']] := alloc_esP hwf.(wfsl_no_overflow) hwf.(wfsl_align) hpmap hvs he hes ok_va'.
     by rewrite ok_vs3 /= (truncate_val_exec_sopn htr' hop').
+  have {}hsem':
+    if is_Odeclassify o then
+      exists xs'' t' o' es'',
+        [/\ [:: MkI ii1 (Copn xs' t o es')] = [:: MkI ii1 (Copn xs'' t' o' es'')]
+          , is_Odeclassify o'
+          & sem_sopn [::] o' s1' xs'' es'' = ok s2']
+    else esem P' rip [:: MkI ii1 (Copn xs' t o es')] s1' = ok s2'.
+  + case hd: is_Odeclassify => [d|] /=; last by rewrite hd /= P'_globs hsem'.
+    by exists xs', t, o, es'; split=> //; rewrite hd.
   have: table2 = remove_binding_lvals table1 xs \/
     exists r e op, [/\ xs = [:: r], es = [:: e], o = Oasm op & is_move_op op].
   + move=> {he ha hes hop hw hsem' hvs2}.
@@ -3528,7 +3557,12 @@ End SEM.
 
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Definition sa_pre fn1 fn2 fs1 fs2 :=
   [/\ fn1 = fn2
@@ -3660,8 +3694,125 @@ Proof.
   by apply: subset_vars_wft_DEF hvs'.(vs_wf_table).(wft_def).
 Qed.
 
+Lemma it_check_cP_post s1 s1' s2 s2' vme vme' table1 rmap1 table2 rmap2 :
+ extend_mem (emem s1) (emem s2) rip global_data →
+ stack_stable m0' (emem s2) →
+ validw mi =3 validw (emem s1) →
+ validw mi' =3 validw (emem s2) →
+ valid_state pmap glob_size rsp rip Slots Addr Writable Align P table1 rmap1 vme m0 s1 s2 →
+ validw (emem s1) =3 validw (emem s1') →
+ validw (emem s2) =3 validw (emem s2') →
+ stack_stable (emem s2) (emem s2') →
+ valid_state pmap glob_size rsp rip Slots Addr Writable Align P table2 rmap2 vme' m0 s1' s2' →
+ vme =[vars table1] vme' →
+ st_sa_post table1 table2 rmap2 vme s1' s2'.
+Proof using hwf_Slots.
+  move=> hext hstable hvalw hvalw' hvalid hvalw1 hvalw2 hstable2 hvalid' heq.
+  exists vme' => //; split => //.
+  + exact: (stack_stable_trans hstable).
+  + by apply: (valid_state_extend_mem hwf_Slots hvalid hext hvalid').
+  + by move=> ???; rewrite hvalw hvalw1.
+  by move=> ???; rewrite hvalw' hvalw2.
+Qed.
+
+(* A declassify and its translation, run with [sem_sopn]. *)
+Lemma it_check_opn_sem table1 rmap1 table2 rmap2 vme ii xs t o es xs' t' o' es' :
+  alloc_i pmap local_alloc P sao (table1, rmap1) (MkI ii (Copn xs t o es)) =
+    ok (table2, rmap2, [:: MkI ii (Copn xs' t' o' es')]) ->
+  is_Odeclassify o ->
+  wrequiv (st_sa_pre table1 rmap1 vme)
+    (fun s => sem_sopn gd o s xs es)
+    (fun s => sem_sopn (p_globs P') o' s xs' es')
+    (st_sa_post table1 table2 rmap2 vme).
+Proof using P'_globs hshparams hsaparams is_move_opP hwf_pmap hwf_Slots hwf_sao.
+  move=> h hd s1 s2 s1' [hvalid hstable hext hvalw hvalw'] hopn.
+  have := Hopn_aux (t := t) hopn hwf_pmap hwf_Slots h hvalid hext (stack_stable_wf_sao hstable hwf_sao).
+  rewrite hd => -[s2' [vme' [[xs'' [t'' [o'' [es'' [[<- _ <- <-] _ hsem]]]]] hvalid' heq]]].
+  exists s2'; first by rewrite P'_globs.
+  have [hv1 _] := sem_sopn_mem_stable hopn.
+  have [hv2 hs2] := sem_sopn_mem_stable hsem.
+  exact: (it_check_cP_post hext hstable hvalw hvalw' hvalid hv1 hv2 hs2 hvalid' heq).
+Qed.
+
+(* The target declassifies the bytes of the source array: both emit the same
+   event. *)
+Lemma alloc_declassify_arrayP rmap es i :
+  alloc_declassify_array pmap rmap es = ok i ->
+  exists es' len',
+    i = Copn [::] AT_keep (Opseudo_op (pseudo_operator.Odeclassify_mem len')) es' /\
+    forall table vme s1 s2 ws len vs e1,
+      valid_state pmap glob_size rsp rip Slots Addr Writable Align P table rmap vme m0 s1 s2 ->
+      sem_pexprs (wdb := true) gd s1 es = ok vs ->
+      event_of_opn (inl (aarr ws len)) (emem s1) vs = ok e1 ->
+      (Let vs := sem_pexprs (wdb := true) [::] s2 es' in
+       event_of_opn (inr len') (emem s2) vs) = ok e1.
+Proof using hwf_pmap.
+  case: es => // -[] // x [] // /=; t_xrbindP=> x_local.
+  case=> sr status /get_sub_region_statusP [ok_sr ->]; t_xrbindP=> /check_validP x_valid.
+  case ok_pk: get_local => [pk|//]; t_xrbindP=> -[p ofs] ok_addr /ok_inj <-{i}.
+  eexists _, _; split; first reflexivity.
+  move=> table vme s1 s2 ws len vs e1 hvs.
+  have ok_rmap := hvs.(vs_wf_region).
+  have [pk' [ok_pk' hpk]] := ok_rmap.(wfr_ptr) ok_sr.
+  move: ok_pk' hpk; rewrite ok_pk => -[<-] hpk.
+  have [addr] := addr_from_pkP hvs true (hwf_pmap.(wf_locals) ok_pk) hpk (ok_rmap.(wfr_wf) ok_sr) ok_addr.
+  t_xrbindP => vaddr ok_vaddr {}ok_addr ok_sub_region.
+  t_xrbindP=> v ok_v <- /=; t_xrbindP=> v_def v' htr.
+  move: htr; rewrite /truncate_val /=; t_xrbindP=> a /to_arrI ? ?; subst v v'.
+  rewrite /=; t_xrbindP=> _ bs ok_bs <- <-.
+  have hgvalid : check_gvalid pmap rmap x = Some (sr, Valid).
+  + by move: x_local; rewrite /check_gvalid /is_lvar /is_glob; case: (gs x) => //= _; rewrite ok_sr x_valid.
+  have [hread _] := ok_rmap.(wfr_val) hgvalid ok_v.
+  rewrite /get_gvar /= ok_vaddr /= /sem_sop2 /= ok_addr /= !truncate_word_u /= truncate_word_u /=.
+  have hsz := type_of_get_gvar_array ok_v.
+  have -> : size_slot (gv x) = arr_size ws len by case: (vtype (gv x)) hsz => //= ?? [].
+  have /allP ha : all (fun i => is_ok (read a Aligned i U8)) (ziota 0 (arr_size ws len)).
+  + by rewrite -is_ok_mapM ok_bs.
+  rewrite /read_bytes (_ : mapM _ _ = ok bs) // -ok_bs.
+  apply: eq_mapM => i /ha /is_okP [w ok_w].
+  rewrite ok_w; exact: hread ok_sub_region erefl ok_w.
+Qed.
+
+(* The other declassify instructions emit the same event in the target. *)
+Lemma alloc_es_declassifyP table rmap vme s1 s2 o d es es' :
+  valid_state pmap glob_size rsp rip Slots Addr Writable Align P table rmap vme m0 s1 s2 ->
+  is_Odeclassify o = Some d ->
+  ~~ is_declassify_array o ->
+  alloc_es pmap rmap es (sopn_tin o) = ok es' ->
+  forall vs e,
+    sem_pexprs (wdb := true) gd s1 es = ok vs ->
+    event_of_opn d (emem s1) vs = ok e ->
+    (Let vs := sem_pexprs (wdb := true) [::] s2 es' in
+     event_of_opn d (emem s2) vs) = ok e.
+Proof using hwf_pmap hwf_Slots.
+  move=> hvs hd hna he vs e hes hev.
+  have halloc := alloc_esP hwf_Slots.(wfsl_no_overflow) hwf_Slots.(wfsl_align) hwf_pmap hvs he hes.
+  have hsz : size vs = size (sopn_tin o).
+  + by rewrite -(size_mapM hes); have [] := size_mapM2 he.
+  case: o hd hna hsz {he} halloc => // -[] //=.
+  + move=> ty [?] hty; subst d.
+    case: vs hes hev => [|v0 [|??]] //= hes + _ /(_ ErrType).
+    t_xrbindP=> hdef v htr dv hdv <-; rewrite htr /= => /(_ _ erefl) [vs' [-> /=]].
+    case: vs' => [|v2 [|??]] //=; t_xrbindP=> // ? htr2 ?; subst; rewrite htr2 /=.
+    rewrite hdv /=; suff -> : is_fully_defined v2 by [].
+    case: v2 htr2 => //=.
+    * by move=> len a; case: (ty) hty.
+    by move=> t i; rewrite /truncate_val; case: (eval_atype ty) => //=; case: (t) i.
+  move=> len [?] _; subst d.
+  case: vs hes hev => [|v0 [|??]] //= hes + _ /(_ ErrType).
+  t_xrbindP=> p hp bs hbs <-.
+  rewrite /truncate_val /= hp /= => /(_ _ erefl) [vs' [-> /=]].
+  case: vs' => [|v2 [|??]] //=; t_xrbindP=> // ? p' hp' <- /Vword_inj [h /=].
+  rewrite (eq_irrelevance h erefl) /= => ?; subst p'; rewrite hp' /=.
+  rewrite /read_bytes (_ : mapM _ _ = ok bs) // -hbs.
+  apply: eq_mapM => i hi; rewrite /read8.
+  have /allP /(_ _ hi) /is_okP [w hw] : all (fun i => is_ok (read8 (emem s1) p i)) (ziota 0 len).
+  + by move: hbs; rewrite /read_bytes -is_ok_mapM => ->.
+  symmetry; apply: hvs.(vs_eq_mem); exact: read_validw hw.
+Qed.
+
 Lemma it_check_cP_aux : forall c1, Pc c1.
-Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slots hwf_sao.
+Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slots hwf_sao rE_decl_eq.
   apply (cmd_rect (Pr:=Pi_r) (Pi:=Pi) (Pc:=Pc)) => //; subst Pi_r Pc Pi => /=.
   + move=> table1 rmap1 table2 rmap2 vme _ [<- <- <-] _.
     by apply wequiv_nil; exists vme.
@@ -3681,11 +3832,35 @@ Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slot
     by apply: write_lval_validw hw.
   (* Opn *)
   + move=> xs t o es ii table1 rmap1 table2 rmap2 vm2 c2 h [hwf_vars hwf_varsz hwf_status].
-    apply wequiv_opn_esem => s1 s2 s1' [hvalid hstable hext hvalw hvalw'] hopn.
-    have := Hopn_aux hopn hwf_pmap hwf_Slots h hvalid hext (stack_stable_wf_sao hstable hwf_sao).
-    apply: it_check_cP_concl => //.
-    apply: (esem_i_validw_stable_uprog (p:=P) (ev:= tt) (c:= (MkI ii (Copn xs t o es)))).
-    by rewrite /= hopn.
+    case hd: (is_Odeclassify o) => [d|]; last first.
+    * apply wequiv_opn_esem; first by rewrite hd.
+      move=> s1 s2 s1' [hvalid hstable hext hvalw hvalw'] hopn.
+      have := Hopn_aux hopn hwf_pmap hwf_Slots h hvalid hext (stack_stable_wf_sao hstable hwf_sao).
+      rewrite hd; apply: it_check_cP_concl => //.
+      apply: (esem_i_validw_stable_uprog (p:=P) (ev:= tt) (c:= (MkI ii (Copn xs t o es)))).
+      by rewrite /= hd /= hopn.
+    have {}hd' : is_Odeclassify o by rewrite hd.
+    move: (h) => /=.
+    case heq: is_protect_ptr_fail => [[[r e] msf]|].
+    * by have [[ws [len ?]] ??] := is_protect_ptr_failP heq; subst o.
+    case: is_swap_arrayP => [[ws [len ?]] | _]; first by subst o.
+    move=> {heq}; case hdecl: is_declassify_array.
+    * t_xrbindP=> i /alloc_declassify_arrayP [es' [len' [-> hev]]] ???; subst table2 rmap2 c2.
+      apply: wequiv_opn_sem; last exact: it_check_opn_sem h hd'.
+      case: o hd hdecl {h hd'} => // -[] // ty /= _ hty.
+      have [ws [len ?]] : exists ws len, ty = aarr ws len
+        by case: (ty) hty => // ws len _; exists ws, len.
+      subst ty => s1 s2 e1 [hvalid _ _ _ _]; apply: rbindP => vs hes he1.
+      rewrite P'_globs; exists e1; first exact: hev hvalid hes he1.
+      move: he1 => /=; t_xrbindP=> _ v _ dv _ <-; exact: preRelDeclassifyP.
+    t_xrbindP=> table0 _ es' he [rmap' xs'] _ /= ???; subst table0 rmap' c2.
+    apply: wequiv_opn_sem; last exact: it_check_opn_sem h hd'.
+    rewrite hd => s1 s2 e1 [hvalid _ _ _ _]; apply: rbindP => vs hes he1.
+    have hev := alloc_es_declassifyP hvalid hd (negbT hdecl) he hes he1.
+    exists e1; first by rewrite P'_globs.
+    case: (d) he1 {hev} => [ty|len] /=; t_xrbindP.
+    * by move=> _ v _ dv _ <-; exact: preRelDeclassifyP.
+    by move=> p _ bs _ <-; exact: preRelDeclassifyP.
   (* Syscall *)
   + move=> xs o es ii table1 rmap1 table2 rmap2 vme c2 h [hwf_vars hwf_varsz hwf_status].
     apply wequiv_syscall_esem => s1 s2 s1' [hvalid hstable hext hvalw hvalw'] /[dup] hsemu.
@@ -3954,7 +4129,7 @@ Qed.
 End CMD.
 
 Lemma it_check_cP fn : wiequiv_f P P' tt rip (rpreF (eS:=sa_spec)) fn fn (rpostF (eS:=sa_spec)).
-Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP Halloc_fd rip_rsp_neq.
+Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP Halloc_fd rip_rsp_neq rE_decl_eq.
   apply wequiv_fun_ind => {}fn _ [scs1 m1 vargs1] [_ m2 vargs2] [<- /= <-] hext hargs heqinmem_args hok fd hfd.
   have [fd2 halloc hfd2] := Halloc_fd hfd.
   exists fd2 => //.
@@ -4244,7 +4419,12 @@ Qed.
 *)
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Theorem it_alloc_progP nrip nrsp data oracle_g oracle (P: uprog) (SP: sprog) fn :
   alloc_prog shparams saparams is_move_op fresh_var_ident pp_sr nrip nrsp data oracle_g oracle P = ok SP ->
@@ -4267,7 +4447,7 @@ Theorem it_alloc_progP nrip nrsp data oracle_g oracle (P: uprog) (SP: sprog) fn 
           , Forall3 (value_eq_or_in_mem (fmem fr2)) (oracle fn).(sao_return) (fvals fr1) (fvals fr2)
           & mem_unchanged_params (fmem fs1) (fmem fs2) (fmem fr2)
               (map (omap pp_writable) (oracle fn).(sao_params)) (fvals fs1) (fvals fs2)]).
-Proof using hshparams hsaparams is_move_opP.
+Proof using hshparams hsaparams is_move_opP rE_decl_eq.
   move=> hprog ev rip fs1 fs2 [hscs hext hargs heqinmems halloc].
   move: hprog; rewrite /alloc_prog.
   t_xrbindP=> mglob hmap /eqP hneq.

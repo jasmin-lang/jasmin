@@ -114,38 +114,40 @@ type parsed_reg_address = {
   scale : string option;
 }
 
+let parse_reg_address_opt (arch : ('a, 'b, 'c, 'd, 'e) arch_decl) addr =
+  let base = Option.map (pp_register arch) addr.ad_base in
+  let displacement = Conv.z_of_word (arch_pd arch) addr.ad_disp in
+  let displacement =
+    if Z.equal displacement Z.zero then None
+    else Some (Z.to_string displacement)
+  in
+  let offset = Option.map (pp_register arch) addr.ad_offset in
+  let scale = Conv.z_of_nat addr.ad_scale in
+  let scale =
+    if Z.equal scale Z.zero then None else Some (Z.to_string scale)
+  in
+  (base, displacement, offset, scale)
+
 let parse_reg_address (arch : ('a, 'b, 'c, 'd, 'e) arch_decl) addr =
-  match addr.ad_base with
-  | None ->
+  match parse_reg_address_opt arch addr with
+  | None, _, _, _ ->
       (* The conditions on the memory arguments require a base register. *)
       hierror ~loc:Lnone ~kind:"assembly printing" ~internal:true
         "address without a base register"
-  | Some r ->
-      let base = pp_register arch r in
-      let displacement = Conv.z_of_word (arch_pd arch) addr.ad_disp in
-      let displacement =
-        if Z.equal displacement Z.zero then None
-        else Some (Z.to_string displacement)
-      in
-      let offset = Option.map (pp_register arch) addr.ad_offset in
-      let scale = Conv.z_of_nat addr.ad_scale in
-      let scale =
-        if Z.equal scale Z.zero then None else Some (Z.to_string scale)
-      in
+  | Some base, displacement, offset, scale ->
       { base; displacement; offset; scale }
 
+(* Any address is printed, including one that no instruction accepts. *)
 let pp_reg_address (arch : ('a, 'b, 'c, 'd, 'e) arch_decl) addr =
-  let addr = parse_reg_address arch addr in
-  let base = addr.base in
-  let pp_opt op fmt os  =
-    match os with
-    | None -> ()
-    | Some s -> Format.fprintf fmt " %s %s" op s in
-  let pp_off fmt (offset, scale) =
-    if offset <> None then
-      Format.fprintf fmt "%a%a" (pp_opt "+") offset (pp_opt "<<") scale
+  let base, displacement, offset, scale = parse_reg_address_opt arch addr in
+  let offset =
+    Option.map
+      (fun o -> match scale with None -> o | Some s -> o ^ " << " ^ s)
+      offset
   in
-  Format.asprintf "%s%a%a" base (pp_opt "+") addr.displacement pp_off (addr.offset, addr.scale)
+  match List.filter_map Fun.id [ base; displacement; offset ] with
+  | [] -> "0"
+  | terms -> String.concat " + " terms
 
 let pp_address (arch : ('a, 'b, 'c, 'd, 'e) arch_decl) = function
  | Areg ra -> pp_reg_address arch ra
@@ -155,6 +157,13 @@ let pp_address (arch : ('a, 'b, 'c, 'd, 'e) arch_decl) = function
 let declassify_mem (arch : ('a, 'b, 'c, 'd, 'e) arch_decl) len a =
   let s = Format.sprintf "declassify_mem %s [%s]" (Z.to_string (Conv.z_of_cz len)) (pp_address arch a) in
   [Comment s]
+
+(* The argument of a declassification is printed in a comment: a memory
+   operand needs not be one that the instructions of the architecture accept. *)
+let pp_declassify_arg (arch : ('a, 'b, 'c, 'd, 'e) arch_decl) pp_asm_arg _lty a =
+  match a with
+  | Addr a -> Format.sprintf "[%s]" (pp_address arch a)
+  | _ -> pp_asm_arg a
 
 let declassify_val pp_asm_arg_ty lty a =
     let sa = pp_asm_arg_ty lty a in

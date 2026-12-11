@@ -397,7 +397,8 @@ Proof.
   split=> /=.
   + exact: (lower_glob_load_prog_invariants (sip := sip_of_asm_e)).
   + exact: (lower_glob_load_fd_invariants (sip := sip_of_asm_e)).
-  by move=> > /(it_lower_glob_load_progP (sip := sip_of_asm_e) arm_glob_addrP).
+  move=> ??????????? h.
+  exact: (it_lower_glob_load_progP (sip := sip_of_asm_e) arm_glob_addrP h).
 Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -1032,7 +1033,7 @@ End ASM_GEN.
 (* Speculative execution. *)
 
 Lemma arm_hshp: slh_lowering_proof.h_sh_params (ap_shp arm_params).
-Proof. by constructor; move=> ???? []. Qed.
+Proof. by constructor => [???? [] | ]. Qed.
 
 
 (* ------------------------------------------------------------------------ *)

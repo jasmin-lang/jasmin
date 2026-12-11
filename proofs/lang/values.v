@@ -53,6 +53,9 @@ Variant value : Type :=
   | Vundef : forall (t:ctype), is_undef_t t -> value.
 Arguments Vundef _ _ : clear implicits.
 
+Definition is_Varr (v : value) : option { len & WArray.array len } :=
+  if v is Varr len a then Some (existT _ len a) else None.
+
 Lemma Varr_inj n n' t t' (e: @Varr n t = @Varr n' t') :
   exists en: n = n', eq_rect n (λ s, WArray.array s) t n' en = t'.
 Proof.
@@ -101,6 +104,13 @@ Definition dfl_val (t : ctype) : value :=
 Definition values := seq value.
 
 Definition is_defined v := if v is Vundef _ _ then false else true.
+
+Definition arr_is_fully_defined (n : Z) (a : WArray.array n) : bool :=
+  all (WArray.is_init a) (ziota 0 n).
+
+Definition is_fully_defined (v : value) : bool :=
+  if is_Varr v is Some (existT _ a) then arr_is_fully_defined a
+  else is_defined v.
 
 Lemma undef_x_vundef t h : Vundef t h =
   match t with
@@ -522,14 +532,39 @@ Proof.
   move=> /word_uincl_truncate h/h{h} ->; eauto.
 Qed.
 
+Lemma value_uincl_defined' v1 v2 :
+  value_uincl v1 v2 -> is_defined v1 -> is_defined v2.
+Proof.
+case: v1 => [b | z| len t| ws w | t i] /value_uinclE //; try by move=> ->.
++ by move=> [? ->].
+by move=> [? [? [-> _]]].
+Qed.
+
+Lemma array_uincl_init n1 n2 (a1 : WArray.array n1) (a2 : WArray.array n2) :
+  WArray.uincl a1 a2 ->
+  arr_is_fully_defined a1 ->
+  arr_is_fully_defined a2.
+Proof.
+move=> [? h]; subst n2; apply: subpred_in_all => i hi h1.
+have /is_okP [w /h hw] : is_ok (read a1 Aligned i U8).
++ by rewrite WArray.is_ok_read8 h1 andbT /WArray.in_bound -in_ziota.
+have : is_ok (read a2 Aligned i U8) by rewrite hw.
+by rewrite WArray.is_ok_read8 => /andP[].
+Qed.
+
+Lemma value_uincl_fully_defined v1 v2 :
+  value_uincl v1 v2 ->
+  is_fully_defined v1 ->
+  is_fully_defined v2.
+Proof.
+case: v1 => [b | z | len t | ws w | t i] /value_uinclE //; try by move=> ->.
+- move=> [? ->]; exact: array_uincl_init.
+move=> [? [? [-> ?]]]; exact: value_uincl_defined'.
+Qed.
+
 Lemma value_uincl_defined wdb v1 v2 :
   value_uincl v1 v2 -> wdb || is_defined v1 -> wdb || is_defined v2.
-Proof.
-  case: wdb => //=.
-  case: v1 => [b | z| len t| ws w | t i] /value_uinclE //; try by move=> ->.
-  + by move=> [? ->].
-  by move=> [? [? [-> _]]].
-Qed.
+Proof. case: wdb => //; exact: value_uincl_defined'. Qed.
 
 Lemma value_uincl_DB {wdb: enforce_defined_variables} v1 v2 :
   value_uincl v1 v2 -> DB v1 -> DB v2.

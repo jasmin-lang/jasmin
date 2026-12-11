@@ -203,7 +203,7 @@ module Armv8aTarget : AsmTargetBuilder.AsmTarget with
         [ Instr ("bl", [ pp_syscall op ]) ]
 
     | Declassify_val (lty, a) ->
-        declassify_val (fun _lty a -> pp_asm_arg a) lty a
+        declassify_val (pp_declassify_arg arch (fun a -> pp_asm_arg a)) lty a
 
     | Declassify_mem (len, a) ->
         declassify_mem arch len a

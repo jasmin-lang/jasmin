@@ -721,6 +721,40 @@ Proof.
 Qed.
 
 
+(* ------------------------------------------------------------------------- *)
+(* The declassify event                                                       *)
+
+(* Turning a value into a declassified one only reads memory. *)
+Lemma declassify_val_of_value_noerrty v :
+  declassify_val_of_value v <> Error ErrType.
+Proof.
+case: v => //= len a.
+apply: rbind_noerrty => [|_ _] //.
+apply: mapM_noerrty => *; exact: (read_noerrty (sm := partial)).
+Qed.
+
+Lemma read_bytes_noerrty (m : mem) p len :
+  read_bytes m p len <> Error ErrType.
+Proof.
+apply: mapM_noerrty => *; rewrite /read8; exact: (read_noerrty (sm := partial)).
+Qed.
+
+(* A declassify takes one argument; the event truncates it to the declassified
+   type, or reads the bytes it points to. *)
+Lemma event_of_opn_noerrty o d (m : mem) vs :
+  is_Odeclassify o = Some d ->
+  List.Forall2 (fun aty v => subctype (eval_atype aty) (type_of_val v)) (sopn_tin o) vs ->
+  event_of_opn d m vs <> Error ErrType.
+Proof.
+case: is_OdeclassifyP => [[ty|len] [<-]|//] /=; rewrite /sopn_tin /=;
+  move=> /List_Forall2_inv_l [v [vs' [-> [hsub _]]]] /=.
++ apply: rbind_noerrty => [|_ _]; first by rewrite /assert; case: ifP.
+  apply: rbind_noerrty => [|v' _]; first exact: truncate_val_noerrty hsub.
+  by apply: rbind_noerrty => [|? _] //; exact: declassify_val_of_value_noerrty.
+apply: rbind_noerrty => [|p _]; first exact: of_val_noerrty hsub.
+by apply: rbind_noerrty => [|? _] //; exact: read_bytes_noerrty.
+Qed.
+
 End GLOBALS.
 
 
@@ -729,6 +763,7 @@ Section PROG.
 Context
   {E E0 : Type -> Type}
   {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
   {p  : prog}
   {ev : extra_val_t}
   {iE0 : InvEvent E0}.
@@ -753,6 +788,11 @@ Definition noerrty err : Prop :=
 
 #[local] Instance typing_invErr : InvErr :=
   {| invErr_ := noerrty |}.
+
+(* The typing judgement bounds the errors a program raises; it says nothing
+   about the values it declassifies, hence the invariant is assumed to hold of
+   every declassify event. *)
+Hypothesis preInv_decl : forall e : DeclassifyEvent unit, preInvDeclassify e.
 
 Lemma rhoare_noerrty {I O} (P : Pred I) (F : fresult error I O) (Q : Pred O) :
   (forall i, P i -> F i <> Error ErrType) ->
@@ -800,11 +840,14 @@ Qed.
 Section CMD.
 Context {Ec E0c : Type -> Type}
         {wEc : with_Error Ec E0c}
+        {sDc : Declassify_subevent E0c}
         {iE0c : InvEvent E0c}
         {sem_Fc : sem_Fun Ec}.
 
 Context (Hgd: allM check_global_decl (p_globs p) = ok tt)
-        (Hfns: allM (check_fun (p_funcs p)) (rev (p_funcs p)) = ok tt).
+        (Hfns: allM (check_fun (p_funcs p)) (rev (p_funcs p)) = ok tt)
+        (Hdecl: forall e : DeclassifyEvent unit,
+           preInvDeclassify (wE := wEc) (sD := sDc) (iE0 := iE0c) e).
 
 Let Pc (c:cmd) :=
   (check_cmd check_instr (p_funcs p) c) = ok tt ->
@@ -818,7 +861,7 @@ Lemma check_cmdP:
   (forall ii fn, hoare_f_ii p ev preF ii fn postF) ->
   (forall c, (check_cmd check_instr (p_funcs p) c) = ok tt ->
   hoare p ev PredT c PredT).
-Proof using Hgd Hfns.
+Proof using Hgd Hfns Hdecl.
   move=> Hhoare_f_ii c.
   rewrite /check_cmd /allM.
   apply (cmd_rect (Pr := Pi_r) (Pi:=Pi) (Pc:=Pc)) => //; subst Pi_r Pi Pc => /=.
@@ -850,6 +893,13 @@ Proof using Hgd Hfns.
     apply hoare_opn with (Rve:=List.Forall2 (fun aty v => (type_of_val v = eval_atype aty)) tes) (Rvo:=List.Forall2 (fun aty v => (type_of_val v = eval_atype aty)) (sopn_tout o)) (Qerr:=noerrty) => //.
     - apply rhoare_noerrty => [s _ | s vs _ Hsem]; first exact: (ty_exprs_progress Hgd Htes).
       exact: (ty_exprs_preserves Htes Hsem).
+    - case hd: (is_Odeclassify o) => [d|//] vs Hvs.
+      have Htinvs : List.Forall2 (fun aty v => subctype (eval_atype aty) (type_of_val v))
+                      (tin (get_instr_desc o)) vs.
+      - by apply: (Forall2_trans _ Htin Hvs) => t t' v /subatype_subctype Hsub ->.
+      apply: rhoare_noerrty => [s _ | s e _ _];
+        first exact: event_of_opn_noerrty hd Htinvs.
+      exact: Hdecl.
     - move => s _. apply: rhoare_noerrty => [vs Hvs | vs vs' Hvs].
       - rewrite /exec_sopn. apply: rbind_noerrty => [|sem_o];
         first by rewrite /sopn_sem /assert Hvalid.
@@ -1035,7 +1085,7 @@ Notation fun_safe fn := (khoare_io (preF fn) (isem_fun p ev fn) (postF fn)).
 Lemma check_progP:
   check_prog p = ok tt ->
   forall fn, fun_safe fn.
-Proof.
+Proof using preInv_decl.
   rewrite /check_prog.
   t_xrbindP=>Hgd Hfns' _.
   have Hfns := check_funsP Hfns'.
@@ -1106,7 +1156,10 @@ Proof.
         exact: truncate_val_noerrty.
       - rewrite /write_vars. apply: (fold2_noerrty _ write_var_noerrty).
         apply: (Forall2_trans _ Hf_params Hvs) => ???? -> //.
-    - apply (check_cmdP Hgd Hfns' (hoare_fun_rec (spec := spec) p ev)) => //.
+    - apply: (check_cmdP Hgd Hfns') => //;
+        last exact: (hoare_fun_rec (spec := spec) p ev).
+      move=> e; have := preInv_decl e.
+      by rewrite /preInvDeclassify /preInv /liftDeclWithErr !subevent_withErrorP /=.
     - rewrite /finalize_funcall.
       apply: rhoare_noerrty => [s _ | s fs0 _].
       - rewrite -(sem_pexprs_get_var _ (p_globs p)).

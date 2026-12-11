@@ -59,7 +59,8 @@ Context {sip : SemInstrParams asm_op syscall_state}.
 #[local] Existing Instance progUnit.
 #[local] Existing Instance indirect_c.
 
-Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {E E0 : Type -> Type} {wE : with_Error E E0}
+  {sD : Declassify_subevent E0} {rE : EventRels E0}.
 Variable (p1 p2 : uprog) (ev : extra_val_t).
 
 Notation gd := (p_globs p1).

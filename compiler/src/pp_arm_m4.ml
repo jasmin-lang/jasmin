@@ -274,12 +274,8 @@ and type asm_op = arm_op
         [Instr ("bl", [ pp_syscall op ])]
 
     | Declassify_val (lty, a) ->
-        let pp_arg _lty a =
-          match a with
-          | Addr (Arip r) -> pp_rip_address r
-          | _ -> Option.default "" (pp_asm_arg a)
-        in
-        declassify_val pp_arg lty a
+        let pp_arg a = Option.default "" (pp_asm_arg a) in
+        declassify_val (pp_declassify_arg arch pp_arg) lty a
 
     | Declassify_mem (len, a) ->
         declassify_mem arch len a

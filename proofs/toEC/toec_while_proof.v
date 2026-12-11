@@ -19,7 +19,8 @@ Context
 #[local] Existing Instance nosubword.
 #[local] Existing Instance indirect_c.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {E E0: Type -> Type} {wE : with_Error E E0}
+  {sD : Declassify_subevent E0} {rE : EventRels E0} {rE_decl_eq : EventRels_decl_eq rE}.
 
 Context (p : prog) (ev:extra_val_t).
 Definition p' := toec_while_prog p.
@@ -58,7 +59,7 @@ Qed.
 #[local] Hint Resolve wrequiv_eq : core.
 
 Lemma toec_while_l fn : wiequiv_f p' p ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof.
+Proof using rE_decl_eq.
   apply wequiv_fun_ind_wa =>{} fn fn' fsi fs.
   move => [<- hrel] fdi.
   rewrite get_map_prog_name.
@@ -72,7 +73,7 @@ Proof.
   split => //.
   2: { move=> i1 i2 o1 <- //= H. subst. by exists o1. }
   2: { move : hrel => -> fr1 fr2 ->. by apply ec_while_sem_post. }
-  clear -Pc Pi Pi_r hcomp hsem.
+  clear -rE_decl_eq Pc Pi Pi_r hcomp hsem.
   apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)).
   { done. }
   { move=> c <-. by apply wequiv_nil. }
@@ -80,7 +81,9 @@ Proof.
     rewrite -cat1s. eapply wequiv_cat. by apply Hi. by apply Hc.
   }
   { move=> x tg ty e ii i <-. by apply wequiv_assgn_eq. }
-  { move=> xs t o es ii i <-. by apply wequiv_opn_eq. }
+  { move=> xs t o es ii i <-. apply wequiv_opn_eq => //.
+    case: is_Odeclassify => [d|//] vs s _ e <-; exact: event_of_opn_eq.
+  }
   { move=> xs o es ii i <-. apply wequiv_syscall_eq => //. by move=>??->. }
   { move=> a ii i <-. by apply wequiv_assert_eq. }
   { move=> e c1 c2 Hc1 Hc2 ii i <-. apply wequiv_if_eq => //.

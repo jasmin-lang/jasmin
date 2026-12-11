@@ -476,11 +476,13 @@ Qed.
 (* TODO_ARM: This is an invariant of [lower_pexpr_aux] needed for the [Pif] case
    in the proof of [lower_pexpr].
    Is there a better way of keeping track of it? *)
+(* This invariant also allows to observe that lowered expressions
+   are not declassify operators, at no additional cost. *)
 #[ local ]
 Definition inv_lower_pexpr_aux
   (ws : wsize) (op : sopn) (es : seq pexpr) : Prop :=
   [/\ disj_fvars (read_es es)
-    , match op with
+    , ~~ is_Odeclassify op && match op with
       | Oasm (BaseOp (None, ARM_op _ opts)) =>
           ~~ set_flags opts && ~~ is_conditional opts
       | _ => true
@@ -1099,7 +1101,7 @@ Proof.
   have hseme' := eeq_exc_sem_pexpr hfve hs00 hseme.
   clear hseme.
 
-  have [[vs hsemes hexec] _] := lower_pexpr_auxP h hws hfve hseme'.
+  have [[vs hsemes hexec] [_ /andP [hdecl _]]] := lower_pexpr_auxP h hws hfve hseme'.
   clear h hws hfve hseme'.
 
   have [s1' hwrite' hs11] := eeq_exc_write_lval hfvlv hs00 hwrite.
@@ -1110,7 +1112,7 @@ Proof.
   rewrite /= /sem_sopn /=.
   rewrite hsemes {hsemes} /=.
   rewrite hexec {hexec} /=.
-  by rewrite hwrite' {hwrite'} /=.
+  by rewrite hdecl hwrite' {hwrite'} /=.
 Qed.
 
 Lemma no_preP o pre aop es :
@@ -1624,7 +1626,12 @@ Qed.
 (* -------------------------------------------------------------------- *)
 
 Section IT.
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0: Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 #[ local ]
 Definition Pi_ (i : instr) :=
@@ -1643,15 +1650,20 @@ Lemma checker_st_eq_exP_ : Checker_eq p p' checker_st_eq_ex.
 Proof. apply checker_st_eq_exP => //. Qed.
 #[local] Hint Resolve checker_st_eq_exP_ : core.
 
+#[ local ]
+Lemma lower_copn_declneg lvs lvs' es es' op op' :
+  lower_copn lvs op es = Some (lvs', op', es') ->
+    ~~is_Odeclassify op.
+Proof. by case: op => [] []. Qed.
+
 Lemma it_lower_callP fn :
-  wiequiv_f p p' ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using fv_correct.
+  wiequiv_f p p' ev ev pre_eq fn fn post_eq.
+Proof using fv_correct rE_decl_eq.
   apply wequiv_fun_ind => {}fn _ fs _ [<- <-] fd hget.
   have [_ hfvres hfvc] := disj_fvars_get_fundef hget.
   rewrite get_map_prog hget /= /lower_fd.
   eexists; first reflexivity.
-  move=> s.
-  move=> /(eq_initialize (fd':= with_body fd (lower_cmd (f_body fd)))) -/(_ p' erefl erefl erefl erefl) hinit.
+  move=> s /(eq_initialize (fd':= with_body fd (lower_cmd (f_body fd)))) -/(_ p' erefl erefl erefl erefl) hinit.
   exists s => //; exists eq_fv, eq_fv; split => //=; last by apply st_eq_ex_finalize.
   move: (f_body fd) hfvc. clear fn fs fd hget hfvres hinit s.
   set sip := sip_of_asm_e.
@@ -1683,20 +1695,23 @@ Proof using fv_correct.
     by exists s2'; last exact: (eeq_excT hs11 hs12').
   (* Copn *)
   + move=> lvs tag op es ii /disj_fvars_vars_I_Copn [hfvlvs hfve].
-    apply (wequiv_opn_esem (sip:=sip)) => s0 s0' s1 hs00.
+    rewrite /lower_i.
+    case h: lower_copn => [[[lvs' op'] es']|]; last first.
+    (* FIXME: The [unshelve] prefix is not used anywhere, so maybe this can
+       be written differently. *)
+    + by unshelve eapply wequiv_opn_rel_eq => //; first exact: _. 
+    have hdecl := lower_copn_declneg h.
+    apply (wequiv_opn_esem (sip:=sip)) => [|s0 s0' s1 hs00]; first by rewrite hdecl.
     rewrite /sem_sopn; t_xrbindP=> vs xs hsemes hexec hwrite.
     have [s1' hwrite' hs11] := eeq_exc_write_lvals hfvlvs hs00 hwrite.
     clear hfvlvs hwrite.
     assert (hcopn : esem_i p' ev (MkI ii (Copn lvs tag op es)) s0' = ok s1').
     - rewrite /= /sem_sopn /=.
       rewrite (eeq_exc_sem_pexprs hfve hs00 hsemes) {hfve hs00 hsemes} /=.
-      rewrite hexec /=.
+      rewrite hdecl hexec /=.
       exact: hwrite'.
 Opaque esem.
     clear hs00 hsemes hwrite' => /=.
-    case h: lower_copn => [[[lvs' op'] es']|]; last first.
-    + exists s1'; last exact: hs11.
-      by rewrite esem1.
     have [vm hsem1 heq]:= lower_copnP hfve hcopn h.
     exists (with_vm s1' vm); first by rewrite esem1.
     case: hs11=> ?? hvm; split => //=.

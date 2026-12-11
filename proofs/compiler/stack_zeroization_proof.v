@@ -333,7 +333,8 @@ Proof.
   have {honth}hsz:= onth_size honth.
   rewrite /eval_instr.
   case: li_i; t_xrbindP.
-  + by move=> *; subst s' => /=; move: hget; rewrite /= hget1 => -[<-].
+  + rewrite /eval_opn; t_xrbindP=> *; subst s' => /=.
+    by move: hget; rewrite /= hget1 => -[<-].
   + move=> > _ [[??]?] _; t_xrbindP => *; subst s' => /=.
     by move: hget; rewrite /= hget1 => -[<-].
   + by move=> [x|] r; t_xrbindP => *; apply: (eval_jump_in_bound hget); eauto.
@@ -350,7 +351,12 @@ Qed.
 
 Section ITREE.
 
-Context {E E0: Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0: Type -> Type}
+  {wE: with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 Section EXPORT.
 
@@ -371,7 +377,7 @@ Let post s1 s2 :=
 
 Lemma istack_zeroization_lprog_lsem :
   wkequiv pre (ilsem lp (endpc lp fn)) (ilsem lp' (fun s => endpc lp fn s && endpc lp' fn s)) post.
-Proof using hszparams pp' hget hget'.
+Proof using hszparams pp' hget hget' rE_decl_eq.
   apply wkequiv_iter.
   rewrite /while_body => s _ [<-] hpre.
   case: ifPn => hpc /=; last first.
@@ -383,11 +389,31 @@ Proof using hszparams pp' hget hget'.
     by have := lt_nm_n (size (lfd_body lfd)) (size cmd); rewrite -heq hlt.
   apply xrutt_facts.xrutt_bind with pre; last first.
   + by move=> s1 s2 hpre'; apply xrutt.xrutt_Ret; constructor.
-  apply wkequiv_iresult with (P:= pre); last by split.
-  move=> {hpre hpc}s _ s' [<- hpre] hstep; exists s'.
-  + by apply: stack_zeroization_lprog_lsem1 pp' hstep.
-  split => // ?; subst fn.
-  by apply: step_in_bound hstep.
+  rewrite /istep.
+  case hi: (find_instr lp s) => [i | ]; last first.
+  + rewrite /next_is_Ldeclassify /step hi /=.
+    apply xrutt.xrutt_CutL => //.
+    by rewrite /core_logics.errcutoff /is_error /subevent /resum /fromErr mid12.
+  (* the instruction is in the body of [lp]: it is the same in both programs *)
+  have -> : next_is_Ldeclassify lp' s = next_is_Ldeclassify lp s.
+  + by rewrite /next_is_Ldeclassify hi (find_instrP pp' hi).
+  case: next_is_Ldeclassify => [[[[d xs] o] es]|]; last first.
+  + apply wkequiv_iresult with (P:= pre); last by split.
+    move=> {hpre hpc hi}s _ s' [<- hpre] hstep; exists s'.
+    + by apply: stack_zeroization_lprog_lsem1 pp' hstep.
+    split => // ?; subst fn.
+    by apply: step_in_bound hstep.
+  apply xrutt_facts.xrutt_bind with eq;
+    first by apply xrutt_iresult => vs ->; exists vs.
+  move=> vs _ <-.
+  apply xrutt_facts.xrutt_bind with preRelDeclassify.
+  + by apply xrutt_iresult => e; apply: event_of_opn_eq.
+  move=> e1 e2 he; apply xrutt_facts.xrutt_bind with relT;
+    first exact: wkequiv_preRelDeclassify.
+  move=> _ _ _.
+  apply xrutt_iresult => s' hs'; exists s' => //; split => // ?; subst fn.
+  move: hs' hi hget; rewrite /eval_opn /find_instr; t_xrbindP=> ? _ ? _ ? _ <- /=.
+  by move=> + h; rewrite h /=; apply: onth_size.
 Qed.
 
 End EXPORT.
@@ -407,7 +433,7 @@ Lemma istack_zeroization_lprogP_aux lp lp' fn lfd ptr :
       [/\ escs s1 = escs s2
         , (evm s1) =[sv_of_list v_var lfd.(lfd_res)] (evm s2)
         & match_mem_zero_export (emem s1) (emem s2) bottom lfd.(lfd_stk_max) (szs_of_fn fn)]).
-Proof using hszparams.
+Proof using hszparams rE_decl_eq.
   move=> hin hzerolp hlfd enough_stk bottom s _ [<-] hvalid hrsp.
   rewrite /ilsem_exportcall hlfd /=.
   have [lfd' hzero hlfd'] := stack_zeroization_lprog_get_fundef hzerolp hlfd.
@@ -530,7 +556,7 @@ Lemma istack_zeroization_lprogP lp lp' fn lfd :
     (ilsem_exportcall lp fn)
     (ilsem_exportcall lp' fn)
     (sz_post lp fn lfd).
-Proof using hszparams.
+Proof using hszparams rE_decl_eq.
   move=> hin hzerolp hlfd s1 _ [ptr [hrsp <- enough_stk hvalid]].
   have := istack_zeroization_lprogP_aux hin hzerolp hlfd enough_stk (And3 erefl hvalid hrsp).
   apply: xrutt_facts.xrutt_weaken => // o1 o2 [hscs hvm hmatch]; exists ptr; split => //.

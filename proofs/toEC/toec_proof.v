@@ -18,7 +18,9 @@ Context
 Context
   {E E0: Type -> Type}
   {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
   {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}
   {rE_trans : EventRels_trans rE rE rE}.
 
 #[local] Existing Instance nosubword.
@@ -33,7 +35,7 @@ Hypothesis Hp : toec_prog fresh_var_ident arrays_by_size p = ok p'.
 Lemma toec_t fn :
   wiequiv_f p' p ev ev
     (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof using rE_trans fresh_var_ident Hp.
+Proof using rE_trans fresh_var_ident Hp rE_decl_eq.
   move: Hp; rewrite /toec_prog; t_xrbindP => p1 hp1 p2 hp2 p3 hp3 <-.
   have h1 : wiequiv_f p1 p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
   + eapply (wiequiv_f_trans rpreF_trans_eq_eq_eq).
@@ -42,7 +44,7 @@ Proof using rE_trans fresh_var_ident Hp.
     by move=> > ?? [?->->].
   have h2 : wiequiv_f p2 p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
   + eapply (wiequiv_f_trans rpreF_trans_eq_eq_eq).
-    2: by eapply normalize_calls_l; exact hp2.
+    2: by eapply normalize_calls_l; [exact hp2 | exact: rE_decl_eq].
     2: exact h1.
     by move=> > ?? [?->->].
   have h3 : wiequiv_f p3 p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).

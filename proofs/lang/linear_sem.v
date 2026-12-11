@@ -14,7 +14,7 @@ From mathcomp Require Import ssreflect ssrfun ssrbool ssrnat ssralg eqtype.
 From Coq Require Import ZArith Utf8.
 Import Relations.
 Require oseq.
-Require Import while it_sems_core psem fexpr_sem compiler_util label one_varmap linear it_sems_one_varmap mix_to_small_steps.
+Require Import while it_sems_core psem fexpr fexpr_sem compiler_util label one_varmap linear it_sems_one_varmap mix_to_small_steps.
 Require Import xrutt xrutt_facts.
 
 Import Memory.
@@ -115,6 +115,8 @@ Definition get_label_after_pc (s:lstate) :=
 
 Definition sem_fopn_args (p : fopn_args) (s: estate) :=
   let: (xs,o,es) := p in
+  (* a declassify emits an event: it has no exec semantics *)
+  Let _ := assert (~~ is_Odeclassify o) ErrSemUndef in
   Let args := sem_rexprs s es in
   Let res := exec_sopn o args in
   write_lexprs xs res s.
@@ -124,14 +126,20 @@ Definition sem_fopns_args := foldM sem_fopn_args.
 Definition fn_is_export (fn : funname) : bool :=
   if get_fundef P.(lp_funcs) fn is Some fd then fd.(lfd_export) else false.
 
+(* The effect of an operation on the state. *)
+Definition eval_opn (xs : lexprs) (o : sopn) (es : rexprs) (s1 : lstate) : exec lstate :=
+  let s := to_estate s1 in
+  Let args := sem_rexprs s es in
+  Let res := exec_sopn o args in
+  Let s' := write_lexprs xs res s in
+  ok (lnext_pc (lset_estate' s1 s')).
+
 Definition eval_instr (i : linstr) (s1: lstate) : exec lstate :=
   match li_i i with
   | Lopn xs o es =>
-    let s := to_estate s1 in
-    Let args := sem_rexprs s es in
-    Let res := exec_sopn o args in
-    Let s' := write_lexprs xs res s in
-    ok (lnext_pc (lset_estate' s1 s'))
+    (* a declassify is handled in istep *)
+    Let _ := assert (~~ is_Odeclassify o) ErrSemUndef in
+    eval_opn xs o es s1
   | Lsyscall o =>
     let sig := syscall_sig o in
     Let ves := get_vars s1.(lvm) sig.(scs_vin) in
@@ -281,13 +289,36 @@ Qed.
 
 Section SMALL_STEP.
 
-Context {E E0} {wE : with_Error E E0}.
-
-Definition istep (s: lstate) : itree E lstate :=
-  iresult (step s).
+Context {E E0} {wE : with_Error E E0} {sD : Declassify_subevent E0}.
 
 Import MonadNotation.
 Local Open Scope monad_scope.
+
+(* The declassify arguments of an instruction that is a declassify, with its
+   destinations, operation and operands. *)
+Definition is_Ldeclassify (i : linstr) :
+  option (declassify_args * lexprs * sopn * rexprs) :=
+  if li_i i is Lopn xs o es then
+    let%opt d := is_Odeclassify o in Some (d, xs, o, es)
+  else None.
+
+Definition next_is_Ldeclassify (s : lstate) :
+  option (declassify_args * lexprs * sopn * rexprs) :=
+  let%opt i := find_instr s in is_Ldeclassify i.
+
+(* A declassify emits its event, computed in the state before the step, then
+   has the effect of the operation on the state. *)
+Definition lexec_declassify
+  (d : declassify_args) (xs : lexprs) (o : sopn) (es : rexprs) (s : lstate) :
+  itree E lstate :=
+  vs <- iresult (sem_rexprs (to_estate s) es);;
+  e <- iresult (event_of_opn d (lmem s) vs);;
+  trigger_declassify e;;
+  iresult (eval_opn xs o es s).
+
+Definition istep (s: lstate) : itree E lstate :=
+  if next_is_Ldeclassify s is Some (d, xs, o, es) then lexec_declassify d xs o es s
+  else iresult (step s).
 
 Definition ilsem (cond : lstate -> bool) (s:lstate) :=
   while cond istep s.
@@ -301,26 +332,37 @@ Definition ilsem_exportcall (fn: funname) (es:estate) :=
   _ <- iresult (assert (all (fun x => value_eqb (evm es).[x] vm'.[x]) (Sv.elements callee_saved)) ErrSemUndef);;
   Ret (to_estate s').
 
-Lemma i_lsem_body cond s : while_body cond istep s ≅ iresult (lsem_body cond s).
+Lemma step_next_is_Ldeclassify s s' :
+  step s = ok s' ->
+  next_is_Ldeclassify s = None.
 Proof.
-  rewrite /while_body /lsem_body; case: ifP => h /=; last reflexivity.
-  rewrite /istep.
-  case: step => [s' | ] /=.
-  + rewrite bind_ret_l; reflexivity.
-  move=> e; apply bind_throw.
+  rewrite /step /next_is_Ldeclassify /is_Ldeclassify.
+  case: find_instr => [[? []]|] //= xs o es.
+  by rewrite /eval_instr /=; case: is_Odeclassify.
 Qed.
 
-Lemma i_lsem_body_n cond n s :
-  iter_n (while_body cond istep) n s ≈
-    iresult (lsem_body_n cond n.+1 s).
+(* A run of the exec semantics is a run of the ITree semantics. *)
+Lemma i_lsem_body cond s r :
+  lsem_body cond s = ok r ->
+  while_body cond istep s ≅ Ret r.
+Proof.
+  rewrite /while_body /lsem_body; case: ifP => h /=; last by move=> [<-]; reflexivity.
+  t_xrbindP=> s' /[dup] /step_next_is_Ldeclassify hd hs <-.
+  by rewrite /istep hd hs bind_ret_l; reflexivity.
+Qed.
+
+Lemma i_lsem_body_n cond n s r :
+  lsem_body_n cond n.+1 s = ok r ->
+  iter_n (while_body cond istep) n s ≈ Ret r.
 Proof.
   rewrite /=; elim: n s => /= [ | n hn] s.
-  + rewrite i_lsem_body. case: (lsem_body cond s) => [ins | e] /=; last by reflexivity.
-    case: ins; reflexivity.
-  rewrite i_lsem_body; case: lsem_body => [ ins| e] /=;
-    last by rewrite bind_throw; reflexivity.
-  rewrite bind_ret_l; case: ins => s' /=; last reflexivity.
-  apply/eqit_Tau_l/hn.
+  + case h: (lsem_body cond s) => [ins | //] /=.
+    rewrite (i_lsem_body h).
+    by case: ins {h} => ? [<-]; reflexivity.
+  case h: (lsem_body cond s) => [ins | //] /=.
+  rewrite (i_lsem_body h) bind_ret_l.
+  case: ins {h} => s' /=; last by move=> [<-]; reflexivity.
+  by move=> /hn <-; apply/eqit_Tau_l; reflexivity.
 Qed.
 
 Lemma unfold_lsem cond s :
@@ -344,7 +386,7 @@ Proof.
   move=> [n]; elim: n s1 => [ | n ih] s1 /=; t_xrbindP.
   + by move=> <-; reflexivity.
   move=> [ s1' | //] hstep /ih <-.
-  rewrite unfold_lsem i_lsem_body hstep /= bind_ret_l; reflexivity.
+  rewrite unfold_lsem (i_lsem_body hstep) /= bind_ret_l; reflexivity.
 Qed.
 
 Lemma eq_ilsem cond1 cond2 s:
@@ -362,7 +404,7 @@ Section MIX_STEP.
 Import MonadNotation.
 Local Open Scope monad_scope.
 
-Context {E E0} {wE : with_Error E E0}.
+Context {E E0} {wE : with_Error E E0} {sD : Declassify_subevent E0}.
 
 Definition is_call (s : lstate) :=
   if find_instr s is Some i then
@@ -417,16 +459,21 @@ Definition mix_ilsem_exportcall (fn: funname) (es:estate) :=
 Lemma mix_ilsteps_eq cond s : mix_ilsteps cond s ≈ mix_steps istep is_call check_call cond s.
 Proof.
   apply eutt_iter' with eq => // {}s _ <-.
-  rewrite /while_body; case: ifP => _.
-  + apply eutt_clo_bind with eq.
-    + rewrite /mix_ilstep /mix_step.
-      apply eutt_clo_bind with eq.
-      + rewrite /istep /iresult /=; case: step => [s' | e] /=.
-        + rewrite translate_ret; reflexivity.
-        by rewrite translate_vis; apply eqit_Vis => -[].
-      by move=> ? _ <-; reflexivity.
-    by move=> ? _ <-; apply eqit_Ret; constructor.
-  by apply eqit_Ret; constructor.
+  rewrite /while_body; case: ifP => _; last by apply eqit_Ret; constructor.
+  apply eutt_clo_bind with eq; last by move=> ? _ <-; apply eqit_Ret; constructor.
+  rewrite /mix_ilstep /mix_step.
+  apply eutt_clo_bind with eq; last by move=> ? _ <-; reflexivity.
+  have hres T (r : exec T) :
+    iresult (E := CallE funname lstate +' E) r ≈ translate inr1 (iresult r).
+  + rewrite /iresult; case: r => [x | e] /=; first by rewrite translate_ret; reflexivity.
+    by rewrite translate_vis; apply eqit_Vis => -[].
+  rewrite /istep; case: next_is_Ldeclassify => [[[[d xs] o] es]|]; last by apply hres.
+  rewrite /lexec_declassify !translate_bind.
+  apply eutt_clo_bind with eq; first by apply hres.
+  move=> vs _ <-; rewrite translate_bind; apply eutt_clo_bind with eq; first by apply hres.
+  move=> e _ <-; rewrite translate_bind; apply eutt_clo_bind with eq; last by move=> *; apply hres.
+  rewrite /trigger_declassify translate_trigger.
+  reflexivity.
 Qed.
 
 Lemma mix_ilsem_ilsem fn s :
@@ -439,17 +486,24 @@ Proof.
     by apply mix_ilsteps_eq.
   have -> : ilsem (endpc fn) s ≈ ss_sem istep (endpc fn) s by reflexivity.
   apply: mix_sem_ss_sem => {}s; rewrite /istep.
-  case h: step => [s'|e].
-  - apply eqit_Ret; split => //.
-    case h': is_call => [fn'|//] s''.
-    rewrite /handle_call_cond.
-    suff -> : fn_is_export fn' = false.
-    - by move=> /andP [/eqP ->]; rewrite /endpc eqxx; case: eqP => [->|].
-    move: h' h.
-    rewrite /step /is_call /eval_instr.
-    by case: find_instr => [[ii [] // [x|] [fn'' lbl]] | //] /= [<-];
-      t_xrbindP=> /negPf ->.
-  by apply eqit_Vis => -[].
+  case h: next_is_Ldeclassify => [[[[d xs] o] es]|].
+  + have -> : is_call s = None.
+    + by move: h; rewrite /next_is_Ldeclassify /is_call; case: find_instr => // -[? []].
+    apply eutt_clo_bind with eq; first reflexivity.
+    move=> vs _ <-; apply eutt_clo_bind with eq; first reflexivity.
+    move=> e _ <-; apply eutt_clo_bind with eq; first reflexivity.
+    move=> _ _ _; case: eval_opn => [s'|err]; last by apply eqit_Vis => -[].
+    by apply eqit_Ret.
+  clear h; case h: step => [s'|e]; last by apply eqit_Vis => -[].
+  apply eqit_Ret; split => //.
+  case h': is_call => [fn'|//] s''.
+  rewrite /handle_call_cond.
+  suff -> : fn_is_export fn' = false.
+  - by move=> /andP [/eqP ->]; rewrite /endpc eqxx; case: eqP => [->|].
+  move: h' h.
+  rewrite /step /is_call /eval_instr.
+  by case: find_instr => [[ii [] // [x|] [fn'' lbl]] | //] /= [<-];
+    t_xrbindP=> /negPf ->.
 Qed.
 
 Lemma unfold_mix_ilsteps cond s :
@@ -498,3 +552,7 @@ End MIX_STEP.
 End SEM.
 
 (* Arguments lsem_split_start {_ _ _ _ _ _}. *)
+
+(* [simpl] unfolds [eval_opn]: the exec step of an operation reduces to its
+   effect on the state. *)
+Arguments eval_opn {_ _ _ _} _ _ _ _ /.

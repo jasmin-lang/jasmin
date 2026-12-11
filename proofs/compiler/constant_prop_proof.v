@@ -943,7 +943,12 @@ Qed.
 
 Section IT_PROOF.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context
+  {E E0: Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Variable (p:prog) (ev:extra_val_t).
 Notation gd := (p_globs p).
@@ -1084,7 +1089,7 @@ Qed.
 #[local] Hint Resolve checker_cpP : core.
 
 Lemma it_const_prop_callP fn : wiequiv_f p p' ev ev (rpreF (eS:= uincl_spec)) fn fn (rpostF (eS:=uincl_spec)).
-Proof.
+Proof using rE_decl_eq.
 Local Opaque opp_word.
   apply wequiv_fun_ind => {}fn _ fs ft [<- hfsu] fd hget.
   exists (const_prop_fun (p_globs p) fd).
@@ -1135,28 +1140,31 @@ Local Opaque opp_word.
     by apply: add_cpmP H U htr Hw' Hm'.
   + move=> xs tag o es ii m /=.
     rewrite (surjective_pairing (const_prop_rvs _ _ _)) /=.
-    case heq : is_update_imm => [[[x b] e] | ].
-    + have [{heq}hxs ho hes]:= is_update_immP heq.
-      set Q := (cmpl_inv (const_prop_rvs None m xs).1).
-      case: b hes => hes;
-      rewrite /wequiv_rec /wequiv /=;
-      (apply wkequiv_bind with Q; last by apply wkequiv_ret);
-      apply wkequiv_iresult => s1 t1 s2 /st_relP [-> /= [hval hu]];
-      rewrite /sem_sopn /sem_assgn; t_xrbindP => vs2_ vs1;
-      move=> /(const_prop_esP hval valid_without_globals);
-      rewrite hes ho ?hxs=> -[vs' Hes' Us] Ho;
-      move=> /(const_prop_rvsP hval valid_without_globals) [] hval' hw;
-      have [vs2 hs u2]:= sem_pexprs_uincl hu Hes';
-      have [ vs3 ho' vs_vs3 ] := vuincl_exec_opn (values_uincl_trans Us u2) Ho;
-      have [vm2 {}hw U]:= write_lvals_uincl hu vs_vs3 hw;
-      move: hs => /=; t_xrbindP => _ ze he <- ?; subst vs2 => /=;
-      move: ho'; rewrite ?he /exec_sopn /= /se_move_sem; t_xrbindP;
-      move=> z z0 h ? /= ?; subst vs3 z;
-      move: hw; rewrite ?h /truncate_val /= ?truncate_word_u ?wrepr_unsigned hxs /=;
-      t_xrbindP => ? -> -> /=; by eexists.
-    apply wequiv_opn_uincl => //.
-    + by apply const_prop_esPe.
-    by apply const_prop_rvsPe.
+    case heq : is_update_imm => [[[x b] e] | ]; last first.
+    + apply wequiv_opn_rel_uincl with (ce := checker_cp) (de := m) => //.
+      (* FIXME: These two apply should not be needed *)
+      apply EventRels_decl_recCall.
+      by apply rE_decl_eq.
+    have [{heq}hxs ho hes]:= is_update_immP heq.
+    set Q := (cmpl_inv (const_prop_rvs None m xs).1).
+    by case: b hes => hes;
+    rewrite /wequiv_rec /wequiv ho /=;
+    (apply wkequiv_bind with Q; last by apply wkequiv_ret);
+    [ apply wkequiv_read with (R := relT); [ by apply wkequiv_ret | move=> _ _ _ ]
+    | setoid_rewrite Eqit.bind_ret_l ];
+    apply wkequiv_iresult => s1 t1 s2 /st_relP [-> /= [hval hu]];
+    rewrite /sem_sopn /sem_assgn; t_xrbindP => vs2_ vs1;
+    move=> /(const_prop_esP hval valid_without_globals);
+    rewrite hes => -[vs' Hes' Us] Ho;
+    move=> /(const_prop_rvsP hval valid_without_globals) [] hval' hw;
+    have [vs2 hs u2]:= sem_pexprs_uincl hu Hes';
+    have [ vs3 ho' vs_vs3 ] := vuincl_exec_opn (values_uincl_trans Us u2) Ho;
+    have [vm2 {}hw U]:= write_lvals_uincl hu vs_vs3 hw;
+    move: hs => /=; t_xrbindP => _ ze he <- ?; subst vs2 => /=;
+    move: ho'; rewrite ?he /exec_sopn /= /se_move_sem; t_xrbindP;
+    move=> z z0 h ? /= ?; subst vs3 z;
+    move: hw; rewrite ?h /truncate_val /= ?truncate_word_u ?wrepr_unsigned hxs /=;
+    t_xrbindP => ? -> -> /=; by eexists.
 
   + move=> xs o es ii m /=.
     rewrite (surjective_pairing (const_prop_rvs _ _ _)) /=.

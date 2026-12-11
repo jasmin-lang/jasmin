@@ -137,7 +137,12 @@ End BODY.
 
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 Lemma checker_st_eq_onP_ : Checker_eq p p' checker_st_eq_on.
 Proof using Hp. by apply checker_st_eq_onP; rewrite eq_globs. Qed.
@@ -145,7 +150,7 @@ Proof using Hp. by apply checker_st_eq_onP; rewrite eq_globs. Qed.
 
 Lemma it_load_constants_progP_aux fn:
   wiequiv_f p p' ev ev (rpreF (eS:=eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using Hp.
+Proof using Hp rE_decl_eq.
   apply wequiv_fun_ind => {}fn _ fs _ [<-] <- fd hget.
   move: Hp; rewrite /load_constants_prog; t_xrbindP => funcs Hmap hp'.
   case: (get_map_cfprog_gen Hmap hget) => fd' Hupdate hget'.
@@ -180,12 +185,13 @@ Proof using Hp.
     apply hc; last by clear -hsub; SvD.fsetdec.
     by rewrite /load_constants_c hmap.
   + move=> x tg ty e ii _ [<-]; rewrite !read_writeE => hsub.
-    apply wequiv_assgn_rel_eq with checker_st_eq_on X => //.
+    apply wequiv_assgn_rel_eq_R with checker_st_eq_on X => //.
     + by split => //; rewrite /read_es /= read_eE; clear -hsub; SvD.fsetdec.
     split => //; first by clear; SvD.fsetdec.
     by rewrite /read_rvs /= read_rvE; clear -hsub; SvD.fsetdec.
   + move=> xs tg o es ii _ [<-]; rewrite !read_writeE => hsub.
-    by apply wequiv_opn_rel_eq with checker_st_eq_on X => //=; split=> //; clear -hsub; SvD.fsetdec.
+    by apply wequiv_opn_rel_eq with checker_st_eq_on X => //=;
+      [exact: _ | split=> //; clear -hsub; SvD.fsetdec..].
   + move=> xs sc es ii _ [<-]; rewrite !read_writeE => hsub.
     by apply wequiv_syscall_rel_eq with checker_st_eq_on X => //=; split=> //; clear -hsub; SvD.fsetdec.
   + by move=> *; apply wequiv_noassert.
@@ -225,13 +231,18 @@ End DOIT.
 
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 Lemma it_load_constants_progP p p' doit:
   load_constants_prog fresh_reg doit p = ok p' →
   ∀ (ev : extra_val_t) (fn : funname),
   wiequiv_f p p' ev ev (rpreF (eS:=eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof.
+Proof using rE_decl_eq.
 case: doit; last by move=> [<-] ??; apply wiequiv_f_eq.
 by move=> ???; apply it_load_constants_progP_aux.
 Qed.

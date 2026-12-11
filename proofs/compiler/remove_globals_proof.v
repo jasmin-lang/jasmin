@@ -93,7 +93,12 @@ Module INCL. Section INCL.
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
   Notation st_equal := (st_rel (fun _ : unit => eq)).
 
@@ -136,7 +141,7 @@ Module INCL. Section INCL.
     wequiv_rec P1 P2 ev ev eq_spec (st_equal tt) c c (st_equal tt).
 
   Lemma it_gd_incl_fun fn : wiequiv_f P1 P2 ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-  Proof using hincl.
+  Proof using hincl rE_decl_eq.
     apply wequiv_fun_ind => {}fn _ fs ft [<- <-] fd ->.
     exists fd => // s1 hinit; exists s1 => //.
     exists (st_equal tt), (st_equal tt); split => //; last by move=> s t vs /st_equalP <- ->; eexists; eauto.
@@ -144,8 +149,8 @@ Module INCL. Section INCL.
     apply (cmd_rect (Pr := Pi_r) (Pi:=Pi) (Pc:=Pc)) => //.
     + by apply wequiv_nil.
     + by move=> i c hi hc; apply wequiv_cons with (st_equal tt).
-    + by move=> >; apply wequiv_assgn_rel_eq with checker_equal tt.
-    + by move=> >; apply wequiv_opn_rel_eq with checker_equal tt.
+    + by move=> >; apply wequiv_assgn_rel_eq_R with checker_equal tt.
+    + by move=> >; apply wequiv_opn_rel_eq with checker_equal tt => //; exact: _.
     + by move=> >; apply wequiv_syscall_rel_eq with checker_equal tt.
     + by move=> a ii; apply wequiv_noassert.
     + by move=> > hc1 hc2 ii; apply wequiv_if_rel_eq with checker_equal tt tt tt.
@@ -728,7 +733,12 @@ Module RGP. Section PROOFS.
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
   Definition check_es_valid ii (d:venv) (es1 es2 : pexprs) (d':venv) :=
     d = d' /\ mapM (remove_glob_e ii d) es1 = ok es2.
@@ -772,7 +782,7 @@ Module RGP. Section PROOFS.
     wequiv_rec P P' ev ev uincl_spec (valid d) c dc.2 (valid dc.1).
 
   Lemma it_remove_glob_call fn : wiequiv_f P P' ev ev (rpreF (eS:= uincl_spec)) fn fn (rpostF (eS:=uincl_spec)).
-  Proof using fds_ok uniq_gd.
+  Proof using fds_ok uniq_gd rE_decl_eq.
     apply wequiv_fun_ind => {}fn _ fs fs' [<-] hfs fd hget.
     have [fd' [hget' hfd']]:= get_fundefP hget.
     have fsi := fs_uincl_initialize (fd := fd) (fd' := fd').
@@ -805,7 +815,9 @@ Module RGP. Section PROOFS.
       apply wequiv_assgn_esem => {hs1} s1 s2 {} s1' hval hsem.
       by apply (Hassgn_aux hrm hval hsem).
     + move=> xs tg o es ii d dc_ /=; t_xrbindP => xs' hxs' es' hes' <- /=.
-      by apply wequiv_opn_rel_uincl with (checker_valid ii) d.
+      apply wequiv_opn_rel_uincl_R with (checker_valid ii) d => //.
+      case: is_Odeclassify => [a|//] vs1 vs2 hvs s t e [_ <- _ _ _].
+      exact: event_of_opn_uincl hvs.
     + move=> xs o es ii d dc_ /=; t_xrbindP => xs' hxs' es' hes' <- /=.
       apply wequiv_syscall_rel_uincl_core_R with (checker_valid ii) d d => //.
       + by move=> > []. + by move=> > [?????].
@@ -846,17 +858,23 @@ Module RGP. Section PROOFS.
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0} {rE0_trans : EventRels_trans rE0 rE0 rE0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE0_trans : EventRels_trans rE0 rE0 rE0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
   Lemma it_remove_globP P P' ev fn:
     remove_glob_prog P = ok P' ->
     wiequiv_f P P' ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:= uincl_spec)).
-  Proof using rE0_trans.
+  Proof using rE0_trans rE_decl_eq.
     rewrite /remove_glob_prog; t_xrbindP => gd' /extend_glob_progP hgd.
     case: ifP => // huniq; t_xrbindP => fds hfds <-.
     have h1 := [elaborate it_gd_incl_fun ev hgd (fn := fn)].
     set P1 := {| p_funcs := p_funcs P; p_globs := gd'; p_extra := p_extra P |}.
-    have h2 := it_remove_glob_call (P:=P1) ev hfds huniq (wE:=wE) (rE:=rE0) (fn:=fn).
+    have h2 := it_remove_glob_call (P:=P1) ev hfds huniq (wE:=wE) (sD:=sD) (rE:=rE0) (rE_decl_eq:=rE_decl_eq) (fn:=fn).
     move: h1 h2.
     apply wiequiv_f_trans => //.
     + by move=> fs1 fs2 [] _ <-; exists fs1 => //; split => //; exact: fs_uinclR.

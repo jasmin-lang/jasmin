@@ -7,9 +7,9 @@ From ITree Require Import
      MonadState.
 Import Basics.Monads.
 
-From mathcomp Require Import ssreflect ssrfun ssrbool eqtype.
+From mathcomp Require Import ssreflect ssrfun ssrbool eqtype seq.
 
-Require Import utils it_exec.
+Require Import utils it_exec values.
 Import MonadNotation.
 Local Open Scope monad_scope.
 
@@ -133,3 +133,61 @@ Proof.
   rewrite /Exception.throw /= bind_vis.
   apply eqit_Vis; case.
 Qed.
+
+(* What a declassify event reveals: a scalar, or the bytes of an array or of
+   a memory range. *)
+Variant declassify_val : Type :=
+| DVbool of bool
+| DVint  of Z
+| DVword ws of word ws
+| DVmem  of seq u8.
+
+Definition declassify_val_of_value (v : value) : exec declassify_val :=
+  match v with
+  | Vbool b => ok (DVbool b)
+  | Vint z => ok (DVint z)
+  | Varr len a =>
+      Let bs := mapM (fun i => read a Aligned i U8) (ziota 0 len) in
+      ok (DVmem bs)
+  | Vword ws w => ok (DVword w)
+  | Vundef _ _ => Error ErrSemUndef
+  end.
+
+Variant DeclassifyEvent : Type -> Type :=
+| Edeclassify : declassify_val -> DeclassifyEvent unit.
+
+Notation Declassify_subevent E := (DeclassifyEvent -< E) (only parsing).
+
+Definition subevent_sum_l {E1 E2 E3} (sE : E1 -< E2) : E1 -< E3 +' E2 :=
+  fun T e => inr1 (sE _ e).
+
+Section UTILS.
+
+Context {E E0 E' : Type -> Type}.
+
+Definition subevent_withError
+  (wE : with_Error E E0) (sE : E' -< E0) : E' -< E :=
+  fun T e => mfun2 (subevent_sum_l sE e).
+
+Lemma subevent_withErrorP {wE sE} T (e : E' T) :
+  mfun1 (subevent_withError wE sE e) = inr1 (sE _ e).
+Proof. by rewrite /subevent_withError mid12. Qed.
+
+End UTILS.
+
+Section UTILS.
+
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+.
+
+(* Lift declassify event to Event types with error *)
+Definition liftDeclWithErr : Declassify_subevent E :=
+  subevent_withError wE sD.
+
+Definition trigger_declassify : DeclassifyEvent ~> itree E :=
+  fun _ e => ITree.trigger (liftDeclWithErr e).
+
+End UTILS.

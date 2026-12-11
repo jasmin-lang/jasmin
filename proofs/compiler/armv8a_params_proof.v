@@ -598,7 +598,8 @@ Proof.
   split=> /=.
   + exact: (lower_glob_load_prog_invariants (sip := sip_of_asm_e)).
   + exact: (lower_glob_load_fd_invariants (sip := sip_of_asm_e)).
-  by move=> > /(it_lower_glob_load_progP (sip := sip_of_asm_e) armv8a_glob_addrP).
+  move=> ??????????? h.
+  exact: (it_lower_glob_load_progP (sip := sip_of_asm_e) armv8a_glob_addrP h).
 Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -1181,8 +1182,21 @@ Proof.
   all: by rewrite /armv8a_se_protect_sem worC wor0.
 Qed.
 
+Lemma armv8a_shp_lower_nodeclassify lvs slho es lvs' op' es' :
+  slh_lowering.shp_lower armv8a_shparams lvs slho es = Some (lvs', op', es') ->
+  ~~ is_Odeclassify op'.
+Proof.
+  rewrite /= /armv8a_sh_lower; case: all => //=.
+  case: slho => [||| ws ||] //=; do ?case: (X in oassert X) => //=.
+  all: by move=> [_ <- _].
+Qed.
+
 Lemma armv8a_hshp : slh_lowering_proof.h_sh_params (ap_shp armv8a_params).
-Proof. by constructor; exact: armv8a_spec_shp_lower. Qed.
+Proof.
+  constructor.
+  - exact: armv8a_spec_shp_lower.
+  exact: armv8a_shp_lower_nodeclassify.
+Qed.
 
 (* ------------------------------------------------------------------------ *)
 (* Stack zeroization. *)

@@ -169,6 +169,16 @@ Proof.
   by t_xrbindP=> _ _ <- /=.
 Qed.
 
+Lemma eval_opn_mem_equiv xs o es s1 s2 :
+  eval_opn xs o es s1 = ok s2 ->
+  mem_equiv (lmem s1) (lmem s2).
+Proof.
+  rewrite /eval_opn; t_xrbindP=> ? _ ? _ ? hw <- /=.
+  split.
+  + exact: write_lexprs_stack_stable hw.
+  exact: write_lexprs_validw hw.
+Qed.
+
 Lemma eval_instr_mem_equiv lp i s1 s2 :
   eval_instr lp i s1 = ok s2 ->
   mem_equiv (lmem s1) (lmem s2).
@@ -176,10 +186,7 @@ Proof.
 Opaque eval_jump.
   rewrite /eval_instr.
   case: i => [ii []] /=.
-  + t_xrbindP=> ???? _ ? _ ? hw <- /=.
-    split.
-    + exact: write_lexprs_stack_stable hw.
-    exact: write_lexprs_validw hw.
+  + by move=> xs o es; apply: rbindP => _ _; apply: eval_opn_mem_equiv.
     + t_xrbindP=> ?? _ [[??]?] /(exec_syscallSs (rscs := _)) heq1.
     t_xrbindP=> ? hw <- /=.
     apply (mem_equiv_trans heq1).
@@ -268,7 +275,7 @@ Qed.
 
 Section ITREE.
 
-Context {E E0: Type -> Type} {wE: with_Error E E0}.
+Context {E E0: Type -> Type} {wE: with_Error E E0} {sD : Declassify_subevent E0}.
 
 Lemma ilsem_mem_equiv lp cond m :
   khoare (iE0 := trivial_invEvent E0) (iEr := invErrT)
@@ -280,11 +287,22 @@ Proof.
   rewrite /while_body => s hmem /=.
   case: ifP => _; last by apply core_logics.lutt_Ret.
   apply core_logics.lutt_bind with (fun s => mem_equiv m (lmem s)); last by move=> *; apply core_logics.lutt_Ret.
-  rewrite /istep; case heq: step => [s' | e] /=.
-  + apply core_logics.lutt_Ret.
-    by apply: mem_equiv_trans (lsem1_mem_equiv heq).
-  apply core_logics.lutt_Vis => //=.
-  by rewrite /preInv /= /Subevent.subevent /= /CategoryOps.resum /= /fromErr mid12.
+  have hres T (r : exec T) (Q : T -> Prop) :
+    (forall x, r = ok x -> Q x) ->
+    core_logics.lutt (E:=E)
+      (preInv (iE0 := trivial_invEvent E0) (iEr := invErrT))
+      (postInv (iE0 := trivial_invEvent E0)) Q (iresult r).
+  + case: r => [x | e] /= hQ; first by apply core_logics.lutt_Ret; apply hQ.
+    apply core_logics.lutt_Vis => //=.
+    by rewrite /preInv /= /Subevent.subevent /= /CategoryOps.resum /= /fromErr mid12.
+  rewrite /istep; case: next_is_Ldeclassify => [[[[d xs] o] es]|]; last first.
+  + by apply hres => s' heq; apply: mem_equiv_trans (lsem1_mem_equiv heq).
+  apply core_logics.lutt_bind with PredT; first by apply hres.
+  move=> vs _; apply core_logics.lutt_bind with PredT; first by apply hres.
+  move=> e _; apply core_logics.lutt_bind with PredT.
+  + apply core_logics.lutt_trigger => //.
+    by rewrite /preInv -/(subevent_withError wE sD e) subevent_withErrorP.
+  by move=> _ _; apply hres => s' heq; apply: mem_equiv_trans (eval_opn_mem_equiv heq).
 Qed.
 
 End ITREE.
@@ -303,7 +321,16 @@ Lemma sem_fopn_args_eval_instr ls s' lp a ii :
 Proof.
   move: a => [[les op] res].
   rewrite /sem_fopn_args /eval_instr /= /to_estate /=.
-  by t_xrbindP=> ? -> /= ? -> /= ->.
+  by t_xrbindP=> -> ? -> /= ? -> /= ->.
+Qed.
+
+(* An instruction that has an exec semantics is not a declassify. *)
+Lemma eval_instr_is_Ldeclassify lp i ls ls' :
+  eval_instr lp i ls = ok ls' ->
+  is_Ldeclassify i = None.
+Proof.
+  rewrite /eval_instr /is_Ldeclassify; case: li_i => //= xs o es.
+  by case: is_Odeclassify.
 Qed.
 
 Lemma lsem_body_weak lp (cond1 cond2:lstate -> bool) s1 s2 :
@@ -337,7 +364,7 @@ Qed.
 (* ----------------------------------------------------------------------- *)
 (* Some properties about the compilation scheme and mix_ilstep             *)
 
-Context {E E0: Type -> Type} {wE: with_Error E E0}.
+Context {E E0: Type -> Type} {wE: with_Error E E0} {sD : Declassify_subevent E0}.
 Context (lp : lprog).
 
 Lemma mix_ilsteps_0 p1 cond ls : ~~cond ls -> mix_ilsteps p1 cond ls ≅ Ret ls.
@@ -387,30 +414,43 @@ Qed.
 Notation Lilabel := (linear.Llabel InternalLabel).
 Definition dummy_linstr := MkLI dummy_instr_info Lalign.
 
+(* The first step of a run: a declassify emits its event and has the effect of
+   its operation; any other instruction has its exec semantics. *)
 Lemma step_mix_ilsteps_eq_itree fn P Q pcs pce ls  :
+  let: i := nth dummy_linstr Q 0 in
   is_linear_of lp fn (P ++ Q) ->
   lfn ls = fn -> lpc ls = size P ->
   pcs <= size P < pce ->
   0 < size Q ->
   mix_ilsteps lp (pc_between fn pcs pce) ls ≅
-  match eval_instr lp (nth dummy_linstr Q 0) ls with
-  | Ok ls2 =>
-    if is_Lcall (li_i (nth dummy_linstr Q 0)) is Some fn' then
-       ITree.bind (trigger_inl1 (mix_to_small_steps.Call fn' ls2))
-        (λ ls3, if check_call ls ls3 then Tau (mix_ilsteps lp (pc_between fn pcs pce) ls3)
-                else Exception.throw ErrSemUndef)
-    else Tau (mix_ilsteps lp (pc_between fn pcs pce) ls2)
-  | Error e => Exception.throw e
-  end.
+  if is_Ldeclassify i is Some (d, xs, o, es) then
+    ITree.bind (lexec_declassify d xs o es ls)
+      (λ ls2, Tau (mix_ilsteps lp (pc_between fn pcs pce) ls2))
+  else
+    match eval_instr lp i ls with
+    | Ok ls2 =>
+      if is_Lcall (li_i i) is Some fn' then
+         ITree.bind (trigger_inl1 (mix_to_small_steps.Call fn' ls2))
+          (λ ls3, if check_call ls ls3 then Tau (mix_ilsteps lp (pc_between fn pcs pce) ls3)
+                  else Exception.throw ErrSemUndef)
+      else Tau (mix_ilsteps lp (pc_between fn pcs pce) ls2)
+    | Error e => Exception.throw e
+    end.
 Proof.
   rewrite {1}/mix_ilsteps while.unfold_while => C hfn hpc hsz h0Q.
   have -> : pc_between fn pcs pce ls.
   + by rewrite /pc_between hfn eqxx hpc.
-  rewrite {1}/mix_ilstep /istep /is_call /step.
+  rewrite {1}/mix_ilstep /istep /next_is_Ldeclassify /is_call /step.
   rewrite (find_instr_skip0 C) => //.
-  rewrite (onth_nth_size dummy_linstr) //.
+  rewrite (onth_nth_size dummy_linstr) //=.
+  case hd: is_Ldeclassify => [[[[d xs] o] es]|].
+  + have -> : li_i (nth dummy_linstr Q 0) = Lopn xs o es.
+    + move: hd; rewrite /is_Ldeclassify; case: li_i => // ???.
+      by case: is_Odeclassify => // ? [_ -> -> ->].
+    rewrite bind_bind; apply eqit_bind; first reflexivity.
+    by move=> ls2; rewrite bind_ret_l; reflexivity.
   case: eval_instr => [ls2 | e] /=; last by rewrite !bind_throw; reflexivity.
-  rewrite bind_ret_l; case: li_i => /= *;
+  rewrite bind_ret_l; case: li_i {hd} => /= *;
    try by rewrite bind_ret_l; reflexivity.
   rewrite bind_bind; apply eqit_bind; first reflexivity.
   move=> ?; case: ifP => _.
@@ -419,22 +459,30 @@ Proof.
 Qed.
 
 Lemma step_mix_ilsteps fn P Q pcs pce ls  :
+  let: i := nth dummy_linstr Q 0 in
   is_linear_of lp fn (P ++ Q) ->
   lfn ls = fn -> lpc ls = size P ->
   pcs <= size P < pce ->
   0 < size Q ->
   mix_ilsteps lp (pc_between fn pcs pce) ls ≈
-  match eval_instr lp (nth dummy_linstr Q 0) ls with
-  | Ok ls2 =>
-    if is_Lcall (li_i (nth dummy_linstr Q 0)) is Some fn' then
-       ITree.bind (trigger_inl1 (mix_to_small_steps.Call fn' ls2))
-        (λ ls3, if check_call ls ls3 then mix_ilsteps lp (pc_between fn pcs pce) ls3
-                else Exception.throw ErrSemUndef)
-    else mix_ilsteps lp (pc_between fn pcs pce) ls2
-  | Error e => Exception.throw e
-  end.
+  if is_Ldeclassify i is Some (d, xs, o, es) then
+    ITree.bind (lexec_declassify d xs o es ls)
+      (mix_ilsteps lp (pc_between fn pcs pce))
+  else
+    match eval_instr lp i ls with
+    | Ok ls2 =>
+      if is_Lcall (li_i i) is Some fn' then
+         ITree.bind (trigger_inl1 (mix_to_small_steps.Call fn' ls2))
+          (λ ls3, if check_call ls ls3 then mix_ilsteps lp (pc_between fn pcs pce) ls3
+                  else Exception.throw ErrSemUndef)
+      else mix_ilsteps lp (pc_between fn pcs pce) ls2
+    | Error e => Exception.throw e
+    end.
 Proof.
-  move=> C hfn hpc hsz h0Q; rewrite (step_mix_ilsteps_eq_itree C) //.
+  move=> C hfn hpc hsz h0Q; rewrite (step_mix_ilsteps_eq_itree C) //=.
+  case: is_Ldeclassify => [[[[d xs] o] es]|].
+  + apply eqit_bind; first reflexivity.
+    by move=> ls2; apply eqit_Tau_l; reflexivity.
   case: eval_instr => [ls' | ?]; last reflexivity.
   case: is_Lcall; last by apply eqit_Tau_l; reflexivity.
   move=> fn'; apply eqit_bind; first reflexivity.
@@ -442,41 +490,80 @@ Proof.
   by apply eqit_Tau_l; reflexivity.
 Qed.
 
-Lemma sem_fopns_args_mix_ilsteps fn P Q ii lc pcs pce ls :
+(* A sequence of operations that has an exec semantics emits no event. *)
+Lemma sem_fopns_args_mix_ilsteps fn P Q ii lc pcs pce ls s' :
   is_linear_of lp fn (P ++ map (li_of_fopn_args ii) lc ++ Q) ->
   lfn ls = fn ->
   lpc ls = size P ->
   pcs = size P ->
   pce = size P + size lc ->
-  mix_ilsteps lp (pc_between fn pcs pce) ls ≈
-    match sem_fopns_args (to_estate ls) lc with
-    | Ok s' => Ret (of_estate s' fn pce)
-    | Error err => Exception.throw err
-    end.
+  sem_fopns_args (to_estate ls) lc = ok s' ->
+  mix_ilsteps lp (pc_between fn pcs pce) ls ≈ Ret (of_estate s' fn pce).
 Proof.
   move=> + ? + ??; subst fn pcs pce.
-  elim: lc P ls => /= [ | [[xs o] es] lc hrec] P ls.
-  + rewrite addn0 => _ <-; rewrite mix_ilsteps_0.
+  elim: lc P ls => /= [ | a lc hrec] P ls.
+  + rewrite addn0 => _ <- [<-]; rewrite mix_ilsteps_0.
     + rewrite of_estate_to_estate; reflexivity.
     rewrite /pc_between /= eqxx; simpl_size; lia.
-  rewrite /sem_fopn_args => C hpc.
+  move=> C hpc; t_xrbindP=> s1 hs1 hs'.
   rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
-  rewrite /eval_instr /=.
-  rewrite -2!Let_Let.
-  have -> : Let a := Let x := fexpr_sem.sem_rexprs (to_estate ls) es in exec_sopn o x in
-            fexpr_sem.write_lexprs xs a (to_estate ls)
-            =
-            Let args := fexpr_sem.sem_rexprs (to_estate ls) es in
-            (Let res := exec_sopn o args in fexpr_sem.write_lexprs xs res (to_estate ls)).
-  + by rewrite !Let_Let.
-  case: (Let _ := fexpr_sem.sem_rexprs _ _ in _) => [s1 | err] /=; last reflexivity.
+  have /= he := sem_fopn_args_eval_instr lp ii hs1.
+  rewrite (eval_instr_is_Ldeclassify he) he.
   move: C; rewrite -addSnnS -cat_rcons => C.
   rewrite (mix_ilsteps_split (pcs' := (size P).+1) (pce' := (size P).+1 + size lc)) //.
-  have := hrec _  (lnext_pc (lset_estate' ls s1)) C; rewrite size_rcons => ->; last first.
-  + by rewrite /lnext_pc /= hpc.
-  have -> : (to_estate (lnext_pc (lset_estate' ls s1))) = s1 by case: (s1).
-  case: sem_fopns_args => [s2 | err]; last by rewrite bind_throw; reflexivity.
+  have := hrec _ (lnext_pc (lset_estate' ls s1)) C; rewrite size_rcons => -> //=; first last.
+  + by case: (s1) hs'.
+  + by rewrite hpc.
   rewrite bind_ret_l mix_ilsteps_b0 //; reflexivity.
+Qed.
+
+(* A run of a sequence of operations, declassify or not, stops after the last
+   one. *)
+Lemma fopns_args_mix_ilsteps_end fn P Q ii lc ls :
+  let: li := map (li_of_fopn_args ii) lc in
+  is_linear_of lp fn (P ++ li ++ Q) ->
+  lfn ls = fn ->
+  lpc ls = size P ->
+  eutt (fun ls1 ls2 => [/\ ls1 = ls2, lfn ls1 = fn & lpc ls1 = size P + size li])
+    (mix_ilsteps lp (pc_between_c fn P li) ls)
+    (mix_ilsteps lp (pc_between_c fn P li) ls).
+Proof.
+  rewrite /pc_between_c size_map => + ?; subst fn.
+  elim: lc P ls => /= [ | [[xs o] es] lc hrec] P ls C hpc.
+  + by rewrite mix_ilsteps_b0 // ?addn0 //; apply eqit_Ret.
+  have hnext s1 :
+    let: ls1 := lnext_pc (lset_estate' ls s1) in
+    eutt (fun ls1 ls2 => [/\ ls1 = ls2, lfn ls1 = lfn ls & lpc ls1 = size P + (size lc).+1])
+      (mix_ilsteps lp (pc_between (lfn ls) (size P) (size P + (size lc).+1)) ls1)
+      (mix_ilsteps lp (pc_between (lfn ls) (size P) (size P + (size lc).+1)) ls1).
+  + move: C; rewrite -addSnnS -cat_rcons => C.
+    rewrite (mix_ilsteps_split (pcs' := (size P).+1) (pce' := (size P).+1 + size lc)) //.
+    have := hrec _ (lnext_pc (lset_estate' ls s1)) C; rewrite size_rcons /= hpc => /(_ erefl) h.
+    apply: eqit_bind' h _ => ls1 _ [<- hfn1 hpc1].
+    by rewrite mix_ilsteps_b0 //; apply eqit_Ret.
+  rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
+  rewrite /is_Ldeclassify /eval_instr /=.
+  set k := mix_ilsteps _ _.
+  set post := fun _ _ => _.
+  have hopn :
+    eutt post
+      (ITree.bind (iresult (eval_opn xs o es ls)) k)
+      (ITree.bind (iresult (eval_opn xs o es ls)) k).
+  + rewrite /eval_opn.
+    case: fexpr_sem.sem_rexprs => [vs /= | ?]; last by rewrite bind_throw; apply eqit_Vis => -[].
+    case: exec_sopn => [vs' /= | ?]; last by rewrite bind_throw; apply eqit_Vis => -[].
+    case: fexpr_sem.write_lexprs => [s' /= | ?]; last by rewrite bind_throw; apply eqit_Vis => -[].
+    by rewrite bind_ret_l; apply hnext.
+  case: is_Odeclassify => [d|] /=.
+  + rewrite /lexec_declassify !bind_bind.
+    apply eqit_bind' with eq; first reflexivity.
+    move=> vs _ <-; rewrite !bind_bind.
+    apply eqit_bind' with eq; first reflexivity.
+    move=> e _ <-; rewrite !bind_bind.
+    apply eqit_bind' with eq; first reflexivity.
+    by move=> _ _ _.
+  move: hopn; rewrite /eval_opn.
+  by case: (Let _ := fexpr_sem.sem_rexprs _ _ in _) => [ls2 | err] /=; rewrite ?bind_ret_l ?bind_throw.
 Qed.
 
 End WITH_PARAMS.
