@@ -67,6 +67,8 @@ Fixpoint toec_cast_ea (a : eassert) : eassert :=
   | Pand a1 a2 => Pand (toec_cast_ea a1) (toec_cast_ea a2)
   end.
 
+Definition toec_cast_a (a : assertion) : assertion := (a.1, toec_cast_ea a.2).
+
 Section FUNSIG.
 
 Context (fun_tyin : funname -> seq atype).
@@ -85,7 +87,7 @@ Fixpoint toec_cast_i (i : instr) : instr :=
             (toec_cast_es (scs_tin (syscall_sig_u o)) es)
       | Ccall xs f es =>
           Ccall (map toec_cast_lv xs) f (toec_cast_es (fun_tyin f) es)
-      | Cassert a => Cassert (a.1, toec_cast_ea a.2)
+      | Cassert a => Cassert (toec_cast_a a)
       | Cif e c1 c2 => Cif (toec_cast_te abool e) (rec_c c1) (rec_c c2)
       | Cfor x (d, lo, hi) c =>
           Cfor x (d, toec_cast_te aint lo, toec_cast_te aint hi) (rec_c c)
@@ -94,8 +96,25 @@ Fixpoint toec_cast_i (i : instr) : instr :=
       end
     ).
 
+Definition toec_cast_contract (fc : fun_contract) : fun_contract :=
+  {|
+    f_iparams := fc.(f_iparams);
+    f_ires    := fc.(f_ires);
+    f_pre     := map toec_cast_a fc.(f_pre);
+    f_post    := map toec_cast_a fc.(f_post);
+  |}.
+
 Definition toec_cast_fun {eft} (f : _fundef eft) : _fundef eft :=
-  with_body f (toec_cast_c toec_cast_i (f_body f)).
+  {|
+    f_info     := f.(f_info);
+    f_contract := option_map toec_cast_contract f.(f_contract);
+    f_tyin     := f.(f_tyin);
+    f_params   := f.(f_params);
+    f_body     := toec_cast_c toec_cast_i f.(f_body);
+    f_tyout    := f.(f_tyout);
+    f_res      := f.(f_res);
+    f_extra    := f.(f_extra);
+  |}.
 
 End FUNSIG.
 
