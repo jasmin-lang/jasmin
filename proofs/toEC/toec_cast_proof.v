@@ -247,6 +247,21 @@ Proof.
   done.
 Qed.
 
+Lemma toec_cast_aP s a :
+  sem_assert gd s (toec_cast_a a) = ok tt -> sem_assert gd s a = ok tt.
+Proof.
+  rewrite /sem_assert.
+  by t_xrbindP => -> /= b /toec_cast_eassertP -> ->.
+Qed.
+
+Lemma toec_cast_asP s asts z :
+  mapM (sem_assert gd s) (map toec_cast_a asts) = ok z ->
+  mapM (sem_assert gd s) asts = ok z.
+Proof.
+  elim: asts z => [// | a asts ih] z /=.
+  by t_xrbindP => /toec_cast_aP -> zs /ih -> <-.
+Qed.
+
 Definition cast_spec : EquivSpec :=
   {| rpreF_ := fun fn1 fn2 fs1 fs2 =>
        fn1 = fn2 /\ fs_rel (cast_rels (fun_tyin_of p fn1)) fs1 fs2
@@ -262,23 +277,29 @@ Proof. by rewrite /fun_tyin_of => -> [_ _ /cast_rels_truncate_vals]. Qed.
 
 Lemma toec_cast_sem_pre fn fs1 fs2 :
   fs_rel (cast_rels (fun_tyin_of p fn)) fs1 fs2 ->
-  sem_pre p' fn fs1 = sem_pre p fn fs2.
+  sem_pre p' fn fs1 = ok tt -> sem_pre p fn fs2 = ok tt.
 Proof.
   move=> hfs.
   have [hscs hmem _] := hfs.
   rewrite /sem_pre get_map_prog.
+  case: assert_allowed => //=.
   case hfd: get_fundef => [fd|//] /=.
-  by rewrite (cast_spec_truncate hfd hfs) hscs hmem.
+  case: f_contract => [fc /= | //].
+  rewrite (cast_spec_truncate hfd hfs) hscs hmem.
+  by t_xrbindP => vargs -> /= s -> /= zs /toec_cast_asP ->.
 Qed.
 
 Lemma toec_cast_sem_post fn fs1 fs2 fr :
   fs_rel (cast_rels (fun_tyin_of p fn)) fs1 fs2 ->
-  sem_post p' fn (fvals fs1) fr = sem_post p fn (fvals fs2) fr.
+  sem_post p' fn (fvals fs1) fr = ok tt -> sem_post p fn (fvals fs2) fr = ok tt.
 Proof.
   move=> hfs.
   rewrite /sem_post get_map_prog.
+  case: assert_allowed => //=.
   case hfd: get_fundef => [fd|//] /=.
-  by rewrite (cast_spec_truncate hfd hfs).
+  case: f_contract => [fc /= | //].
+  rewrite (cast_spec_truncate hfd hfs).
+  by t_xrbindP => vargs -> /= s -> /= s' -> /= zs /toec_cast_asP ->.
 Qed.
 
 Lemma toec_cast_initialize fn fd fs1 fs2 :
@@ -355,10 +376,10 @@ Proof.
     (Rv := cast_rels (fun_tyin_of p f)).
   - exact: toec_cast_esP.
   - move=> s _ vs' vs <- hr.
-    by rewrite (toec_cast_sem_pre (fs2 := mk_fstate vs s)).
+    exact: (toec_cast_sem_pre (fs1 := mk_fstate vs' s) (fs2 := mk_fstate vs s)).
   - by move=> s _ vs' vs <- hr.
   - move=> fs' fs fr _ [_ hfs] <-.
-    by rewrite (toec_cast_sem_post _ hfs).
+    exact: toec_cast_sem_post hfs.
   - move=> ???.
     by apply wequiv_fun_rec.
   move=> _ _ fr _ _ <- s _ s' <-.
@@ -371,9 +392,9 @@ Proof.
   apply wequiv_fun_ind_wa => {}fn _ fs1 fs2 [<- hfs] fd'.
   rewrite get_map_prog.
   case hfd: get_fundef => [fd | //] [<-].
-  exists fd => //.
-  rewrite (toec_cast_sem_pre hfs).
-  split => // s.
+  exists fd => // hpre.
+  split; first exact: toec_cast_sem_pre hfs hpre.
+  move=> s.
   rewrite (toec_cast_initialize hfd hfs) => hinit.
   exists s => //.
   exists eq, eq.
@@ -381,7 +402,7 @@ Proof.
   - exact: toec_cast_cP.
   - exact: wrequiv_eq.
   move=> fr _ <-.
-  by rewrite (toec_cast_sem_post _ hfs).
+  exact: toec_cast_sem_post hfs.
 Qed.
 
 Lemma toec_cast_l fn :
