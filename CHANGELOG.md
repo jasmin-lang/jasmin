@@ -25,20 +25,15 @@
   ([PR #1592](https://github.com/jasmin-lang/jasmin/pull/1592);
   fixes [#1588](https://github.com/jasmin-lang/jasmin/issues/1588)).
 
-- The EasyCrypt model of `BSR` (`BSR_XX` in `eclib/JWord.ec`) counted the
-  trailing zeros instead of the leading ones (`lzcnt (w2bits w)` without the
-  `rev` that `LZCNT_XX` has), so `BSR_64 1` was 63 in the model where the
-  processor gives 0
-  ([PR 1608](https://github.com/jasmin-lang/jasmin/pull/1608)).
-
 - On armv8a, calling a function whose stack frame does not fit in an ADD/SUB
   immediate no longer fails with "instruction SUB_64 is given at least one too
   large immediate as an argument"
   ([PR #1620](https://github.com/jasmin-lang/jasmin/pull/1620)).
 
-- `jasmin-checksafety --slice` now analyses only the given functions and what
-  they use, as `jasminc -slice` does, instead of the whole program
-  ([PR #1621](https://github.com/jasmin-lang/jasmin/pull/1621)).
+- On armv8a, saving or restoring a callee-saved register, or the saved stack
+  pointer, of an export function no longer compiles to a load or store that does
+  not assemble, such as `ldr x19, [sp, #36864]` in a large stack frame
+  ([PR #1639](https://github.com/jasmin-lang/jasmin/pull/1639)).
 
 - Holes (left-values written `_`) are now filled in a standalone pass prior to
   stack-allocation; it also tries to comply with the architectural constraints
@@ -46,26 +41,11 @@
   ([PR 1637](https://github.com/jasmin-lang/jasmin/pull/1637),
   fixes [#679](https://github.com/jasmin-lang/jasmin/issues/679)).
 
-- On armv8a, saving or restoring a callee-saved register, or the saved stack
-  pointer, of an export function no longer compiles to a load or store that does
-  not assemble, such as `ldr x19, [sp, #36864]` in a large stack frame
-  ([PR #1639](https://github.com/jasmin-lang/jasmin/pull/1639)).
-
 - System calls (e.g., `#randombytes`) are no longer assumed to preserve the
   vector registers. Under `-call-conv windows`, an export function that issues
   a system call now saves and restores `ymm6` to `ymm15`, and a vector value
   can no longer stay in a register across a system call
   ([PR #1640](https://github.com/jasmin-lang/jasmin/pull/1640)).
-
-- The safety checker no longer stops analysing a loop while the
-  initialization of a variable is still changing, which could miss reads of
-  undefined values
-  ([PR #1670](https://github.com/jasmin-lang/jasmin/pull/1670)).
-
-- The safety checker reports a violation when the memory range of an input
-  pointer has an infinite bound, instead of reporting the program safe under a
-  precondition that no memory region satisfies
-  ([PR #1672](https://github.com/jasmin-lang/jasmin/pull/1672)).
 
 - The pass "lower addressing modes" was wrongly declared to be applied before
   stack allocation. Some tools are not supposed to be called after stack
@@ -73,14 +53,6 @@
   in a crash. The order of the passes was fixed, meaning that these tools
   can no longer be called after "lower addressing modes", avoiding the crash.
   ([PR #1685](https://github.com/jasmin-lang/jasmin/pull/1685)).
-
-- The CT checker makes more checks on loads
-  [PR 1686](https://github.com/jasmin-lang/jasmin/pull/1686).
-
-- The safety checker no longer keeps the destination of a slice copy at an
-  unknown offset initialized when the copy may read undefined cells, and marks
-  the right cells when a string is written into a slice
-  ([PR #1693](https://github.com/jasmin-lang/jasmin/pull/1693)).
 
 - `#declassify` with no argument is now rejected with a typing error at the
   instruction, as with two or more arguments, instead of stopping the compiler
@@ -96,6 +68,34 @@
 - The error for `min` or `max` with a wrong number of arguments gives the
   number provided and the number expected in the right order
   ([PR #1706](https://github.com/jasmin-lang/jasmin/pull/1706)).
+
+- `jasmin-checksafety --slice` now analyses only the given functions and what
+  they use, as `jasminc -slice` does, instead of the whole program
+  ([PR #1621](https://github.com/jasmin-lang/jasmin/pull/1621)).
+
+- The safety checker no longer stops analysing a loop while the
+  initialization of a variable is still changing, which could miss reads of
+  undefined values
+  ([PR #1670](https://github.com/jasmin-lang/jasmin/pull/1670)).
+
+- The safety checker reports a violation when the memory range of an input
+  pointer has an infinite bound, instead of reporting the program safe under a
+  precondition that no memory region satisfies
+  ([PR #1672](https://github.com/jasmin-lang/jasmin/pull/1672)).
+
+- The safety checker no longer keeps the destination of a slice copy at an
+  unknown offset initialized when the copy may read undefined cells, and marks
+  the right cells when a string is written into a slice
+  ([PR #1693](https://github.com/jasmin-lang/jasmin/pull/1693)).
+
+- The CT checker makes more checks on loads
+  [PR 1686](https://github.com/jasmin-lang/jasmin/pull/1686).
+
+- The EasyCrypt model of `BSR` (`BSR_XX` in `eclib/JWord.ec`) counted the
+  trailing zeros instead of the leading ones (`lzcnt (w2bits w)` without the
+  `rev` that `LZCNT_XX` has), so `BSR_64 1` was 63 in the model where the
+  processor gives 0
+  ([PR 1608](https://github.com/jasmin-lang/jasmin/pull/1608)).
 
 # Jasmin 2026.09.0 — 2026-09-30
 
