@@ -2,6 +2,8 @@
 
 ## New features
 
+### armv8a
+
 - armv8a: add the UMULH, SMULH, RBIT and CLZ instructions
   ([PR #1598](https://github.com/jasmin-lang/jasmin/pull/1598)).
 
@@ -12,6 +14,8 @@
   ([PR #1604](https://github.com/jasmin-lang/jasmin/pull/1604)).
 
 ## Bug fixes
+
+### ARM
 
 - ARM: the carry flag is undefined after `TST`, as it is after the other
   bitwise operations, instead of being cleared: the processor sets it to the
@@ -35,6 +39,8 @@
   not assemble, such as `ldr x19, [sp, #36864]` in a large stack frame
   ([PR #1639](https://github.com/jasmin-lang/jasmin/pull/1639)).
 
+### Compiler
+
 - Holes (left-values written `_`) are now filled in a standalone pass prior to
   stack-allocation; it also tries to comply with the architectural constraints
   (forced registers, in-place operations) and aborts compilation when this fails
@@ -54,6 +60,8 @@
   can no longer be called after "lower addressing modes", avoiding the crash.
   ([PR #1685](https://github.com/jasmin-lang/jasmin/pull/1685)).
 
+### Front-end and error messages
+
 - `#declassify` with no argument is now rejected with a typing error at the
   instruction, as with two or more arguments, instead of stopping the compiler
   with the uncaught exception `Failure("hd")`
@@ -68,6 +76,8 @@
 - The error for `min` or `max` with a wrong number of arguments gives the
   number provided and the number expected in the right order
   ([PR #1706](https://github.com/jasmin-lang/jasmin/pull/1706)).
+
+### Safety checker
 
 - `jasmin-checksafety --slice` now analyses only the given functions and what
   they use, as `jasminc -slice` does, instead of the whole program
@@ -88,8 +98,12 @@
   the right cells when a string is written into a slice
   ([PR #1693](https://github.com/jasmin-lang/jasmin/pull/1693)).
 
+### Constant-time checker
+
 - The CT checker makes more checks on loads
   [PR 1686](https://github.com/jasmin-lang/jasmin/pull/1686).
+
+### EasyCrypt extraction
 
 - The EasyCrypt model of `BSR` (`BSR_XX` in `eclib/JWord.ec`) counted the
   trailing zeros instead of the leading ones (`lzcnt (w2bits w)` without the
