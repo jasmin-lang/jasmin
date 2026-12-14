@@ -19,28 +19,26 @@ let inherit (lib) optionals; in
 
 let coqPackages =
   if coqMaster then
-    let elpi-version = "3.8.0"; in
-    let rocqPackages = pkgs.rocqPackages.overrideScope (self: super: {
+    let elpi-version = "4.1.1"; in
+    let rocqPackages = pkgs.rocqPackages_9_3.overrideScope (self: super: {
       rocq-core = super.rocq-core.override { version = "master"; };
       rocq-elpi = super.rocq-elpi.override { version = "master"; inherit elpi-version; };
       micromega-plugin = super.micromega-plugin.override { version = "master"; };
       stdlib = super.stdlib.override { version = "master"; };
+      mathcomp = super.mathcomp.override { version = "master"; };
+      hierarchy-builder = super.hierarchy-builder.override { version = "master"; };
     });
     in
-    pkgs.coqPackages.overrideScope (self: super: {
+    pkgs.coqPackages_9_3.overrideScope (self: super: {
       coq = super.coq.override { version = "master"; inherit rocqPackages; };
-      inherit (rocqPackages) stdlib;
-      mathcomp = super.mathcomp.override { version = "master"; };
+      inherit (rocqPackages) hierarchy-builder mathcomp stdlib;
       mathcomp-word = super.mathcomp-word.override { version = "master"; };
-      mathcomp-zify = super.mathcomp-zify.override { version = "master"; };
-      coq-elpi = super.coq-elpi.override { version = "master"; inherit elpi-version; };
-      hierarchy-builder = super.hierarchy-builder.override { version = "master"; };
       ExtLib = super.ExtLib.override { version = "master"; };
       paco = super.paco.override { version = "master"; };
       ITree = super.ITree.override { version = "master"; };
     })
   else coqPackages_9_0.overrideScope (self: super: {
-      coq-elpi = super.coq-elpi.override {
+      rocq-elpi = super.rocq-elpi.override {
         version = "3.3.0";
         elpi-version = "3.6.1";
       };
@@ -95,7 +93,7 @@ stdenv.mkDerivation {
          apron
          batteries
          menhir menhirLib zarith yojson ]))
-    ++ optionals devTools ([ coqPackages.coq-lsp ] ++ (with oP; [ merlin ocaml-lsp ]))
+    ++ optionals devTools ([ coqPackages.coq-lsp ] ++ (with oP; [ merlin ]))
     ++ optionals ecDeps [ easycrypt z3.out ]
     ++ optionals opamDeps [ rsync git pkg-config perl ppl mpfr opam ]
     ;
