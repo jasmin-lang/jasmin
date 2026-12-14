@@ -586,6 +586,16 @@ Proof.
   by apply on_arr_varP; t_xrbindP => *; apply: write_var_memP; eauto.
 Qed.
 
+Lemma write_lvals_memP (wdb: enforce_defined_variables) gd xs vs s1 s2 :
+  ~~ has lv_write_mem xs ->
+  write_lvals gd s1 xs vs = ok s2 ->
+  emem s1 = emem s2.
+Proof.
+  elim: xs vs s1 => [|x xs ih] [|v vs] s1 //=; first by move=> _ [<-].
+  rewrite negb_or => /andP [hx hxs]; t_xrbindP => s hs /(ih _ _ hxs) <-.
+  exact: lv_write_memP hx hs.
+Qed.
+
 Lemma write_var_scsP (wdb: enforce_defined_variables) x v s1 s2 :
   write_var x v s1 = ok s2 → escs s1 = escs s2.
 Proof. by apply: rbindP=> ?? [] <-. Qed.

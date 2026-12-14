@@ -6,6 +6,8 @@ require Loops.
 require Sdiv.
 require Add_in_mem.
 require String.
+require Zeroext.
+require Holes.
 
 lemma loops_forty_correct : hoare [ Loops.M.forty: true ==> res = W32.of_int 40 ].
 proof. by proc; unroll for ^while; auto. qed.
@@ -97,3 +99,26 @@ proof.
     by rewrite store_load64_eq; have [-> ->]:= heqm_ i{hr} _.
   auto => />; smt (to_list0).
 qed.
+
+(* ------------------------------------------------ *)
+hoare zeroext_mul32_correct a_ b_ :
+  Zeroext.M.mul32 : a = a_ /\ b = b_ ==>
+  res = (zeroextu64 (mulhi a_ b_), zeroextu64 (a_ * b_)).
+proof. by proc; auto => />; rewrite /MUL_32 muluE. qed.
+
+hoare zeroext_mul32_lo_correct a_ b_ :
+  Zeroext.M.mul32_lo : a = a_ /\ b = b_ ==> res = zeroextu64 (a_ * b_).
+proof. by proc; auto => />; rewrite /MUL_32 muluE. qed.
+
+hoare zeroext_xchg_arr_correct a_ b_ :
+  Zeroext.M.xchg_arr : a = a_ /\ b = b_ ==> res = (zeroextu64 b_, zeroextu64 a_).
+proof. by proc; auto => />. qed.
+
+(* ------------------------------------------------ *)
+hoare holes_mul32_lo_correct a_ b_ :
+  Holes.M.mul32_lo : a = a_ /\ b = b_ ==> res = a_ * b_.
+proof. by proc; auto => />; rewrite /MUL_32 muluE. qed.
+
+hoare holes_call_correct a_ :
+  Holes.M.call_holes : a = a_ ==> res = a_ + W64.one.
+proof. by proc; inline *; auto => />. qed.

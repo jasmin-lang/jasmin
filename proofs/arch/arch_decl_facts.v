@@ -14,6 +14,11 @@ Section DECL.
 
 Context {reg regx xreg rflag cond} `{arch : arch_decl reg regx xreg rflag cond}.
 Context `{asm_op_d : asm_op_decl}.
+Context {sm : SemMode}.
+
+Lemma extend_tuple_cons ws t1 t2 ts (x : sem_olt t1) (xs : sem_ltuple (t2 :: ts)) :
+  extend_tuple ws (id_tout := [:: t1, t2 & ts]) (x, xs) = (wextend_size ws x, extend_tuple ws xs).
+Proof. by []. Qed.
 
 (* Zero-extension commutes with the filtering of the undefined outputs:
    [filter_ot] is the identity on the non-boolean components and
@@ -29,6 +34,10 @@ Proof.
   + by case: t1 x => //= ws1 w; case: (ws1 <= ws)%CMP.
   apply hrec.
 Qed.
+
+Lemma app_sopn_apply_lprod T1 T2 tys (f : T1 -> T2) g vs :
+  app_sopn tys (apply_lprod (rmap f) g) vs = rmap f (app_sopn tys g vs).
+Proof. elim: tys vs g => [ | ty tys hrec] [ | v vs] //= g; case: of_val => //=. Qed.
 
 Lemma apply_lprod_mk_semi_aux {T T' T''} (P : values.values -> T -> exec T')
     (g : exec T' -> exec T'') vs tin (f : sem_prod tin T) :

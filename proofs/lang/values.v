@@ -777,6 +777,10 @@ Proof.
   by move=> hrec [] x xs /=; rewrite type_of_oto_val hrec.
 Qed.
 
+Lemma list_ltuple_cons t1 t2 ts (x : sem_ot t1) (xs : sem_tuple (t2 :: ts)) :
+  list_ltuple (ts := [:: t1, t2 & ts]) (x, xs) = oto_val x :: list_ltuple xs.
+Proof. by []. Qed.
+
 (* ----------------------------------------------------------------------- *)
 
 Definition app_sopn := app_sopn of_val.

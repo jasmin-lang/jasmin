@@ -1440,10 +1440,6 @@ end
 (* ------------------------------------------------------------------- *)
 (* Jasmin AST transformation and helpers *)
 
-let base_op = function
-  | Sopn.Oasm (Arch_extra.BaseOp (_, o)) -> Sopn.Oasm (Arch_extra.BaseOp(None,o))
-  | o -> o
-
 let ty_expr = function
   | Pconst _       -> tint
   | Pbool _        -> tbool
@@ -1919,38 +1915,28 @@ struct
 
   let toec_ty = toec_ty EA.onarray_ty
 
-  let ec_assgn env lv (etyo, etyi) e =
-      let e = e |> ec_zeroext (etyo, etyi) |> ec_cast env (ty_lval lv, etyo) in
+  let ec_assgn env lv ety e =
+      let e = ec_cast env (ty_lval lv, ety) e in
       (* FIXME: assignments created by this file come after toec_cast, so their
         truncations are added here. Remove once they are created in Rocq. *)
       let e = match ty_lval lv with
-        | Bty (U _) as ty -> ec_zeroext (ty, etyo) e
+        | Bty (U _) as ty -> ec_zeroext (ty, ety) e
         | _ -> e in
       toec_lval1 env lv e
 
   (* The destinations of a call, of a system call or of an operator with
-     several outputs, where [otys] are the output types and [etys] the types
-     of the results of the EasyCrypt procedure or operator. The pass
+     several outputs, where [otys] are the output types. The pass
      normalize_calls makes them variables of the output types, pairwise
-     distinct, or [_], which [Regalloc.fill_in_missing_names] replaces by
-     fresh variables. [etys] differs from [otys] only for an operator that
-     extends the size of its outputs ([BaseOp (Some ws, _)]): its EasyCrypt
-     operator returns the outputs at their base size, so a destination of an
-     extended output receives an auxiliary variable, then its extension.
-     Returns the EasyCrypt destinations and these extensions. *)
-  let ec_dests env lvs otys etys =
-    let env = Env.new_aux_range env in
-    let dest lv (oty, ety) =
+     distinct, or [_], which the pass toec_remove_holes replaces by fresh
+     variables. *)
+  let ec_dests env lvs otys =
+    let dest lv oty =
       assert (toec_ty env (ty_lval lv) = toec_ty env oty);
       match lv with
-      | Lvar x when oty = ety -> LvIdent [ec_vars env (L.unloc x)], []
-      | Lvar _ ->
-        let aux = Env.create_aux env "aux" (toec_ty env ety) in
-        LvIdent [aux], [ec_assgn env lv (oty, ety) (ec_ident aux)]
+      | Lvar x -> LvIdent [ec_vars env (L.unloc x)]
       | Lnone _ | Lmem _ | Laset _ | Lasub _ -> assert false
     in
-    let dests, exts = List.split (List.map2 dest lvs (List.combine otys etys)) in
-    dests, List.flatten exts
+    List.map2 dest lvs otys
 
   let ec_syscall env o =
     match o with
@@ -1974,7 +1960,7 @@ struct
           let ty = ty_expr e in
           (ec_leaks_es env [e]) @
           (ec_leaks_lvs env [lv]) @
-          [ec_assgn env lv (ty, ty) (toec_expr env e)]
+          [ec_assgn env lv ty (toec_expr env e)]
       | Copn ([], _, Sopn.Opseudo_op (Pseudo_operator.Odeclassify _), [e]) ->
           EScomment (Format.asprintf "declassify %a" pp_ec_ast_expr (toec_expr env e)) ::
           ec_leak_declassify env e
@@ -1985,26 +1971,22 @@ struct
           (ec_leaks_opn env es) @
           [EScomment (Format.sprintf "Erased call to %s" (ec_opn (Env.pd env) (Env.msfsz env) asmOp op))]
       | Copn (lvs, _, op, es) ->
-          let op' = base_op op in
-          (* Since we do not have merge for the moment only the output type can change *)
-          let otys,itys = ty_sopn (Env.pd env) (Env.msfsz env) asmOp op es in
-          let otys', _ = ty_sopn (Env.pd env) (Env.msfsz env) asmOp op' es in
-          let ec_op op = ec_ident (ec_opn (Env.pd env) (Env.msfsz env) asmOp op) in
-          let ec_e op = Eapp (ec_op op, List.map (toec_cast env) (List.combine itys es)) in
+          let otys, itys = ty_sopn (Env.pd env) (Env.msfsz env) asmOp op es in
+          let ec_op = ec_ident (ec_opn (Env.pd env) (Env.msfsz env) asmOp op) in
+          let ec_e = Eapp (ec_op, List.map (toec_cast env) (List.combine itys es)) in
           (ec_leaks_opn env es) @
-          begin match lvs, otys, otys' with
-          | [lv], [oty], [oty'] ->
-            (ec_leaks_lvs env lvs) @ [ec_assgn env lv (oty, oty') (ec_e op')]
+          begin match lvs, otys with
+          | [lv], [oty] ->
+            (ec_leaks_lvs env lvs) @ [ec_assgn env lv oty ec_e]
           | _ ->
-            let dests, exts = ec_dests env lvs otys otys' in
-            ESasgn (dests, ec_e op') :: exts
+            [ESasgn (ec_dests env lvs otys, ec_e)]
           end
       | Ccall (lvs, f, es) ->
           let env = Env.new_aux_range env in
           let otys, itys = Env.get_funtype env f in
           let args = List.map (toec_cast env) (List.combine itys es) in
           let leak_lvs = ec_leak_call_lvs env f in
-          let dests, _ = ec_dests env lvs otys otys in
+          let dests = ec_dests env lvs otys in
           (ec_leaks_es env es) @
           [EScall (leak_lvs @ dests, [Env.get_funname env f], args)] @
           (ec_leak_call_acc env f)
@@ -2013,7 +1995,7 @@ struct
           let otys = List.map Conv.ty_of_cty s.scs_tout in
           let itys =  List.map Conv.ty_of_cty s.scs_tin in
           let args = List.map (toec_cast env) (List.combine itys es) in
-          let dests, _ = ec_dests env lvs otys otys in
+          let dests = ec_dests env lvs otys in
           (ec_leaks_es env es) @
           [EScall (dests, [ec_syscall env o], args)]
       | Cassert _a -> [(* TODO *)]
@@ -2245,9 +2227,6 @@ let extract ((globs,funcs):('info, 'asm) prog) arch pd msfsz asmOp (model: model
     | [] -> List.map (fun { f_name ; _ } -> f_name.fn_name) funcs
     | fnames -> fnames
   in
-  let funcs =
-    let f = Regalloc.fill_in_missing_names (Sopn.get_instr_desc pd msfsz asmOp) in
-    List.map f funcs in
   let tokeep = ref (Ss.of_list fnames) in
   let dofun f =
     if Ss.mem f.f_name.fn_name !tokeep then
