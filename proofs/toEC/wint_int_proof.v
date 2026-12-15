@@ -78,38 +78,6 @@ Qed.
 Lemma val_to_int_None v : val_to_int None v = v.
 Proof. by case: v => //= -[]. Qed.
 
-Lemma is_wi1P o :
-  match is_wi1 o with
-  | Some(s, oi) => o = Owi1 s oi
-  | None =>
-     let t := etype_of_op1 o in
-     sign_of_etype t.1 = None /\ sign_of_etype t.2 = None
-  end.
-Proof. by case: o => // -[]. Qed.
-
-Lemma is_wi2P o :
-  match is_wi2 o with
-  | Some(s, sz, oi) => o = Owi2 s sz oi
-  | None =>
-     let t := etype_of_op2 o in
-     [/\ sign_of_etype t.1.1 = None
-       , sign_of_etype t.1.2 = None
-       & sign_of_etype t.2 = None]
-  end.
-Proof.
-  case: o => //;
-  match goal with
-  | |- signedness -> _ => move=> ?
-  | |- _ => idtac
-  end; case => //=.
-Qed.
-
-Lemma esubtype_sign_of t1 t2 : esubtype t1 t2 -> sign_of_etype t2 = sign_of_etype t1.
-Proof. by case: t1 t2 => [||ws1 l1| [[]|] sz1] [||ws2 l2|[[]|] sz2]. Qed.
-
-Lemma sign_of_to_etype_None ty : sign_of_etype (to_etype None ty) = None.
-Proof. by case: ty. Qed.
-
 Lemma sign_of_etype_var x : sign_of_etype (etype_of_var m x) = sign_of_var m x.
 Proof using hwf_m.
   rewrite /etype_of_var /sign_of_var.
@@ -123,9 +91,6 @@ Proof using hwf_m.
   + by apply sign_of_etype_var.
   by apply sign_of_to_etype_None.
 Qed.
-
-Lemma to_atypeK sg t : to_atype (to_etype sg t) = t.
-Proof. by case: t. Qed.
 
 Lemma get_var_type_of {sm : SemMode} vm (x : var) (v : value) :
   get_var (wdb := true) vm x = ok v → type_of_val v = eval_atype (to_atype (etype_of_var m x)).
@@ -264,9 +229,6 @@ Proof using hwf_m.
   by move=> _ [<-].
 Qed.
 
-Lemma subtype_twint sg sz t : esubtype (twint sg sz) t -> t = twint sg sz.
-Proof. by case: t => //= -[] // ??/andP[/eqP -> /eqP ->]. Qed.
-
 Lemma esubtype_of_val et t v1 v1':
   esubtype (to_etype (sign_of_etype et) t) et ->
   of_val (eval_atype (wi2i_type (sign_of_etype et) t)) (val_to_int (sign_of_etype et) v1) = ok v1' ->
@@ -298,9 +260,6 @@ Proof.
   rewrite /truncate_val; t_xrbindP => hsub v1_ hof <- htyof.
   have [v -> /= ->] := esubtype_of_val hsub hof htyof; eauto.
 Qed.
-
-Lemma to_etype_to_atype et : to_etype (sign_of_etype et) (to_atype et) = et.
-Proof. by case: et => // -[]. Qed.
 
 Lemma sc_divmodP si sg sz e1 e2 (w1 w2 : word sz) :
   sem_pexpr (wdb := true) gd si e1 = ok (Vint (int_of_word sg w1)) ->
@@ -658,18 +617,6 @@ Proof.
   move=> ws h; case: sg => // ? [->]; eauto.
 Qed.
 
-Lemma is_awordP ty : is_aword ty -> exists ws, ty = aword ws.
-Proof. case: ty => //; eauto. Qed.
-
-Lemma eval_atypeI ty :
-  match eval_atype ty with
-  | cbool => ty = abool
-  | cint  => ty = aint
-  | carr len => exists ws len', ty = aarr ws len' /\ len = arr_size ws len'
-  | cword ws => ty = aword ws
-  end.
-Proof. by case: ty => // ws len'; exists ws, len'. Qed.
-
 Lemma wi2i_lvarP x xi ty ety si si' s v :
   eqst tt si s ->
   type_of_val v = eval_atype ty ->
@@ -992,12 +939,6 @@ Proof using hp' hsig hwf_m.
   apply: wi2i_a_andP heqs hfpre hassert.
 Qed.
 
-Lemma eq_to_etype_eval s1 s2 ty1 ty2 :
-  to_etype s1 ty1 = to_etype s2 ty2 -> eval_atype ty1 = eval_atype ty2.
-Proof.
-  by case: ty1 ty2 => [||w1 len1|w1] [||w2 len2|w2] //= [] h1 h2; rewrite h2 ?h1.
-Qed.
-
 Lemma wi2i_sem_post fn fsig vsi vs fri fr:
   sigs fn = Some fsig →
   vs_pre fsig.1 vsi vs →
@@ -1073,9 +1014,6 @@ Lemma is_polymorphic_opP o :
   | IsOther => true
   end.
 Proof. by case: o => // -[]. Qed.
-
-Lemma oto_val_sem_prod_id t (w : sem_t t) : oto_val (sem_prod_id w) = to_val w.
-Proof. by case: t w. Qed.
 
 Lemma wi2i_callP_aux fn : wiequiv_f pi p ev ev (rpreF (eS:= wi2i_spec)) fn fn (rpostF (eS:=wi2i_spec)).
 Proof using Pc Pi Pi_r hp' hsig hwf_m.

@@ -468,6 +468,9 @@ Definition oto_val t : sem_ot t -> value :=
 Lemma type_of_oto_val t (s: sem_ot t) : type_of_val (oto_val s) = t.
 Proof. by case: t s => //= -[]. Qed.
 
+Lemma oto_val_sem_prod_id t (w : sem_t t) : oto_val (sem_prod_id w) = to_val w.
+Proof. by case: t w. Qed.
+
 Definition val_uincl (t1 t2:ctype) (v1:sem_t t1) (v2:sem_t t2) :=
   value_uincl (to_val v1) (to_val v2).
 

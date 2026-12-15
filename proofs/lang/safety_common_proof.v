@@ -9,6 +9,56 @@ From mathcomp Require Import ssreflect ssrfun ssrbool ssralg eqtype word_ssrZ.
 Require Import psem safety_common.
 Import Utf8.
 
+(* ------------------------------------------------------------------------- *)
+(* Extended types and [wint] operators                                        *)
+
+Lemma is_wi1P o :
+  match is_wi1 o with
+  | Some(s, oi) => o = Owi1 s oi
+  | None =>
+     let t := etype_of_op1 o in
+     sign_of_etype t.1 = None /\ sign_of_etype t.2 = None
+  end.
+Proof. by case: o => // -[]. Qed.
+
+Lemma is_wi2P o :
+  match is_wi2 o with
+  | Some(s, sz, oi) => o = Owi2 s sz oi
+  | None =>
+     let t := etype_of_op2 o in
+     [/\ sign_of_etype t.1.1 = None
+       , sign_of_etype t.1.2 = None
+       & sign_of_etype t.2 = None]
+  end.
+Proof.
+  case: o => //;
+  match goal with
+  | |- signedness -> _ => move=> ?
+  | |- _ => idtac
+  end; case => //=.
+Qed.
+
+Lemma esubtype_sign_of t1 t2 : esubtype t1 t2 -> sign_of_etype t2 = sign_of_etype t1.
+Proof. by case: t1 t2 => [||ws1 l1| [[]|] sz1] [||ws2 l2|[[]|] sz2]. Qed.
+
+Lemma sign_of_to_etype_None ty : sign_of_etype (to_etype None ty) = None.
+Proof. by case: ty. Qed.
+
+Lemma to_atypeK sg t : to_atype (to_etype sg t) = t.
+Proof. by case: t. Qed.
+
+Lemma to_etype_to_atype et : to_etype (sign_of_etype et) (to_atype et) = et.
+Proof. by case: et => // -[]. Qed.
+
+Lemma subtype_twint sg sz t : esubtype (twint sg sz) t -> t = twint sg sz.
+Proof. by case: t => //= -[] // ??/andP[/eqP -> /eqP ->]. Qed.
+
+Lemma eq_to_etype_eval s1 s2 ty1 ty2 :
+  to_etype s1 ty1 = to_etype s2 ty2 -> eval_atype ty1 = eval_atype ty2.
+Proof.
+  by case: ty1 ty2 => [||w1 len1|w1] [||w2 len2|w2] //= [] h1 h2; rewrite h2 ?h1.
+Qed.
+
 Lemma read_aands as_ : Sv.Equal (read_eassert (aands as_)) (read_easserts as_).
 Proof.
   elim: as_ => //= a l hrec; rewrite read_easserts_cons -hrec => {hrec}.

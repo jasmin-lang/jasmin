@@ -132,33 +132,6 @@ Proof. by rewrite /sem_sop2_typed mk_sem_op2E divmod_eq. Qed.
 (* The results of the [wint] operators, read as integers, when their
    conditions hold: what [wint_int] computes. *)
 
-Lemma half_modulus_pos ws : (0 < half_modulus ws)%Z.
-Proof. by case: ws. Qed.
-
-Lemma int_of_word_wrepr sg sz z :
-  signed in_uint_range in_sint_range sg sz z ->
-  int_of_word sg (wrepr sz z) = z.
-Proof.
-  case: sg => /andP [] /ZleP ? /ZleP; rewrite /wmax_unsigned => ?.
-  + exact: wsigned_repr.
-  apply wunsigned_repr_small; Lia.lia.
-Qed.
-
-Lemma wsigned_opp sz (w:word sz) :
-  wsigned w <> wmin_signed sz -> (- wsigned w)%Z = wsigned (- w)%R.
-Proof.
-  rewrite !wsigned_alt !wunsigned_add_if wunsigned_opp_if.
-  have h1 := half_modulus_pos sz.
-  have h2 := wbase_twice_half sz.
-  have -> : wunsigned (wrepr sz (half_modulus sz)) = half_modulus sz.
-  + by apply wunsigned_repr_small; Lia.lia.
-  case: eqP => [-> | ?].
-  + rewrite Z.add_0_l; have -> : (half_modulus sz <? wbase sz)%Z.
-    + by apply /ZltP; Lia.lia.
-    by move=> _; ring.
-  rewrite /wmin_signed; case: ZltP => ?; case: ZltP => ?; Lia.lia.
-Qed.
-
 (* The shift right of a [wint] is the arithmetic shift right of the integer:
    it never leaves the range. *)
 Lemma int_of_word_shr sg sz (w1 : word sz) (w2 : u8) :

@@ -192,6 +192,9 @@ Definition is_not_aarr t := ~~is_aarr t.
 Lemma is_aarrP ty : reflect (exists ws n, ty = aarr ws n) (is_aarr ty).
 Proof. by case: ty; constructor; eauto => -[?] [?]. Qed.
 
+Lemma is_awordP ty : is_aword ty -> exists ws, ty = aword ws.
+Proof. case: ty => //; eauto. Qed.
+
 Definition is_word_type (t:atype) :=
   if t is aword sz then Some sz else None.
 
@@ -224,6 +227,15 @@ Definition eval_atype ty :=
   | aarr ws len => carr (arr_size ws len)
   | aword ws => cword ws
   end.
+
+Lemma eval_atypeI ty :
+  match eval_atype ty with
+  | cbool => ty = abool
+  | cint  => ty = aint
+  | carr len => exists ws len', ty = aarr ws len' /\ len = arr_size ws len'
+  | cword ws => ty = aword ws
+  end.
+Proof. by case: ty => // ws len'; exists ws, len'. Qed.
 
 Definition eval_ltype ty :=
   match ty with
