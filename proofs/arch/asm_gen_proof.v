@@ -887,10 +887,6 @@ Lemma compile_asm_opn rip ii (loargs : seq asm_arg) op m s args lvs xs ys m' :
   -> exists2 s', exec_instr_op id loargs s = ok s' & lom_eqv rip m' s'.
 Proof using hagparams. apply (compile_asm_opn_aux (hagp_eval_assemble_cond hagparams)). Qed.
 
-Lemma app_sopn_apply_lprod T1 T2 tys (f : T1 -> T2) g vs :
-  app_sopn tys (apply_lprod (rmap f) g) vs = rmap f (app_sopn tys g vs).
-Proof. elim: tys vs g => [ | ty tys hrec] [ | v vs] //= g; case: of_val => //=. Qed.
-
 Definition check_not_mem_args_kinds (d : arg_desc) (cond : args_kinds) :=
   match d with
   | ADExplicit _ i _ =>

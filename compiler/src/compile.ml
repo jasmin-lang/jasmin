@@ -130,8 +130,7 @@ let do_toec
        and type extra_op = extra_op) ~arrays_by_size prog =
   let cp = Conv.cuprog_of_prog prog in
   let cp =
-    Toec_prog.toec_uprog Arch.asmOp Arch.pointer_data Arch.msf_size
-      Conv.fresh_var_ident arrays_by_size cp
+    Toec_prog.toec_arch_uprog Arch.asm_e Conv.fresh_var_ident arrays_by_size cp
   in
   let cp = catch_error cp in
   Conv.prog_of_cuprog cp

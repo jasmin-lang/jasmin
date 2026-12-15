@@ -413,6 +413,11 @@ Global Instance asm_opI : asmOp extended_op :=
   { sopn.asm_op_instr := get_instr_desc;
     sopn.prim_string := get_prime_op }.
 
+Definition strip_base_op_zeroext (o : @sopn extended_op _) : @sopn extended_op _ :=
+  if o is Oasm (BaseOp (Some _, o')) then
+    if sopn_i_valid o then Oasm (BaseOp (None, o')) else o
+  else o.
+
 End AsmOpI.
 
 Arguments semi_to_atype_t {tin tout} f /.

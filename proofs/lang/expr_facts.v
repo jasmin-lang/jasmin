@@ -570,6 +570,10 @@ Proof.
   clear; SvD.fsetdec.
 Qed.
 
+Lemma vars_lvals_cons x xs :
+  Sv.Equal (vars_lvals (x :: xs)) (Sv.union (vars_lval x) (vars_lvals xs)).
+Proof. rewrite /vars_lvals /vars_lval read_rvs_cons vrvs_cons; clear; SvD.fsetdec. Qed.
+
 Lemma get_lvar_to_lvals xs :
   mapM get_lvar (to_lvals xs) = ok xs.
 Proof. by elim: xs => //= ?? ->. Qed.

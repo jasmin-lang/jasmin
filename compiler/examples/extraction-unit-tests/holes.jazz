@@ -1,0 +1,32 @@
+export fn mul32_lo(reg u32 a b) -> reg u32 {
+  reg u32 lo;
+  _, _, _, _, _, _, lo = #MUL_32(a, b);
+  return lo;
+}
+
+export fn add_stack(reg u64 a) -> reg u64 {
+  stack u64 s;
+  s = a;
+  _, _, _, _, _, _ = #ADD_64(s, 1);
+  return a;
+}
+
+export fn assign_hole(reg u64 a) -> reg u64 {
+  _ = a + 1;
+  return a;
+}
+
+fn pair(reg u64 a, reg ptr u64[2] t) -> reg u64, reg ptr u64[2] {
+  t[0] = a;
+  t[1] = a + 1;
+  return a, t;
+}
+
+export fn call_holes(reg u64 a) -> reg u64 {
+  reg u64 r;
+  stack u64[2] s;
+  r, _ = pair(a, s);
+  _, s = pair(r, s);
+  r = s[1];
+  return r;
+}

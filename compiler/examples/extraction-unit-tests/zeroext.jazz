@@ -1,0 +1,22 @@
+export fn mul32(reg u32 a b) -> reg u64, reg u64 {
+  reg u64 hi lo;
+  _, _, _, _, _, hi, lo = (64u)#MUL_32(a, b);
+  return hi, lo;
+}
+
+export fn mul32_lo(reg u32 a b) -> reg u64 {
+  reg u64 lo;
+  _, _, _, _, _, _, lo = (64u)#MUL_32(a, b);
+  return lo;
+}
+
+export fn xchg_arr(reg u32 a b) -> reg u64, reg u64 {
+  stack u64[2] t;
+  reg u64 i r;
+  t[0] = 0;
+  t[1] = 0;
+  i = 1;
+  t[i], i = (64u)#XCHG_32(a, b);
+  r = t[1];
+  return r, i;
+}
