@@ -59,7 +59,7 @@ Lemma get_var_partialE vm x v :
   get_var (sm := total) (wdb := true) vm x = ok v.
 Proof.
   rewrite /get_var /=.
-  by case heq: is_defined => //= -[<-]; rewrite (Vm.get_totalE heq) heq.
+  by case heq: is_defined => //= -[<-]; rewrite (vm_get_totalE heq) heq.
 Qed.
 
 Lemma get_var_is_partialE vm xs vs :

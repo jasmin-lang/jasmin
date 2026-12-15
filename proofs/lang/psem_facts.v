@@ -818,7 +818,7 @@ Qed.
 (* An array is always defined: the total read is the raw one. *)
 Lemma get_total_arr vm x : is_arr_var x -> Vm.get (sm := total) vm x = vm.[x].
 Proof.
-move=> /is_aarrP [ws [len hty]]; apply: Vm.get_totalE; have := Vm.getP (sm := partial) vm x.
+move=> /is_aarrP [ws [len hty]]; apply: vm_get_totalE; rewrite /is_var_init; have := Vm.getP (sm := partial) vm x.
 by rewrite hty /= => /compat_valEl [? ->].
 Qed.
 

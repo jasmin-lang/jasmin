@@ -282,7 +282,7 @@ Proof.
   move=> hfs.
   have [hscs hmem _] := hfs.
   rewrite /sem_pre get_map_prog.
-  case: assert_allowed => //=.
+  case: contracts_checked => //=.
   case hfd: get_fundef => [fd|//] /=.
   case: f_contract => [fc /= | //].
   rewrite (cast_spec_truncate hfd hfs) hscs hmem.
@@ -295,7 +295,7 @@ Lemma toec_cast_sem_post fn fs1 fs2 fr :
 Proof.
   move=> hfs.
   rewrite /sem_post get_map_prog.
-  case: assert_allowed => //=.
+  case: contracts_checked => //=.
   case hfd: get_fundef => [fd|//] /=.
   case: f_contract => [fc /= | //].
   rewrite (cast_spec_truncate hfd hfs).

@@ -495,8 +495,9 @@ move=> z hzU; case: (x =P z) => [? | hne]; last first.
   by rewrite -hz2; [apply: har | move=> /SvD.F.singleton_iff].
 subst z; case hxa: (is_arr_var x); last first.
 - by move=> i; rewrite is_initbv_scalar ?is_initv_scalar ?(is_arr_var_mask hx) ?hxa.
-rewrite (set_var_arr_get hs2 hxa) Vm.get_totalE.
+rewrite (set_var_arr_get hs2 hxa) vm_get_totalE.
 - by rewrite (set_var_arr_get hs1) // (is_arr_var_mask hx).
+rewrite /is_var_init.
 move: hxa => /is_aarrP [ws [len hty]]; have := Vm.getP (sm := partial) vm1' (mask x).
 by rewrite (mask_type hx) /is_arr_var hty /= => /compat_valEl [? ->].
 Qed.
