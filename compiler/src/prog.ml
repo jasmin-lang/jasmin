@@ -553,7 +553,7 @@ let is_inline annot cc =
 
 let rec spilled_i s i =
   match i.i_desc with
-  | Copn(_, _, Sopn.Opseudo_op (Ospill _), es) -> rvars_es Sv.add s es
+  | Copn(_, _, Sopn.Opseudo_op (Pseudo_operator.Ospill _), es) -> rvars_es Sv.add s es
   | Cassgn _ | Csyscall _ | Ccall _ | Copn _ | Cassert _ -> s
   | Cif(_e, c1, c2)  -> spilled_c (spilled_c s c1) c2
   | Cfor(_, _, c)    -> spilled_c s c

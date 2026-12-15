@@ -1460,10 +1460,10 @@ let ty_expr = function
 let ty_sopn pd msfsz asmOp op es =
   match op with
   (* Do a special case for copy since the Coq type loose information  *)
-  | Sopn.Opseudo_op (Ocopy(ws, n)) ->
+  | Sopn.Opseudo_op (Pseudo_operator.Ocopy(ws, n)) ->
     let l = [Arr(ws, Conv.int_of_cz n)] in
     l, l
-  | Sopn.Opseudo_op (Oswap _) ->
+  | Sopn.Opseudo_op (Pseudo_operator.Oswap _) ->
     let l = List.map ty_expr es in
     l, l
   | _ ->
@@ -1975,10 +1975,10 @@ struct
           (ec_leaks_es env [e]) @
           (ec_leaks_lvs env [lv]) @
           [ec_assgn env lv (ty, ty) (toec_expr env e)]
-      | Copn ([], _, Sopn.Opseudo_op (Odeclassify _), [e]) ->
+      | Copn ([], _, Sopn.Opseudo_op (Pseudo_operator.Odeclassify _), [e]) ->
           EScomment (Format.asprintf "declassify %a" pp_ec_ast_expr (toec_expr env e)) ::
           ec_leak_declassify env e
-      | Copn ([], _, Sopn.Opseudo_op (Odeclassify_mem len), [e]) ->
+      | Copn ([], _, Sopn.Opseudo_op (Pseudo_operator.Odeclassify_mem len), [e]) ->
           EScomment (Format.asprintf "declassify_mem %a" pp_ec_ast_expr (toec_expr env e)) ::
           ec_leak_declassify_mem env len e
       | Copn ([], _, op, es) ->
@@ -2218,7 +2218,7 @@ let leaking_funcs funcs =
   let rec leaks_c s c = List.exists (leaks_i s) c
   and leaks_i s i =
     match i.i_desc with
-    | Copn (_, _, Sopn.Opseudo_op (Odeclassify _ | Odeclassify_mem _), _) -> true
+    | Copn (_, _, Sopn.Opseudo_op (Pseudo_operator.Odeclassify _ | Odeclassify_mem _), _) -> true
     | Cassgn _ | Copn _ | Csyscall _ | Cassert _ -> false
     | Cif (_, c1, c2) | Cwhile (_, c1, _, _, c2) -> leaks_c s c1 || leaks_c s c2
     | Cfor (_, _, c) -> leaks_c s c

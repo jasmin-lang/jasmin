@@ -46,7 +46,7 @@ type special_op =
 
 let is_special o =
   match o with
-  | Sopn.Opseudo_op (Ospill _) -> assert false
+  | Sopn.Opseudo_op (Pseudo_operator.Ospill _) -> assert false
   | Sopn.Opseudo_op _ -> Other
   | Oasm _ -> Other
   | Oslh o ->
