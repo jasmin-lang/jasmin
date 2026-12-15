@@ -220,17 +220,20 @@ Context {E_l E0_l: Type -> Type} {wE_l: with_Error E_l E0_l}
 (* alternative version of wrequiv, directly specialized to itrees and
    based on xrutt *)
 Definition wkequiv_io {I1 I2 O1 O2}
-   (P : rel I1 I2) (F1 : ktree E_l I1 O1) (F2 : ktree E_r I2 O2) (Q : rel_io I1 I2 O1 O2) :=
+  (P : rel I1 I2) (F1 : ktree E_l I1 O1) (F2 : ktree E_r I2 O2)
+  (Q : rel_io I1 I2 O1 O2) :=
   forall i1 i2, P i1 i2 ->
     xrutt (errcutoff (is_error wE_l)) nocutoff EPreRel EPostRel (Q i1 i2)
           (F1 i1) (F2 i2).
 
 (* similar, with input-independent post-conditions *)
 Definition wkequiv {I1 I2 O1 O2}
-  (P : rel I1 I2) (F1 : ktree E_l I1 O1) (F2 : ktree E_r I2 O2) (Q : rel O1 O2) :=
+  (P : rel I1 I2) (F1 : ktree E_l I1 O1) (F2 : ktree E_r I2 O2)
+  (Q : rel O1 O2) :=
   wkequiv_io P F1 F2 (fun i1 i2 => Q).
 
-Lemma wkequiv_ioP {I1 I2 O1 O2} (P : rel I1 I2) F1 F2 (Q : rel_io I1 I2 O1 O2) :
+Lemma wkequiv_ioP {I1 I2 O1 O2}
+  (P : rel I1 I2) F1 F2 (Q : rel_io I1 I2 O1 O2) :
   wkequiv_io P F1 F2 Q <->
   (forall i1 i2, P i1 i2 -> wkequiv (eq_init i1 i2) F1 F2 (Q i1 i2)).
 Proof.
@@ -239,7 +242,8 @@ Proof.
   by move=> h i1 i2 hP; apply h.
 Qed.
 
-Lemma wkequiv_io_ret {I1 I2 O1 O2} (P : rel I1 I2) f1 f2 (Q : rel_io I1 I2 O1 O2) :
+Lemma wkequiv_io_ret {I1 I2 O1 O2} (P : rel I1 I2) f1 f2
+  (Q : rel_io I1 I2 O1 O2) :
   (forall i1 i2, P i1 i2 -> Q i1 i2 (f1 i1) (f2 i2)) ->
   wkequiv_io P (fun i => ret (f1 i)) (fun i => ret (f2 i)) Q.
 Proof. by move=> hPQ i1 i2 hP; apply xrutt_Ret; apply hPQ. Qed.
@@ -1269,15 +1273,41 @@ Definition wequiv_fun_body_hyp' (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
           & forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
                              sem_post1 p1 fn1 fs1.(fvals) fr1 = ok () -> sem_post2 p2 fn2 fs2.(fvals) fr2 = ok ()].
 
+(**)
+(* HERE: need to consider failure of initialization with OOM error *)
+(* disjunctive version: two cases on initialize_funcall *)
+Definition wequiv_fun_body_hypB' (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
+  forall fs1 fs2,
+  RPreF fn1 fn2 fs1 fs2 ->
+  forall fd1, get_fundef (p_funcs p1) fn1 = Some fd1 ->
+  exists2 fd2, get_fundef (p_funcs p2) fn2 = Some fd2 &
+    sem_pre1 p1 fn1 fs1 = ok tt ->
+    sem_pre2 p2 fn2 fs2 = ok tt /\
+    ((exists e, initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = Error e)
+     \/             
+     (forall s11, initialize_funcall (dc:=dc1) p1 ev1 fd1 fs1 = ok s11 ->   
+       exists2 s21, 
+       initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
+       exists (P Q : rel_c) (tbody epilogue: cmd),
+        [/\ P s11 s21
+          , fd2.(f_body) = tbody ++ epilogue
+          , wequiv P fd1.(f_body) tbody Q
+          , ∀ s₀, wequiv (λ s t, s = s₀ ∧ Q s t ∧ ∃ fs, finalize_funcall (dc := dc1) fd1 s = ok fs) [::] epilogue (λ s t, s = s₀ ∧ Q s t)
+          , wrequiv Q (finalize_funcall (dc:=dc1) fd1) (finalize_funcall (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
+          & forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
+                             sem_post1 p1 fn1 fs1.(fvals) fr1 = ok () -> sem_post2 p2 fn2 fs2.(fvals) fr2 = ok ()])).
+
 Lemma wequiv_fun_body' RPreF fn1 fn2 RPostF :
   wequiv_fun_body_hyp' RPreF fn1 fn2 RPostF ->
   wequiv_f_body RPreF fn1 fn2 RPostF.
 Proof.
+  unfold wequiv_f_body. unfold wkequiv_io.
   move=> hf; rewrite /wequiv_f_body /isem_fun_body.
   apply wkequiv_ioP => fs1 fs2 hPf.
   have {}hf:= hf _ _ hPf.
-  apply wkequiv_read with (fun fd1 fd2 => get_fundef (p_funcs p1) fn1 = Some fd1 /\
-                                          get_fundef (p_funcs p2) fn2 = Some fd2).
+  apply wkequiv_read with (fun fd1 fd2 =>
+                             get_fundef (p_funcs p1) fn1 = Some fd1 /\
+                             get_fundef (p_funcs p2) fn2 = Some fd2).
   + rewrite /kget_fundef => ??.
     case: get_fundef hf => /= [fd1 |].
     + by move=> /(_ _ erefl) [fd2 ] -> _ _; apply xrutt_Ret.
@@ -1314,6 +1344,61 @@ Proof.
   by move=> _ _ _;  apply xrutt_Ret.
 Qed.
 
+(**)
+Lemma wequiv_fun_bodyB' RPreF fn1 fn2 RPostF :
+  wequiv_fun_body_hypB' RPreF fn1 fn2 RPostF ->
+  wequiv_f_body RPreF fn1 fn2 RPostF.
+Proof.
+  unfold wequiv_f_body. unfold wkequiv_io.
+  move=> hf; rewrite /wequiv_f_body /isem_fun_body.
+  apply wkequiv_ioP => fs1 fs2 hPf.
+  have {}hf:= hf _ _ hPf.
+  apply wkequiv_read with (fun fd1 fd2 =>
+                             get_fundef (p_funcs p1) fn1 = Some fd1 /\
+                             get_fundef (p_funcs p2) fn2 = Some fd2).
+  + rewrite /kget_fundef => ??.
+    case: get_fundef hf => /= [fd1 |].
+    + by move=> /(_ _ erefl) [fd2 ] -> _ _; apply xrutt_Ret.
+    move=> _ _; apply xrutt_CutL.
+    by rewrite /errcutoff /is_error /subevent /resum /fromErr mid12.
+  move=> fd1 fd2 [+ hfd2].
+  move=> {}/hf [fd2']; rewrite hfd2 => -[?] hf; subst fd2'.
+  apply wkequiv_read with (fun _ _ => sem_pre1 p1 fn1 fs1 = ok ()).
+  + by apply wkequiv_iresult => ?? [] [-> ->] h; have [-> ?] := hf h; eauto.
+  move=> _ _ /hf [hpre2 {}hf].
+  move=> _ _ [-> ->].
+
+  destruct hf as [hf | hf].
+  - destruct hf as [e0 hf].
+    rewrite hf; simpl.
+    admit.
+    (* by right cutoff *)
+  
+  - eapply xrutt_bind with (fun s1 s2 =>
+     [/\ initialize_funcall (dc:=dc1) p1 ev1 fd1 fs1 = ok s1 &
+         initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s2]).
+    + apply (wkequiv_iresult (P:= eq_init fs1 fs2)) => //.
+      by move=> ?? s1 [-> ->] /[dup] hinit1 /hf [s2]  hinit2 _; exists s2.
+    move=> s1 s2 [hs1 hs2].
+    have [s2' {hf}] := hf _ hs1.
+    rewrite hs2 => -[?] [P] [Q] [tbody] [epilogue] [hP htbody hbody hepilogue hfin hpost]; subst s2'.
+    rewrite htbody isem_cmd_cat Monad.bind_bind.
+    apply xrutt_bind with Q; first by apply: hbody hP.
+    move=> s1' s2' hQ.
+    move: (hepilogue s1' s1' s2') (hfin s1') => {hfin hepilogue}.
+    case: finalize_funcall => [ fs1' | err1 ]; last first.
+    + move=> _ _; rewrite /=.
+      rewrite bind_throw; apply xrutt_CutL => //.
+      by rewrite /errcutoff /is_error /subevent /resum /fromErr mid12.
+    move => /(_ (conj erefl (conj hQ (ex_intro _ _ erefl)))) /= hepilogue /(_ _ _ _ erefl) hres.
+    setoid_rewrite <- (bind_ret_l s1' (λ _, Ret fs1')); rewrite bind_bind.
+    apply (xrutt_bind hepilogue) => _ r2 [-> /hres [fs2' -> hRP]].
+    rewrite /= !bind_ret_l /=.
+    apply xrutt_bind with (fun _ _ => true).
+    + by apply xrutt_iresult => -[] /(hpost _ _ hRP) ->; exists tt.
+    by move=> _ _ _; apply xrutt_Ret.
+Admitted. 
+
 Definition wequiv_fun_body_hyp_wa (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
   forall fs1 fs2,
   RPreF fn1 fn2 fs1 fs2 ->
@@ -1331,6 +1416,27 @@ Definition wequiv_fun_body_hyp_wa (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
           & (forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
                              sem_post1 p1 fn1 fs1.(fvals) fr1 = ok () -> sem_post2 p2 fn2 fs2.(fvals) fr2 = ok ()) ].
 
+(**)
+Definition wequiv_fun_body_hyp_waB (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
+  forall fs1 fs2,
+  RPreF fn1 fn2 fs1 fs2 ->
+  forall fd1, get_fundef (p_funcs p1) fn1 = Some fd1 ->
+  exists2 fd2, get_fundef (p_funcs p2) fn2 = Some fd2 &
+    sem_pre1 p1 fn1 fs1 = ok tt ->
+    sem_pre2 p2 fn2 fs2 = ok tt /\
+    ((exists e,
+        initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = Error e)
+    \/  
+    (forall s11, initialize_funcall (dc:=dc1) p1 ev1 fd1 fs1 = ok s11 ->
+     exists2 s21,
+       initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
+       exists (P Q : rel_c),
+        [/\ P s11 s21
+          , wequiv P fd1.(f_body) fd2.(f_body) Q
+          , wrequiv Q (finalize_funcall (dc:=dc1) fd1) (finalize_funcall (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
+          & (forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
+                             sem_post1 p1 fn1 fs1.(fvals) fr1 = ok () -> sem_post2 p2 fn2 fs2.(fvals) fr2 = ok ()) ])).
+
 Lemma wequiv_fun_body_wa RPreF fn1 fn2 RPostF :
   wequiv_fun_body_hyp_wa RPreF fn1 fn2 RPostF ->
   wequiv_f_body RPreF fn1 fn2 RPostF.
@@ -1338,10 +1444,28 @@ Proof.
   move=> h.
   apply wequiv_fun_body' => fs1 fs2 hpre1 fd1 hget1.
   have [fd2 hget2 {}h] := h fs1 fs2 hpre1 fd1 hget1.
-  exists fd2 => // {}/h [hpre2 h]; split => // s11 {}/h [s21 hini2 [P] [Q] [hP hbody hfin hpost]].
+  exists fd2 => // {}/h [hpre2 h];
+                split => // s11 {}/h [s21 hini2 [P] [Q] [hP hbody hfin hpost]].
   exists s21 => //; exists P, Q, (f_body fd2), [::]; rewrite cats0; split => //.
   by move=> s0; apply wequiv_nil => s1 s2 [? []].
 Qed.
+
+(**)
+Lemma wequiv_fun_body_waB RPreF fn1 fn2 RPostF :
+  wequiv_fun_body_hyp_waB RPreF fn1 fn2 RPostF ->
+  wequiv_f_body RPreF fn1 fn2 RPostF.
+Proof.
+  move=> h.
+  apply wequiv_fun_bodyB' => fs1 fs2 hpre1 fd1 hget1.
+  have [fd2 hget2 {}h] := h fs1 fs2 hpre1 fd1 hget1.
+  exists fd2 => // {}/h [hpre2 h].
+  split; eauto.
+  destruct h as [h | h]; eauto.
+  right; move=> s11 {}/h [s21 hini2 [P] [Q] [hP hbody hfin hpost]].
+  exists s21 => //; exists P, Q, (f_body fd2), [::]; rewrite cats0; split => //.
+  by move=> s0; apply wequiv_nil => s1 s2 [? []].
+Qed.
+
 
 (* One sided rules *)
 
@@ -2048,6 +2172,7 @@ Section REC'.
 Context (sem_F1 : funname -> sem_Fun1 (recCall +' E)).
 Context (sem_F2 : funname -> sem_Fun2 (recCall +' E)).
 
+(* analogous to wequiv_fun_body_hyp', with rec events *)
 Definition wequiv_fun_body_hyp_rec' (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
   forall fs1 fs2,
   RPreF fn1 fn2 fs1 fs2 ->
@@ -2068,13 +2193,42 @@ Definition wequiv_fun_body_hyp_rec' (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
                sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
                sem_post (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (pT:=pT2) p2 fn2 fs2.(fvals) fr2 = ok ()].
 
+(**)
+(* analogous to wequiv_fun_body_hyp', with rec events *)
+Definition wequiv_fun_body_hyp_recB' (RPreF:relPreF) fn1 fn2
+  (RPostF:relPostF) :=
+  forall fs1 fs2,
+  RPreF fn1 fn2 fs1 fs2 ->
+  forall fd1, get_fundef (p_funcs p1) fn1 = Some fd1 ->
+  exists2 fd2, get_fundef (p_funcs p2) fn2 = Some fd2 &
+    sem_pre (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1 = ok tt ->
+    sem_pre (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (pT:=pT2) p2 fn2 fs2 = ok tt /\
+    ((exists e0,
+       initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = Error e0)
+     \/  
+    forall s11, initialize_funcall (dc:=dc1) p1 ev1 fd1 fs1 = ok s11 ->
+    exists2 s21,
+      initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
+      exists (P Q : rel_c) (tbody epilogue : cmd),
+        [/\ P s11 s21
+          , fd2.(f_body) = tbody ++ epilogue
+          , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) tbody Q
+          , ∀ s₀, wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 (λ s t, s = s₀ ∧ Q s t ∧ ∃ fs, finalize_funcall (dc := dc1) fd1 s = ok fs) [::] epilogue (λ s t, s = s₀ ∧ Q s t)
+          , wrequiv Q (finalize_funcall (dc:=dc1) fd1) (finalize_funcall (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
+          & forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
+               sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
+               sem_post (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (pT:=pT2) p2 fn2 fs2.(fvals) fr2 = ok ()]).
+
 #[local]
-Lemma xrutt_weaken_aux post (sem1 : itree (recCall +' E) fstate) (sem2 : itree (recCall +' E) fstate) :
+Lemma xrutt_weaken_aux post
+  (sem1 : itree (recCall +' E) fstate) (sem2 : itree (recCall +' E) fstate) :
   xrutt (errcutoff (is_error (FIso_suml recCall (Err:=ErrEvent)))) nocutoff
-    (EPreRel (rE0 := relEvent_recCall spec)) (EPostRel (rE0 := relEvent_recCall spec))
-   post sem1 sem2 ->
-  xrutt (@EE_MR _ (@errcutoff _ (is_error wE)) recCall) (@EE_MR _ nocutoff recCall)
-      (sum_prerel (@RPreD spec) EPreRel) (sum_postrel (@RPostD spec) EPostRel)
+     (EPreRel (rE0 := relEvent_recCall spec))
+     (EPostRel (rE0 := relEvent_recCall spec))
+      post sem1 sem2 ->
+  xrutt (@EE_MR _ (@errcutoff _ (is_error wE)) recCall)
+        (@EE_MR _ nocutoff recCall)
+     (sum_prerel (@RPreD spec) EPreRel) (sum_postrel (@RPostD spec) EPostRel)
       post sem1 sem2.
 Proof.
   apply xrutt_weaken => //.
@@ -2099,11 +2253,15 @@ Lemma wequiv_fun_rec ii1 ii2 fn1 fn2 :
   wequiv_f_rec rpreF ii1 ii2 fn1 fn2 rpostF.
 Proof. move=> fs1' fs2' hpre'; exact/xrutt_trigger. Qed.
 
+(* HERE: problem. interp_mrec should affect only the function body,
+   but here the round is much wider. *)
 Lemma wequiv_fun_ind' :
   (forall fn1 fn2, wequiv_fun_body_hyp_rec' rpreF fn1 fn2 rpostF) ->
   forall fn1 fn2,
   wiequiv_f rpreF fn1 fn2 rpostF.
 Proof.
+(*  unfold wequiv_fun_body_hyp_rec'.
+  unfold wequiv, wkequiv, wkequiv_io. *)
   move=> hbody fn1 fn2 fs1 fs2 hpre.
   apply interp_mrec_xrutt with (RPreInv := (@RPreD spec))
                                (RPostInv := (@RPostD spec)).
@@ -2112,6 +2270,22 @@ Proof.
     have := wequiv_fun_body' (hbody fn1 fn2) hpre.
     by apply xrutt_weaken_aux.
   have := wequiv_fun_body' (hbody fn1 fn2) hpre.
+  apply xrutt_weaken_aux.
+Qed.
+
+Lemma wequiv_fun_indB' :
+  (forall fn1 fn2, wequiv_fun_body_hyp_recB' rpreF fn1 fn2 rpostF) ->
+  forall fn1 fn2,
+  wiequiv_f rpreF fn1 fn2 rpostF.
+Proof.
+  move=> hbody fn1 fn2 fs1 fs2 hpre.
+  apply interp_mrec_xrutt with (RPreInv := (@RPreD spec))
+                               (RPostInv := (@RPostD spec)).
+  + move=> {hpre fn1 fn2 fs1 fs2}.
+    move=> _ _ [ii1 fn1 fs1] [ii2 fn2 fs2] hpre.
+    have := wequiv_fun_bodyB' (hbody fn1 fn2) hpre.
+    by apply xrutt_weaken_aux.
+  have := wequiv_fun_bodyB' (hbody fn1 fn2) hpre.
   apply xrutt_weaken_aux.
 Qed.
 
@@ -2140,6 +2314,29 @@ Definition wequiv_fun_body_hyp_rec_wa (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) 
                sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
                sem_post (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (pT:=pT2) p2 fn2 fs2.(fvals) fr2 = ok ())].
 
+(**)
+Definition wequiv_fun_body_hyp_rec_waB (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
+  forall fs1 fs2,
+  RPreF fn1 fn2 fs1 fs2 ->
+  forall fd1, get_fundef (p_funcs p1) fn1 = Some fd1 ->
+  exists2 fd2, get_fundef (p_funcs p2) fn2 = Some fd2 &
+    sem_pre (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1 = ok tt ->
+    sem_pre (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (pT:=pT2) p2 fn2 fs2 = ok tt /\
+    
+    ((exists e0,
+       initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = Error e0)
+    \/   
+    forall s11, initialize_funcall (dc:=dc1) p1 ev1 fd1 fs1 = ok s11 ->
+      exists2 s21,
+        initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
+        exists (P Q : rel_c),
+          [/\ P s11 s21
+            , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) fd2.(f_body) Q
+            , wrequiv Q (finalize_funcall (dc:=dc1) fd1) (finalize_funcall (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
+            & (forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
+               sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
+               sem_post (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (pT:=pT2) p2 fn2 fs2.(fvals) fr2 = ok ())]).
+
 Notation isem_fun_def1 := (isem_fun_def (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT1) (scP:= scP1) (sem_F:=sem_F1)).
 
 Notation isem_fun_def2 := (isem_fun_def (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT2) (scP:= scP2) (sem_F:=sem_F2)).
@@ -2147,13 +2344,15 @@ Notation isem_fun_def2 := (isem_fun_def (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (ep:=ep)
 Notation wiequiv_f rpreF fn1 fn2 rpostF :=
    (wkequiv_io (rpreF fn1 fn2) (isem_fun_def1 p1 ev1 fn1) (isem_fun_def2 p2 ev2 fn2) (rpostF fn1 fn2)).
 
+(* HERE: this is the crucial lemma. the conclusion need to switch to
+   the weak form. the premise needs to consider two cases. *)
 Lemma wequiv_fun_ind_wa :
   (forall fn1 fn2, wequiv_fun_body_hyp_rec_wa rpreF fn1 fn2 rpostF) ->
   forall fn1 fn2,
   wiequiv_f rpreF fn1 fn2 rpostF.
 Proof.
   move=> hbody fn1 fn2 fs1 fs2 hpre.
-  apply interp_mrec_xrutt with (RPreInv := (@RPreD spec))
+  eapply interp_mrec_xrutt with (RPreInv := (@RPreD spec))
                                (RPostInv := (@RPostD spec)).
   + move=> {hpre fn1 fn2 fs1 fs2}.
     move=> _ _ [ii1 fn1 fs1] [ii2 fn2 fs2] hpre.
@@ -2163,6 +2362,23 @@ Proof.
   apply xrutt_weaken_aux.
 Qed.
 
+(**)
+Lemma wequiv_fun_ind_waB :
+  (forall fn1 fn2, wequiv_fun_body_hyp_rec_waB rpreF fn1 fn2 rpostF) ->
+  forall fn1 fn2,
+  wiequiv_f rpreF fn1 fn2 rpostF.
+Proof.
+  move=> hbody fn1 fn2 fs1 fs2 hpre.
+  eapply interp_mrec_xrutt with (RPreInv := (@RPreD spec))
+                               (RPostInv := (@RPostD spec)).
+  + move=> {hpre fn1 fn2 fs1 fs2}.
+    move=> _ _ [ii1 fn1 fs1] [ii2 fn2 fs2] hpre.
+    have := wequiv_fun_body_waB (hbody fn1 fn2) hpre.
+    by apply xrutt_weaken_aux.
+  have := wequiv_fun_body_waB (hbody fn1 fn2) hpre.
+  apply xrutt_weaken_aux.
+Qed.
+    
 End REC.
 
 Definition wequiv_rec P c1 c2 Q :=
@@ -2338,6 +2554,28 @@ Definition wequiv_fun_body_hyp_rec (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
             Q
           & wrequiv Q (finalize_funcall (dc:=dc1) fd1) (finalize_funcall (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)].
 
+(**)
+Definition wequiv_fun_body_hyp_recB (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
+  forall fs1 fs2,
+  RPreF fn1 fn2 fs1 fs2 ->
+  forall fd1, get_fundef (p_funcs p1) fn1 = Some fd1 ->
+  exists2 fd2, get_fundef (p_funcs p2) fn2 = Some fd2 &
+    ((exists e0,
+       initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = Error e0)
+     \/   
+    forall s11, initialize_funcall (dc:=dc1) p1 ev1 fd1 fs1 = ok s11 ->
+      exists2 s21,
+        initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
+        exists (P Q : rel_c),
+        [/\ P s11 s21
+          , wequiv (sem_F1:=sem_F1 fn1) (sem_F2:=sem_F2 fn2) (rE0:= relEvent_recCall spec)
+            p1 p2 ev1 ev2
+            P
+            (f_body fd1)
+            (f_body fd2)
+            Q
+          & wrequiv Q (finalize_funcall (dc:=dc1) fd1) (finalize_funcall (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)]).
+
 Lemma wequiv_fun_ind :
   (forall fn1 fn2, wequiv_fun_body_hyp_rec rpreF fn1 fn2 rpostF) ->
   forall fn1 fn2,
@@ -2347,9 +2585,32 @@ Lemma wequiv_fun_ind :
     (isem_fun_def (wsw:=wsw2) (dc:=dc2) (pT:=pT2) (scP:=scP2) (sem_F:=sem_F2) p2 ev2 fn2)
     (rpostF fn1 fn2).
 Proof.
+  unfold wkequiv_io.
+  unfold wequiv_fun_body_hyp_rec.
   move=> hrec.
   apply wequiv_fun_ind_wa => fn1 fn2 fs1 fs2 /hrec{}h fd1 {}/h [fd2 hfd2 h].
   exists fd2 => // _; split => // s1 {}/h [s2 ? [P] [Q] [*]]; exists s2 => //.
+  by exists P, Q.
+Qed.
+
+(**)
+Lemma wequiv_fun_indB :
+  (forall fn1 fn2, wequiv_fun_body_hyp_recB rpreF fn1 fn2 rpostF) ->
+  forall fn1 fn2,
+  wkequiv_io
+    (rpreF fn1 fn2)
+    (isem_fun_def (wsw:=wsw1) (dc:=dc1) (pT:=pT1) (scP:=scP1) (sem_F:=sem_F1) p1 ev1 fn1)
+    (isem_fun_def (wsw:=wsw2) (dc:=dc2) (pT:=pT2) (scP:=scP2) (sem_F:=sem_F2) p2 ev2 fn2)
+    (rpostF fn1 fn2).
+Proof.
+  unfold wkequiv_io.
+  unfold wequiv_fun_body_hyp_recB.
+  move=> hrec.
+  apply wequiv_fun_ind_waB => fn1 fn2 fs1 fs2 /hrec{}h fd1 {}/h [fd2 hfd2 h].
+
+  exists fd2 => // _; split; eauto.
+  destruct h as [h | h]; eauto.
+  right; move=> // s1 {}/h [s2 ? [P] [Q] [*]]; exists s2 => //.
   by exists P, Q.
 Qed.
 
