@@ -146,9 +146,6 @@ Module MemoryI : MemoryT.
           stk_freeP   := m.(stk_freeP);
        |}.
 
-  (* A write in the total mode is effective everywhere. *)
-  Definition set_dom (_:mem) (_:pointer) := true.
-
   Lemma is_allocP m p w : reflect (exists m', set partial m p w = ok m') (is_alloc m p).
   Proof.
     by (rewrite /set or_is_total_partial; case:is_alloc => /=; constructor) => [ | []//];
@@ -197,21 +194,10 @@ Module MemoryI : MemoryT.
   Lemma set_totalE m p w m' : set partial m p w = ok m' -> set total m p w = ok m'.
   Proof. by rewrite /set or_is_total_partial or_is_total_total; t_xrbindP => _ ->. Qed.
 
-  Lemma setP_total m p w p' m' :
-    set total m p w = ok m' ->
-    get total m' p' = if (p == p') && set_dom m p then ok w else get total m p'.
-  Proof. by move=> /setP_gen ->; rewrite andbT. Qed.
-
-  Lemma set_dom_set m p w m' p' : set total m p w = ok m' -> set_dom m' p' = set_dom m p'.
-  Proof. by []. Qed.
-
-  Lemma valid8_set_dom m p : is_alloc m p -> set_dom m p.
-  Proof. by []. Qed.
-
-  Lemma get_noerrty m p e : get partial m p = Error e -> e <> ErrType.
+  Lemma get_noerrty sm m p e : get sm m p = Error e -> e <> ErrType.
   Proof. rewrite /get /assert. case: ifP => _ //= h. congruence. Qed.
-  
-  Lemma set_noerrty m p e w : set partial m p w = Error e -> e <> ErrType.
+
+  Lemma set_noerrty sm m p e w : set sm m p w = Error e -> e <> ErrType.
   Proof. rewrite /set /assert. case: ifP => _ //= h. congruence. Qed.
 
   #[ global ]
@@ -219,21 +205,16 @@ Module MemoryI : MemoryT.
     memory_model.get := get;
     memory_model.set := set;
     memory_model.valid8 := is_alloc;
-    memory_model.set_dom := set_dom;
+    memory_model.valid8_set := @is_alloc_set;
     memory_model.setP := setP;
     memory_model.valid8P := is_allocP;
     memory_model.get_valid8 := get_valid8;
-    memory_model.valid8_set := @is_alloc_set partial;
     memory_model.get_total_ok := get_total_ok;
     memory_model.set_total_ok := set_total_ok;
     memory_model.get_totalE := get_totalE;
     memory_model.set_totalE := set_totalE;
-    memory_model.setP_total := setP_total;
-    memory_model.valid8_set_total := @is_alloc_set total;
-    memory_model.valid8_set_dom := valid8_set_dom;
-    memory_model.set_dom_set := set_dom_set;
-    memory_model.get_noerrty := get_noerrty;
-    memory_model.set_noerrty := set_noerrty;
+    memory_model.get_noerrty := @get_noerrty;
+    memory_model.set_noerrty := @set_noerrty;
   |}.
 
   Lemma is_align_wunsigned_add ptr ws i :
@@ -567,21 +548,24 @@ Module MemoryI : MemoryT.
       all: Lia.lia.
     Qed.
 
-  Lemma set_dom_mem (m:mem) (p:pointer) : set_dom m p.
-  Proof. by []. Qed.
-
   #[ global ]
   Instance M : memory CM  :=
     Memory stk_root stk_limit stack_frames alloc_stack free_stack init_mem stack_region_is_free
-      top_stack_below_root set_dom_mem.
+      top_stack_below_root.
 
   Lemma top_stackE (m: mem) :
     memory_model.top_stack m = top_stack m.
   Proof. exact: _top_stackE. Qed.
 
+  Section WRITE_MODE.
+
+  Context {sm : SemMode}.
+
+  (* The fields a write leaves alone do not depend on the mode: a write only
+     changes [data]. *)
   Lemma write_mem_invariant T (P: mem → T) :
     (∀ m p v,
-      is_alloc m p →
+      is_total || is_alloc m p →
       P {| data := Mz.set (data m) (wunsigned p) v;
            alloc := alloc m;
            stk_root := stk_root m;
@@ -599,14 +583,16 @@ Module MemoryI : MemoryT.
     by move=> ?? hrec; rewrite {2}/set; t_xrbindP => ?? /K h <- /hrec <-.
   Qed.
 
+  Lemma write_mem_stable m m' al p s (v:word s) :
+    write m al p v = ok m' -> stack_stable m m'.
+  Proof. by move => ok_m'; split => /=; exact: write_mem_invariant ok_m'. Qed.
+
+  End WRITE_MODE.
+
   Lemma top_stack_write_mem m al p s (v: word s) m' :
     write m al p v = ok m' →
     top_stack m = top_stack m'.
   Proof. by apply write_mem_invariant. Qed.
-
-  Lemma write_mem_stable m m' al p s (v:word s) :
-    write m al p v = ok m' -> stack_stable m m'.
-  Proof. by move => ok_m'; split => /=; exact: write_mem_invariant ok_m'. Qed.
 
   (** Allocation *)
   Lemma footprint_of_stack_pos (m: mem) :

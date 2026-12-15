@@ -63,7 +63,7 @@ Proof.
   move=> v1;rewrite /get_var (Hset _ Hnot) //=.
   t_xrbindP; case: wdb => /=.
   + move=> /is_defined_undef_addr [len heq] <-.
-    move: hsub (Vm.getP vm2 x2); rewrite /M.v_compat_type heq.
+    move: hsub (Vm.getP (sm := partial) vm2 x2); rewrite /M.v_compat_type heq.
     move=> /compat_atype_ctype; rewrite heq.
     move=> /compat_ctypeEl <- /compat_ctypeE /type_of_valI [a] -> /=.
     by exists (Varr a); split => //; apply: WArray.uincl_empty.

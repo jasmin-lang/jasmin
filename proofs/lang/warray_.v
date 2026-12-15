@@ -142,10 +142,10 @@ Module WArray.
     Lemma valid8_set sm m i w m' i' : set8 sm m i w = ok m' -> in_bound m' i' = in_bound m i'.
     Proof. by []. Qed.
 
-    Lemma get_noerrty m p e : get8 partial m p = Error e -> e <> ErrType.
+    Lemma get_noerrty sm m p e : get8 sm m p = Error e -> e <> ErrType.
     Proof. rewrite /get8 /assert. repeat case: ifP => _ //=; congruence. Qed.
 
-    Lemma set_noerrty m p e w : set8 partial m p w = Error e -> e <> ErrType.
+    Lemma set_noerrty sm m p e w : set8 sm m p w = Error e -> e <> ErrType.
     Proof. rewrite /set8 /assert. repeat case: ifP => _ //=; congruence. Qed.
 
     Lemma set8P m i w i' m' :
@@ -170,42 +170,20 @@ Module WArray.
     Lemma set_totalE m i w m' : set8 partial m i w = ok m' -> set8 total m i w = ok m'.
     Proof. by rewrite set8_partial set8_total; t_xrbindP => hb <-; rewrite hb. Qed.
 
-    Lemma set8P_total m i w i' m' :
-      set8 total m i w = ok m' ->
-      get8 total m' i' = if (i == i') && in_bound m i then ok w else get8 total m i'.
-    Proof.
-      rewrite set8_total => -[<-].
-      case hb : (in_bound m i); last by rewrite andbF.
-      rewrite andbT !get8_total /= Mz.setP; case: eqP => [<- | _] //.
-      by move: hb; rewrite /in_bound => ->.
-    Qed.
-
-    Lemma valid8_set_dom m i : in_bound m i -> in_bound m i.
-    Proof. by []. Qed.
-
-    Lemma set_dom_set m i w m' i' : set8 total m i w = ok m' -> in_bound m' i' = in_bound m i'.
-    Proof. by []. Qed.
-
-    (* [set_dom] is [in_bound]: a write out of bounds has no effect. *)
     Global Instance array_CM : coreMem pointer (array s) := {|
       memory_model.get := get8;
       memory_model.set := set8;
       memory_model.valid8 := in_bound;
-      memory_model.set_dom := in_bound;
+      memory_model.valid8_set := @valid8_set;
       memory_model.setP := set8P;
       memory_model.valid8P := valid8P;
       memory_model.get_valid8 := get_valid8;
-      memory_model.valid8_set := @valid8_set partial;
       memory_model.get_total_ok := get_total_ok;
       memory_model.set_total_ok := set_total_ok;
       memory_model.get_totalE := get_totalE;
       memory_model.set_totalE := set_totalE;
-      memory_model.setP_total := set8P_total;
-      memory_model.valid8_set_total := @valid8_set total;
-      memory_model.valid8_set_dom := valid8_set_dom;
-      memory_model.set_dom_set := set_dom_set;
-      memory_model.get_noerrty := get_noerrty;
-      memory_model.set_noerrty := set_noerrty;
+      memory_model.get_noerrty := @get_noerrty;
+      memory_model.set_noerrty := @set_noerrty;
     |}.
 
     Lemma is_ok_get8 m i : is_ok (get8 partial m i) = in_bound m i && is_init m i.
@@ -229,6 +207,16 @@ Module WArray.
       move=> [] ? h; split => //; apply /in_rangeP.
       move: (wsize_size_pos ws) (h 0) (h (wsize_size ws - 1)).
       by rewrite add_0 addE -!valid8_validw /array_CM /valid8 /in_bound !zify; lia.
+    Qed.
+
+    (* A read succeeds exactly when the access is valid and every cell it
+       reads is initialised. *)
+    Lemma validr_validw_init m al i ws :
+      validr m al i ws = validw m al i ws && all (is_init m) (ziota i (wsize_size ws)).
+    Proof.
+      rewrite /validr /validw (ziota_shift i) all_map -andbA.
+      f_equal; rewrite -all_predI; apply eq_all => k /=.
+      by rewrite is_ok_get8 addE.
     Qed.
 
   End CM.

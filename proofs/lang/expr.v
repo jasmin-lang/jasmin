@@ -86,6 +86,7 @@ Inductive eassert : Type :=
 Definition Plvar x : pexpr := Pvar (mk_lvar x).
 
 Definition enot e : pexpr := Papp1 Onot e.
+Definition eint_of_word sg ws e : pexpr := Papp1 (Oint_of_word sg ws) e.
 Definition eor e1 e2 : pexpr := Papp2 Oor e1 e2.
 Definition eand e1 e2 : pexpr := Papp2 Oand e1 e2.
 Definition eeq e1 e2 : pexpr := Papp2 Obeq e1 e2.
@@ -94,6 +95,22 @@ Definition eaddw w e1 e2 : pexpr := Papp2 (Oadd (Op_w w)) e1 e2.
 Definition eaddi e1 e2 : pexpr := Papp2 (Oadd Op_int) e1 e2.
 Definition esubi e1 e2 : pexpr := Papp2 (Osub Op_int) e1 e2.
 Definition elti e1 e2 : pexpr := Papp2 (Olt Cmp_int) e1 e2.
+
+(* The type of the values of an expression. *)
+Definition type_of_expr (e:pexpr) : atype :=
+  match e with
+  | Pconst _ => aint
+  | Pbool _ => abool
+  | Parr_init ws len => aarr ws len
+  | Pvar x => vtype (gv x)
+  | Pget al aa ws x e => aword ws
+  | Psub aa ws len x e => aarr ws len
+  | Pload al ws e => aword ws
+  | Papp1 o e => (type_of_op1 o).2
+  | Papp2 o e1 e2 => (type_of_op2 o).2
+  | PappN o es => (type_of_opN o).2
+  | Pif ty e1 e2 e3 => ty
+  end.
 
 Definition cf_of_condition (op : sop2) : option (combine_flags * wsize) :=
   match op with

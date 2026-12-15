@@ -74,7 +74,7 @@ Proof.
     + by move=> /write_noneP [->].
     + move=> /write_varP_arr [/=hty _ _ ->]; split => //.
       apply vm_uincl_set_l => //=.
-      have /compat_valEl := Vm.getP (evm s2) x; rewrite -hty eqxx => -[t' ->].
+      have /compat_valEl := Vm.getP (sm := partial) (evm s2) x; rewrite -hty eqxx => -[t' ->].
       by apply: WArray.uincl_empty.
     + by t_xrbindP.
     + by apply: on_arr_varP => ???; t_xrbindP.

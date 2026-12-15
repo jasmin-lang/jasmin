@@ -159,7 +159,7 @@ Opaque esem.
   + rewrite /ipre; case: ifPn => hxy.
     + exists vm1; last by constructor; econstructor.
       split; first by [].
-      have /compat_valEl := Vm.getP vm1 x.
+      have /compat_valEl := Vm.getP (sm := partial) vm1 x.
       by rewrite hty /=.
     exists (vm1.[x <- Varr (WArray.empty len)]).
     + split; last by rewrite Vm.setP_eq hty /= eqxx; eauto.

@@ -153,6 +153,18 @@ Proof.
   by move=> <-; case: v; last case; move=> > //=; eauto; rewrite undef_x_vundef; eauto.
 Qed.
 
+(* A defined value has the shape of its type. *)
+Lemma is_definedI v ty :
+  is_defined v ->
+  type_of_val v = ty ->
+  match ty with
+  | cbool => exists b, v = Vbool b
+  | cint => exists i, v = Vint i
+  | carr len => exists a : WArray.array len, v = Varr a
+  | cword ws => exists w : word ws, v = Vword w
+  end.
+Proof. by case: v => [b|i|len a|ws w|//] _ <- /=; eexists; reflexivity. Qed.
+
 Definition check_ty_val (ty:ctype) (v:value) :=
   subctype ty (type_of_val v).
 
@@ -456,6 +468,9 @@ Definition oto_val t : sem_ot t -> value :=
 Lemma type_of_oto_val t (s: sem_ot t) : type_of_val (oto_val s) = t.
 Proof. by case: t s => //= -[]. Qed.
 
+Lemma oto_val_sem_prod_id t (w : sem_t t) : oto_val (sem_prod_id w) = to_val w.
+Proof. by case: t w. Qed.
+
 Definition val_uincl (t1 t2:ctype) (v1:sem_t t1) (v2:sem_t t2) :=
   value_uincl (to_val v1) (to_val v2).
 
@@ -666,6 +681,16 @@ Proof.
   move=> ws1 w1 [_ [_ [-> _ _]]] [ws2 [-> hcmp2]].
   rewrite /truncate_val /= truncate_word_le //.
   by eexists; reflexivity.
+Qed.
+
+Lemma of_val_truncate_val t t' v v' :
+  subctype t' t -> truncate_val t v = ok v' -> of_val t' v' = of_val t' v.
+Proof.
+  move=> hsub htr.
+  have [v2 htr'] := subctype_truncate_val hsub htr.
+  have := subctype_truncate_val_idem hsub htr htr'.
+  move: htr'; rewrite /truncate_val; t_xrbindP.
+  by move=> x -> <- x' -> /to_val_inj ->.
 Qed.
 
 Lemma truncate_val_defined ty v v' : truncate_val ty v = ok v' -> is_defined v'.
