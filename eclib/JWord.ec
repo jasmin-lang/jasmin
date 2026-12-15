@@ -1814,7 +1814,7 @@ theory W8.
     let i  = shift_mask i in
     let im = im i in
     let r  = fun j => if j = 0 then cf else v.[j-1] in
-    let r  = fun j => r ((j - i) %% 9) in
+    let r  = fun j => r ((j - im) %% 9) in
     let CF = r 0 in
     let r  = init (fun j => r (j+1)) in
     let OF = if i = 1 then (ALU.SF_of r <> CF) else undefined_flag in
@@ -1824,7 +1824,7 @@ theory W8.
     let i  = shift_mask i in
     let im = im i in
     let r  = fun j => if j = 0 then cf else v.[j-1] in
-    let r  = fun j => r ((j + i) %% 9) in
+    let r  = fun j => r ((j + im) %% 9) in
     let OF = if i = 1 then ALU.SF_of  v <> cf else undefined_flag in
     let CF = r 0 in
     let r  = init (fun j => r (j+1)) in
@@ -2048,9 +2048,9 @@ abstract theory BitWordSH.
 
   op RCL_XX (v: t) (i: W8.t) (cf:bool) =
     let i  = shift_mask i in
-    let i = im i in
+    let im = im i in
     let r  = fun j => if j = 0 then cf else v.[j-1] in
-    let r  = fun j => r ((j - i) %% (size + 1)) in
+    let r  = fun j => r ((j - im) %% (size + 1)) in
     let CF = r 0 in
     let r  = init (fun j => r (j+1)) in
     let OF = if i = 1 then (ALU.SF_of r <> CF) else undefined_flag in
@@ -2058,9 +2058,9 @@ abstract theory BitWordSH.
 
   op RCR_XX (v: t) (i: W8.t) (cf:bool) =
     let i  = shift_mask i in
-    let i = im i in
+    let im = im i in
     let r  = fun j => if j = 0 then cf else v.[j-1] in
-    let r  = fun j => r ((j + i) %% (size + 1)) in
+    let r  = fun j => r ((j + im) %% (size + 1)) in
     let OF = if i = 1 then ALU.SF_of  v <> cf else undefined_flag in
     let CF = r 0 in
     let r  = init (fun j => r (j+1)) in
@@ -2070,7 +2070,7 @@ abstract theory BitWordSH.
     let OF = if i = 1 then OF else undefined_flag in
     let CF = rc in
     let SF = ALU.SF_of r in
-    let PF = lsb r in
+    let PF = undefined_flag in
     let ZF = ALU.ZF_of r in
     (OF, CF, SF, PF, ZF, r).
 
