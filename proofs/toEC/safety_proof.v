@@ -62,16 +62,7 @@ Lemma arr_get_gvar_partial {n} s x (t : WArray.array n) :
 Proof.
   rewrite /get_gvar; case: ifP => // _ hty.
   have hdef := arr_isdef s hty.
-  by rewrite /get_var /= (Vm.get_totalE hdef) hdef.
-Qed.
-
-(* A success of the partial mode is a success of the total mode. *)
-Lemma get_gvar_partialE s x v :
-  get_gvar (sm := partial) (wdb := true) gd (evm s) x = ok v ->
-  get_gvar (sm := total) (wdb := true) gd (evm s) x = ok v.
-Proof.
-  rewrite /get_gvar; case: ifP => // _; rewrite /get_var /=.
-  by case heq: is_defined => //= -[<-]; rewrite (Vm.get_totalE heq) heq.
+  by rewrite /get_var /= (vm_get_totalE hdef) hdef.
 Qed.
 
 (* ------------------------------------------------------------------------- *)
@@ -370,9 +361,9 @@ Proof using get_global_arr_init.
     + move: harr => /is_aarrP [ws [len htx]] _.
       have hdef : is_defined (evm s).[gv x].
       + by apply: (arr_isdef s (len := arr_size ws len)); rewrite htx.
-      by rewrite (Vm.get_totalE hdef) hdef /= => -[<-].
+      by rewrite (vm_get_totalE hdef) hdef /= => -[<-].
     rewrite /= /is_var_init => -[] hdef.
-    by rewrite (Vm.get_totalE hdef) hdef.
+    by rewrite (vm_get_totalE hdef) hdef.
   + move=> al aa sz x e he s v /aandsE_cat [/he{}he hsc].
     apply on_arr_gvarP => n r htx.
     move=> /(arr_get_gvar_partial htx) hgvr /=.
@@ -495,23 +486,6 @@ Proof.
   case: v => [b|z|len a|ws w|//] /= hsub _.
   1-3: by move: hsub => /subctypeE ->; eexists; rewrite /truncate_val /= ?to_arrK.
   by move: hsub => /subctypeE [ws' [-> hle]]; eexists; rewrite /truncate_val /= truncate_word_le.
-Qed.
-
-Lemma sem_pexpr_type_of gd0 s e v :
-  sem_pexpr (sm := partial) (wdb := true) gd0 s e = ok v ->
-  type_of_val v = eval_atype (type_of_expr e).
-Proof.
-  case: e => /=.
-  1-3: by move=> > [<-].
-  + by move=> x /type_of_get_gvar /eqP.
-  1-2: by move=> >; apply on_arr_gvarP; t_xrbindP => > _ _ > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ _ > _ <-.
-  + by move=> >; t_xrbindP => > _ /sem_sop1I [?] [?] [_ _ ->]; apply type_of_to_val.
-  + by move=> >; t_xrbindP => > _ > _ /sem_sop2I [?] [?] [?] [_ _ _ ->]; apply type_of_to_val.
-  + by rewrite /sem_opN => >; t_xrbindP => > _ > _ <-; apply type_of_to_val.
-  t_xrbindP => > _ _ > _ ht1 > _ ht2 <-; case: ifP => ?.
-  + by apply: truncate_val_has_type ht1.
-  by apply: truncate_val_has_type ht2.
 Qed.
 
 (* ------------------------------------------------------------------------- *)
@@ -714,7 +688,7 @@ Proof using check_dest_body get_global_arr_init.
       move=> > _ _ _ hdef; rewrite /finalize_funcall /=.
       rewrite /get_var_is (mapM_ext (f2 := fun x : var_i => get_var (sm := partial) (wdb := true) (evm s) x)).
       + by t_xrbindP => vs -> /= vs2 -> /= <-; eauto.
-      by move=> x /hdef hx; rewrite /get_var (Vm.get_totalE hx).
+      by move=> x /hdef hx; rewrite /get_var (vm_get_totalE hx).
     by move=> fr1 fr2 hfr; rewrite /= in hfr; subst fr2; rewrite -sem_post_sc.
 Qed.
 

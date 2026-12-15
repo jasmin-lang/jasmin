@@ -10,21 +10,6 @@ Context `{asmop : asmOp} {pd : PointerData} {msfsz : MSFsize}.
 Definition toec_cast_c (ec_cast_i : instr -> instr) (c : cmd) : cmd := (map ec_cast_i c).
 
 
-Definition type_of_expr (e : pexpr) : atype :=
-  match e with
-  | Pconst _            => aint
-  | Pbool _             => abool
-  | Parr_init ws len    => aarr ws len
-  | Pvar x              => vtype (gv x)
-  | Pget _ _ ws _ _     => aword ws
-  | Psub _ ws len _ _   => aarr ws len
-  | Pload _ ws _        => aword ws
-  | Papp1 o _           => (type_of_op1 o).2
-  | Papp2 o _ _         => (type_of_op2 o).2
-  | PappN o _           => (type_of_opN o).2
-  | Pif ty _ _ _        => ty
-  end.
-
 Definition cast_top (ety gty : atype) (e : pexpr) : pexpr :=
   if ety == gty then e else
   match ety, gty with

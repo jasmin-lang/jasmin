@@ -1563,10 +1563,11 @@ Lemma get_var_is_allow_undefined vm xs :
 Proof. by elim: xs => //= ?? ->. Qed.
 
 (* ------------------------------------------------------------------------- *)
-(* The total mode: an expression never evaluates to an undefined value. *)
+(* An expression read with [wdb = true] never evaluates to an undefined value,
+   in either mode. *)
 
-Lemma sem_pexpr_defined s gd e v :
-  sem_pexpr (sm := total) (wdb := true) gd s e = ok v -> is_defined v.
+Lemma sem_pexpr_defined {sm : SemMode} s gd e v :
+  sem_pexpr (wdb := true) gd s e = ok v -> is_defined v.
 Proof.
   have hto : forall t (x : sem_t t), is_defined (to_val x).
   + by move=> t x; case: t x.
@@ -1580,8 +1581,8 @@ Proof.
   by move=> > _ _ > _ /truncate_val_defined ? > _ /truncate_val_defined ? <-; case: ifP.
 Qed.
 
-Lemma sem_pexprs_defined s gd es vs :
-  sem_pexprs (sm := total) (wdb := true) gd s es = ok vs -> all is_defined vs.
+Lemma sem_pexprs_defined {sm : SemMode} s gd es vs :
+  sem_pexprs (wdb := true) gd s es = ok vs -> all is_defined vs.
 Proof.
   elim: es vs => /= [ | e es hrec] vs; t_xrbindP.
   + by move=> <-.

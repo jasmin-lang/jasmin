@@ -1,12 +1,80 @@
 (* * Semantic lemmas on the assertions of [safety_common.v].
 
-   The safety pass conjoins the assertions it generates with [aands].
-   [safe_assertP] relates a sequence of assertions run on one side to the
-   empty command on the other. *)
+   The safety passes conjoin the assertions they generate with [aands] and
+   assert the conditions of the left values of an instruction before it, which
+   [check_xs] licenses ([eq_ex_sem_aands]). [safe_assertP] relates a sequence
+   of assertions run on one side to the empty command on the other. *)
 
 From mathcomp Require Import ssreflect ssrfun ssrbool ssralg eqtype word_ssrZ.
 Require Import psem safety_common.
 Import Utf8.
+
+(* ------------------------------------------------------------------------- *)
+(* Extended types and [wint] operators                                        *)
+
+Lemma is_wi1P o :
+  match is_wi1 o with
+  | Some(s, oi) => o = Owi1 s oi
+  | None =>
+     let t := etype_of_op1 o in
+     sign_of_etype t.1 = None /\ sign_of_etype t.2 = None
+  end.
+Proof. by case: o => // -[]. Qed.
+
+Lemma is_wi2P o :
+  match is_wi2 o with
+  | Some(s, sz, oi) => o = Owi2 s sz oi
+  | None =>
+     let t := etype_of_op2 o in
+     [/\ sign_of_etype t.1.1 = None
+       , sign_of_etype t.1.2 = None
+       & sign_of_etype t.2 = None]
+  end.
+Proof.
+  case: o => //;
+  match goal with
+  | |- signedness -> _ => move=> ?
+  | |- _ => idtac
+  end; case => //=.
+Qed.
+
+Lemma esubtype_sign_of t1 t2 : esubtype t1 t2 -> sign_of_etype t2 = sign_of_etype t1.
+Proof. by case: t1 t2 => [||ws1 l1| [[]|] sz1] [||ws2 l2|[[]|] sz2]. Qed.
+
+Lemma sign_of_to_etype_None ty : sign_of_etype (to_etype None ty) = None.
+Proof. by case: ty. Qed.
+
+Lemma to_atypeK sg t : to_atype (to_etype sg t) = t.
+Proof. by case: t. Qed.
+
+Lemma to_etype_to_atype et : to_etype (sign_of_etype et) (to_atype et) = et.
+Proof. by case: et => // -[]. Qed.
+
+Lemma subtype_twint sg sz t : esubtype (twint sg sz) t -> t = twint sg sz.
+Proof. by case: t => //= -[] // ??/andP[/eqP -> /eqP ->]. Qed.
+
+Lemma eq_to_etype_eval s1 s2 ty1 ty2 :
+  to_etype s1 ty1 = to_etype s2 ty2 -> eval_atype ty1 = eval_atype ty2.
+Proof.
+  by case: ty1 ty2 => [||w1 len1|w1] [||w2 len2|w2] //= [] h1 h2; rewrite h2 ?h1.
+Qed.
+
+Lemma read_aands as_ : Sv.Equal (read_eassert (aands as_)) (read_easserts as_).
+Proof.
+  elim: as_ => //= a l hrec; rewrite read_easserts_cons -hrec => {hrec}.
+  case: l.
+  + by rewrite /= /read_easserts /=; clear; SvD.fsetdec.
+  move=> b l; move: (b::l) => {b} {}l.
+  by rewrite read_eassert_Pand.
+Qed.
+
+Lemma use_mem_aands as_ : use_mem_eassert (aands as_) = has use_mem_eassert as_.
+Proof.
+  elim: as_ => //=.
+  move=> a [ /= | a' l] hl.
+  + by rewrite orbF.
+  by move: (a'::l) hl => {a'} {}l <-.
+Qed.
 
 Section LEMMAS.
 
@@ -48,6 +116,30 @@ Proof.
   elim: as1 => /=.
   + by split => [h | []].
   by move=> a as1 hrec; rewrite !aandsE_cons hrec; tauto.
+Qed.
+
+(* ------------------------------------------------------------------------- *)
+(* The conditions of the left values                                          *)
+
+(* A conjunction of assertions reads the same in two states that agree outside
+   [W], when it reads nothing of [W], and that have the same memory unless it
+   does not use the memory. [check_xs] establishes the two side conditions for
+   the conditions attached to the left values of an instruction, which are
+   asserted before its writes. *)
+Lemma eq_ex_sem_aands gd (sc : safety_asserts) s1 s2 okmem W :
+  okmem || ~~ has use_mem_eassert sc ->
+  disjoint (read_easserts sc) W ->
+  evm s1 =[\W] evm s2 ->
+  (okmem -> emem s1 = emem s2) ->
+  sem_eassert gd s1 (aands sc) = sem_eassert gd s2 (aands sc).
+Proof.
+  rewrite -read_aands -use_mem_aands.
+  move: (aands _) => a hokm /Sv.is_empty_spec hdisj hvm hmem.
+  have ? : evm s1 =[read_eassert a] evm s2.
+  + by move=> x hx; apply hvm; SvD.fsetdec.
+  case: okmem hokm hmem => /=.
+  + by move=> _ /(_ erefl) hmem; apply: eq_on_sem_eassert.
+  by move=> huse _; apply: use_mem_eassertP_eq_on.
 Qed.
 
 (* ------------------------------------------------------------------------- *)

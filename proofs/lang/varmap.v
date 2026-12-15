@@ -460,8 +460,12 @@ Module Type VM.
   Parameter getP : forall {wsw:WithSubWord} {sm : SemMode} vm x,
     compat_val (eval_atype (vtype x)) (get vm x).
 
-  Parameter get_totalE : forall {wsw:WithSubWord} vm x,
-    is_defined (get vm x) -> get (sm := total) vm x = get vm x.
+  (* What a mode reads: the entry, or its default value when the entry is
+     undefined and the mode is total. *)
+  Parameter getE : forall {wsw:WithSubWord} {sm : SemMode} vm x,
+    get (sm := sm) vm x =
+    if is_total (SemMode := sm) && ~~ is_defined (get (sm := partial) vm x)
+    then dfl_val (eval_atype (vtype x)) else get (sm := partial) vm x.
 
   (* Every mode reads the same entry: two variable maps that agree on a
      variable in the [partial] mode agree on it in every mode. *)
@@ -525,14 +529,11 @@ Module Vm : VM.
     rewrite /get_raw; case h : Mvar.get => [ v | ] /=;[apply: prop h | apply compat_val_undef_addr].
   Qed.
 
-  End MODE.
-
-  Lemma get_totalE vm x : is_defined (get vm x) -> get (sm := total) vm x = get vm x.
-  Proof. by rewrite /get /= => ->. Qed.
-
-  Section MODE.
-
-  Context {sm : SemMode}.
+  Lemma getE vm x :
+    get (sm := sm) vm x =
+    if is_total (SemMode := sm) && ~~ is_defined (get (sm := partial) vm x)
+    then dfl_val (eval_atype (vtype x)) else get (sm := partial) vm x.
+  Proof. by rewrite /get /=. Qed.
 
   Lemma get_eq_mode vm1 vm2 x :
     get (sm := partial) vm1 x = get (sm := partial) vm2 x ->
@@ -570,6 +571,11 @@ Context {wsw: WithSubWord}.
    [partial] mode reads the entry as it has been written. *)
 Definition is_var_init (vm : Vm.t) (x : var) : bool :=
   is_defined (Vm.get (sm := partial) vm x).
+
+(* The [total] mode reads a defined entry as it has been written. *)
+Lemma vm_get_totalE vm x :
+  is_var_init vm x -> Vm.get (sm := total) vm x = Vm.get (sm := partial) vm x.
+Proof. by rewrite Vm.getE /is_var_init => ->. Qed.
 
 Lemma vm_truncate_val_get x vm :
   vm_truncate_val (eval_atype (vtype x)) vm.[x] = vm.[x].
