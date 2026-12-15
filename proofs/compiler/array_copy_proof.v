@@ -418,7 +418,7 @@ Proof using Hp rE_decl_eq.
   + move=> xs tg o es ii fi X; rewrite vars_I_opn /vars_lvals /= => freshX hsub i2.
     case heq: is_copy => [ [ws n] | ]; last first.
     + move=> [<-].
-      apply wequiv_opn_rel_uincl with checker_st_uincl_on X => //; first exact _.
+      apply wequiv_opn_rel_uincl with checker_st_uincl_on X => //.
       + by split => //; clear -hsub; SvD.fsetdec.
       by split => //; clear -hsub; SvD.fsetdec.
     t_xrbindP => -[sx sc] hgets /=.

@@ -1905,7 +1905,7 @@ Section PROOF.
       have -> : lower_i warning fv (MkI ii (Copn lvs tag op es)) = [:: MkI ii (Copn lvs tag op es)].
       + by case: (op) hdecl => // -[].
       move: hdisj; rewrite /disj_fvars /x86_lowering.disj_fvars vars_I_opn => /disjoint_union [hdisjx hdisje].
-      apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_ex fvars => //; exact: _.
+      apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_ex fvars => //.
     (* Syscall *)
     + move=> xs o es ii.
       rewrite /disj_fvars  /x86_lowering.disj_fvars vars_I_syscall => /disjoint_union [hdisjx hdisje].

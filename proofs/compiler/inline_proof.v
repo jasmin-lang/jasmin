@@ -287,8 +287,7 @@ Proof using uniq_funname inline_fd_ok rE_decl_eq.
                          (sem_fun (sem_Fun := sem_fun_rec E) p1 ev ii fn fs).
     + move=> ii fn2 fs /=; rewrite /do_inline; case: eqP => //= ?; reflexivity.
     rewrite (isem_cmd_ext h) => {h}.
-    move: s t; apply it_sem_uincl_aux => // [|?????]; last by apply: wequiv_fun_rec.
-    by apply EventRels_decl_recCall.
+    move: s t; by apply it_sem_uincl_aux => // ?????; apply: wequiv_fun_rec.
   (* Second it works for fn1 *)
   move=> ? [? ->]; subst fn1 fd1; exists fd' => //.
   have : exists2 Xc,
@@ -322,7 +321,7 @@ Proof using uniq_funname inline_fd_ok rE_decl_eq.
     by rewrite /read_rvs !read_writeE /= read_rvE; clear; SvD.fsetdec.
   + move=> xs tg o es ii X1 X2 _ [? <-].
     apply wequiv_opn_rel_uincl with checker_st_uincl_on X1 => //=;
-    first (exact _); subst X1; split => //; rewrite !read_writeE; clear; SvD.fsetdec.
+    subst X1; split => //; rewrite !read_writeE; clear; SvD.fsetdec.
   + move=> xs o es ii X1 X2 _ [? <-].
     by apply wequiv_syscall_rel_uincl with checker_st_uincl_on X1 => //=; subst X1; split => //;
       rewrite !read_writeE; clear; SvD.fsetdec.
@@ -497,7 +496,6 @@ Proof using rE_trans rE_decl_eq.
   have /(_ [::]) /= := inline_fd_consP h.
   rewrite cats0 => /(_ huniq) [_ ]; apply => fn'; rewrite (surj_prog p).
   apply it_sem_uincl_f.
-  exact: _.
 Qed.
 
 End IT.

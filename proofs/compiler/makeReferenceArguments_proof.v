@@ -480,7 +480,7 @@ Context
       move: hup hsub => /=.
       have -> : is_swap_op o = None by case: (o) hd => [[]||].
       move=> [<-]; rewrite !read_writeE => hsub.
-      apply wequiv_opn_rel_eq with checker_st_eq_on X => //; first exact _.
+      apply wequiv_opn_rel_eq with checker_st_eq_on X => //.
       1,2: by split => //; clear -hsub; SvD.fsetdec.
     + move=> xs sc es ii X c' hup hsub.
       apply wequiv_syscall_esem => s1 s2 t /st_relP [-> /= heq].

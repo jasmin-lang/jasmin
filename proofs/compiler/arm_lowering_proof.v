@@ -1699,7 +1699,7 @@ Proof using fv_correct rE_decl_eq.
     case h: lower_copn => [[[lvs' op'] es']|]; last first.
     (* FIXME: The [unshelve] prefix is not used anywhere, so maybe this can
        be written differently. *)
-    + by unshelve eapply wequiv_opn_rel_eq => //; first exact: _. 
+    + by unshelve eapply wequiv_opn_rel_eq => //.
     have hdecl := lower_copn_declneg h.
     apply (wequiv_opn_esem (sip:=sip)) => [|s0 s0' s1 hs00]; first by rewrite hdecl.
     rewrite /sem_sopn; t_xrbindP=> vs xs hsemes hexec hwrite.

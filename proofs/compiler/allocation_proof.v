@@ -530,8 +530,7 @@ Section PROOF.
     (* Opn *)
     + move=> xs t1 o es ii dead_vars r1 r2 ii2 [] // xs2 t2 o2 es2 /=.
       t_xrbindP => r1' /eqP <- hces hcxs.
-      apply wequiv_opn_rel_uincl with checker_alloc r1' => //.
-      by apply: EventRels_decl_recCall rE_decl_eq.
+      by apply wequiv_opn_rel_uincl with checker_alloc r1'.
     (* Syscall *)
     + move=> xs o es ii dead_vars r1 r2 ii2 [] // xs2 o2 es2 /=.
       t_xrbindP => r1' /eqP <- hces hcxs.

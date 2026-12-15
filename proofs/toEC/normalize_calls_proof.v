@@ -501,7 +501,6 @@ Proof using Hp rE_decl_eq.
     have hopn : wequiv_rec p' p ev ev nc_spec (st_eq_on X)
       [:: MkI ii (Copn xs tg o es)] [:: MkI ii (Copn xs tg o es)] (st_eq_on X).
     + apply wequiv_opn_rel_eq with checker_st_eq_on X => //.
-      + exact: EventRels_decl_recCall.
       + by split => //; SvD.fsetdec.
       by split; move: hsub; rewrite /vars_lvals; SvD.fsetdec.
     case: ifP => _; last by move=> [<-].

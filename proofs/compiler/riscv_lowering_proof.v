@@ -644,7 +644,7 @@ Proof using rE_decl_eq.
     (* A declassify is not lowered: the instruction is kept unchanged. *)
     have -> : lower_i (MkI ii (Copn lvs tag op es)) = [:: MkI ii (Copn lvs tag op es)].
     - by case: (op) hd => [[]||].
-    by apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq tt => //; exact _.
+    by apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq tt => //.
   (* Syscall *)
   + move=> xs o es ii.
     by apply (wequiv_syscall_rel_eq (sip:=sip)) with

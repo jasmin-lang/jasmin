@@ -744,7 +744,7 @@ Proof using Hcomp hwf rE_decl_eq.
     + by split => //=; rewrite he.
     by split => //=; rewrite hx.
   + move=> xs1 t o es1  ii i2_ /=; t_xrbindP => xs2 hxs es2 hes <-.
-     by apply wequiv_opn_rel_eq with checker_exp m; first exact _.
+     by apply wequiv_opn_rel_eq with checker_exp m.
   + move=> xs1 o es1 ii i2_ /=; t_xrbindP => xs2 hxs es2 hes <-.
     by apply wequiv_syscall_rel_eq with checker_exp m.
   + move=> e1 c1 c1' hc1 hc1' ii i2_ /=; t_xrbindP => e2 he c2 /hc1{}hc1 c2' /hc1'{}hc1' <-.

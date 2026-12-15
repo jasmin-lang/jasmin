@@ -679,7 +679,6 @@ move: c; apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) => //; rewrite /Pi_
 + move=> xs tg o es ii V O I c' _ _ /= [<- <-].
   apply wequiv_opn_rel_eq with checker_st_eq_on
     (read_es_rec (read_rvs_rec (Sv.diff O (vrvs xs)) xs) es) => //=.
-  + exact: EventRels_decl_recCall.
   + by split => //; rewrite read_esE read_rvsE; clear; SvD.fsetdec.
   by split => //; rewrite read_esE read_rvsE; clear; SvD.fsetdec.
 + move=> xs o es ii V O I c' _ _ /= [<- <-].

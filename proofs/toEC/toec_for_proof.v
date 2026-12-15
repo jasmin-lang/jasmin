@@ -209,7 +209,6 @@ Proof using Hp rE_decl_eq.
   { move=> xs t o es ii V HV i [= <-].
     rewrite vars_I_opn /vars_lvals in HV.
     apply wequiv_opn_rel_eq with checker_st_eq_on V => //.
-    - exact: EventRels_decl_recCall.
     all: by split; try done; SvD.fsetdec.
   }
   { move=> xs o es ii V HV i [= <-].

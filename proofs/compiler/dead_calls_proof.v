@@ -238,7 +238,7 @@ Section PROOF.
     + move=> > hi hc; rewrite CallsE => /def_incl_union [??].
       by apply wequiv_cons with (st_eq tt); [apply hi | apply hc].
     + by move=> > _; apply wequiv_assgn_rel_eq_R with checker_st_eq tt.
-    + by move=> > _; apply wequiv_opn_rel_eq with checker_st_eq tt => //; exact: _.
+    + by move=> > _; apply wequiv_opn_rel_eq with checker_st_eq tt => //.
     + by move=> > _; apply wequiv_syscall_rel_eq with checker_st_eq tt.
     + by move=> > _; apply wequiv_noassert.
     + move=> > hc1 hc2 ii; rewrite !CallsE => /def_incl_union [??].

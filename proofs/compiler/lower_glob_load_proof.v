@@ -236,7 +236,7 @@ Proof using glob_addr_opP ok_p' rE_decl_eq.
       + by rewrite hdecl.
       by exists (with_vm s' vm2).
     case: o hdecl hsub => // o _; rewrite !read_writeE => hsub.
-    apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_on X => //; first exact: _.
+    apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_on X => //.
     + by split => //; clear -hsub; SvD.fsetdec.
     by split => //; clear -hsub; SvD.fsetdec.
   + move=> xs sc es ii; rewrite !read_writeE => hsub.

@@ -538,13 +538,13 @@ End PROG.
 Section REFL.
 
 Context
-  (p : prog)
-  (ev: extra_val_t)
   {E E0 : Type -> Type}
   {wE : with_Error E E0}
   {sD : Declassify_subevent E0}
   {rE0 : EventRels E0}
-  {rE_decl_eq : EventRels_decl_eq rE0}.
+  {rE_decl_eq : EventRels_decl_eq rE0}
+  (p : prog)
+  (ev: extra_val_t).
 
 Lemma it_read_cP X c :
   Sv.Subset (read_c c) X ->
@@ -628,15 +628,15 @@ Qed.
 Section PROG.
 
 Context
-  (p p' : prog)
-  (ev ev' : extra_val_t)
-  (eq_globs : p_globs p = p_globs p')
   {E E0 : Type -> Type}
   {sem_F : sem_Fun E}
   {wE: with_Error E E0}
   {sD : Declassify_subevent E0}
   {rE0 : EventRels E0}
-  {rE_decl_eq : EventRels_decl_eq rE0}.
+  {rE_decl_eq : EventRels_decl_eq rE0}
+  (p p' : prog)
+  (ev ev' : extra_val_t)
+  (eq_globs : p_globs p = p_globs p').
 
 Local Notation gd := (p_globs p).
 Local Notation gd' := (p_globs p').
@@ -682,13 +682,13 @@ End PROG.
 Section REFL.
 
 Context
-  (p : prog)
-  (ev: extra_val_t)
   {E E0 : Type -> Type}
   {wE : with_Error E E0}
   {sD : Declassify_subevent E0}
   {rE0 : EventRels E0}
-  {rE_decl_eq : EventRels_decl_eq rE0}.
+  {rE_decl_eq : EventRels_decl_eq rE0}
+  (p : prog)
+  (ev: extra_val_t).
 
 Definition uincl_spec : EquivSpec :=
   {| rpreF_ := fun (fn1 fn2 : funname) (fs1 fs2 : fstate) => fn1 = fn2 /\ fs_uincl fs1 fs2
@@ -757,7 +757,7 @@ Proof using rE_decl_eq.
 apply wequiv_fun_ind => {}fn _ fs1 fs2 [<-] hu fd ->.
 exists fd => // s /(fs_uincl_initialize erefl erefl erefl erefl hu) [t] -> {}hu.
 exists t => //; exists (st_uincl tt), (st_uincl tt); split=> //.
-+ apply it_sem_uincl_aux => //; first exact: EventRels_decl_recCall.
++ apply it_sem_uincl_aux => //.
   move=> > h; exact/wequiv_fun_rec.
 exact/fs_uincl_finalize.
 Qed.
@@ -772,10 +772,6 @@ End REFL.
 
 Section REC.
 
-Context (p p':prog) (ev ev': extra_val_t).
-
-Context (eq_globs: p_globs p = p_globs p').
-
 Context
   {E E0 : Type -> Type}
   {wE: with_Error E E0}
@@ -784,12 +780,14 @@ Context
   {rE_decl_eq : EventRels_decl_eq rE0}
 .
 
+Context (p p':prog) (ev ev': extra_val_t).
+
+Context (eq_globs: p_globs p = p_globs p').
+
 Lemma it_sem_uincl_rec c :
   wequiv_rec p p' ev ev' uincl_spec (st_uincl tt) c c (st_uincl tt).
 Proof using eq_globs rE_decl_eq.
-  (* FIXME #2: Why is the instance *_recCall required here but infered automatically
-     for the proof of [wequiv_rec_st_e]? *)
-  apply it_sem_uincl_aux => //; first exact: EventRels_decl_recCall.
+  apply it_sem_uincl_aux => //.
   by move=> ii f s t hu; apply xrutt_facts.xrutt_trigger.
 Qed.
 
@@ -798,6 +796,15 @@ End REC.
 Section EQ_CMD.
 
 Section PROG.
+
+Context
+  {E E0 : Type -> Type}
+  {sem_F : sem_Fun E}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}
+.
 
 Context (p p':prog) (ev ev': extra_val_t).
 
@@ -828,15 +835,6 @@ Proof using eq_globs.
   by exists (with_vm s' vm2).
 Qed.
 #[local] Hint Resolve checker_eq_cmdP : core.
-
-Context
-  {E E0 : Type -> Type}
-  {sem_F : sem_Fun E}
-  {wE : with_Error E E0}
-  {sD : Declassify_subevent E0}
-  {rE0 : EventRels E0}
-  {rE_decl_eq : EventRels_decl_eq rE0}
-.
 
 Let Pi i :=
   forall i', eq_instr i i' ->
@@ -891,10 +889,6 @@ End PROG.
 
 Section REC.
 
-Context (p p':prog) (ev ev': extra_val_t).
-
-Context (eq_globs: p_globs p = p_globs p').
-
 Context
   {E E0 : Type -> Type}
   {wE : with_Error E E0}
@@ -903,12 +897,15 @@ Context
   {rE_decl_eq : EventRels_decl_eq rE0}
 .
 
+Context (p p':prog) (ev ev': extra_val_t).
+
+Context (eq_globs: p_globs p = p_globs p').
+
 Lemma it_eq_cmdP_rec c c' :
   eq_cmd c c' ->
   wequiv_rec p p' ev ev' uincl_spec (st_uincl tt) c c' (st_uincl tt).
 Proof using eq_globs rE_decl_eq.
-  (* Same remark as FIXME #2 *)
-  apply it_eq_cmdP_aux => //; first exact: EventRels_decl_recCall.
+  apply it_eq_cmdP_aux => //.
   by move=> ii ii' f s t hu; apply xrutt_facts.xrutt_trigger.
 Qed.
 

@@ -190,8 +190,7 @@ Proof using Hp rE_decl_eq.
     split => //; first by clear; SvD.fsetdec.
     by rewrite /read_rvs /= read_rvE; clear -hsub; SvD.fsetdec.
   + move=> xs tg o es ii _ [<-]; rewrite !read_writeE => hsub.
-    by apply wequiv_opn_rel_eq with checker_st_eq_on X => //=;
-      [exact: _ | split=> //; clear -hsub; SvD.fsetdec..].
+    by apply wequiv_opn_rel_eq with checker_st_eq_on X => //=; split=> //; clear -hsub; SvD.fsetdec.
   + move=> xs sc es ii _ [<-]; rewrite !read_writeE => hsub.
     by apply wequiv_syscall_rel_eq with checker_st_eq_on X => //=; split=> //; clear -hsub; SvD.fsetdec.
   + by move=> *; apply wequiv_noassert.

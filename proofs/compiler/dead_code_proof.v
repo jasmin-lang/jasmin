@@ -340,9 +340,6 @@ Section PROOF.
         by have [vm2 ??]:= Hopn_esem hdecl h hs hu; exists (with_vm s' vm2).
       rewrite /= hdecl orbT /= => -[hI <-].
       apply wequiv_opn_rel_uincl with checker_st_uincl_on I => //=; subst I.
-      (* FIXME: as in unrolling_proof and lower_spill_proof, this instance is
-         not inferred. *)
-      + exact: EventRels_decl_recCall.
       + by split => //; rewrite read_esE; clear; SvD.fsetdec.
       by split => //; rewrite read_esE read_rvsE; clear; SvD.fsetdec.
     + move=> /= xs o es ii I c' O [hI <-].

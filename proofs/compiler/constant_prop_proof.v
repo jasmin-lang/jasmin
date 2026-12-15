@@ -1142,9 +1142,6 @@ Local Opaque opp_word.
     rewrite (surjective_pairing (const_prop_rvs _ _ _)) /=.
     case heq : is_update_imm => [[[x b] e] | ]; last first.
     + apply wequiv_opn_rel_uincl with (ce := checker_cp) (de := m) => //.
-      (* FIXME: These two apply should not be needed *)
-      apply EventRels_decl_recCall.
-      by apply rE_decl_eq.
     have [{heq}hxs ho hes]:= is_update_immP heq.
     set Q := (cmpl_inv (const_prop_rvs None m xs).1).
     by case: b hes => hes;

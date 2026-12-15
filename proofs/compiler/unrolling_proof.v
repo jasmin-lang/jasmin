@@ -95,7 +95,6 @@ Qed.
     + by move=> > hi hc /=; surjpairing; rewrite /= -cat1s; apply wequiv_cat with (st_eq tt).
     + by move=> ????? /=; apply wequiv_assgn_rel_eq_R with checker_st_eq tt.
     + move=> ????? /=; apply wequiv_opn_rel_eq with checker_st_eq tt => //.
-      exact: EventRels_decl_recCall.
     + by move=> ???? /=; apply wequiv_syscall_rel_eq with checker_st_eq tt.
     + by move=> ?? /=; apply wequiv_noassert.
     + by move=> > ??? /=; surjpairing; apply wequiv_if_rel_eq with checker_st_eq tt tt tt.

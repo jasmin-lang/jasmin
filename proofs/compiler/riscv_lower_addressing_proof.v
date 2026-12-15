@@ -267,7 +267,7 @@ Proof using ok_p' rE_decl_eq.
       rewrite hdecl => h ?.
       by eexists; first apply h.
     move: hsub; rewrite !read_writeE => hsub.
-    apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_on X => //; first exact: _.
+    apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_on X => //.
     + by split => //; clear -hsub; SvD.fsetdec.
     by split => //; clear -hsub; SvD.fsetdec.
   + move=> xs sc es ii; rewrite !read_writeE => hsub.

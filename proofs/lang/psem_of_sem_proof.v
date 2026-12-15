@@ -249,7 +249,7 @@ Proof using rE_decl_eq.
   + by apply wequiv_nil.
   + by move=> i c; apply wequiv_cons.
   + by move=> >;apply wequiv_assgn_rel_eq_R with checker_st_eq tt.
-  + move=> ?????; apply wequiv_opn_rel_eq with checker_st_eq tt => //; exact _.
+  + move=> ?????; apply wequiv_opn_rel_eq with checker_st_eq tt => //.
   + move=> ????; apply wequiv_syscall_rel_eq_core with checker_st_eq tt => //.
     move=> [???] [???] ? [<- <- <-]; rewrite /fexec_syscall /=.
     by t_xrbindP => -[[??]?] /= /hsyscall -> [<-] /=; eauto.

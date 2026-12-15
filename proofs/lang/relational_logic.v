@@ -886,7 +886,8 @@ Notation isem_fun2 := (isem_fun (wsw:=wsw2) (dc:=dc2) (ep:=ep) (spp:=spp) (wa:=w
 Section WEQUIV_CORE.
 
 Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {rE0 : EventRels E0} { sD : Declassify_subevent E0 }.
+    {wE: with_Error E E0} {rE0 : EventRels E0} { sD : Declassify_subevent E0 }
+    {rE_decl_eq : EventRels_decl_eq rE0}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
 
@@ -2196,7 +2197,6 @@ End REL.
 Section ST_REL.
 
 Context
-  {rE_decl_eq : EventRels_decl_eq rE0}
   {D:Type}
   (R : D -> vm1_t -> vm2_t -> Prop)
   {ce : Checker_e (st_rel R)}.
