@@ -62,7 +62,7 @@ Lemma arr_get_gvar_partial {n} s x (t : WArray.array n) :
 Proof.
   rewrite /get_gvar; case: ifP => // _ hty.
   have hdef := arr_isdef s hty.
-  by rewrite /get_var /= (Vm.get_totalE hdef) hdef.
+  by rewrite /get_var /= (vm_get_totalE hdef) hdef.
 Qed.
 
 (* ------------------------------------------------------------------------- *)
@@ -361,9 +361,9 @@ Proof using get_global_arr_init.
     + move: harr => /is_aarrP [ws [len htx]] _.
       have hdef : is_defined (evm s).[gv x].
       + by apply: (arr_isdef s (len := arr_size ws len)); rewrite htx.
-      by rewrite (Vm.get_totalE hdef) hdef /= => -[<-].
+      by rewrite (vm_get_totalE hdef) hdef /= => -[<-].
     rewrite /= /is_var_init => -[] hdef.
-    by rewrite (Vm.get_totalE hdef) hdef.
+    by rewrite (vm_get_totalE hdef) hdef.
   + move=> al aa sz x e he s v /aandsE_cat [/he{}he hsc].
     apply on_arr_gvarP => n r htx.
     move=> /(arr_get_gvar_partial htx) hgvr /=.
@@ -688,7 +688,7 @@ Proof using check_dest_body get_global_arr_init.
       move=> > _ _ _ hdef; rewrite /finalize_funcall /=.
       rewrite /get_var_is (mapM_ext (f2 := fun x : var_i => get_var (sm := partial) (wdb := true) (evm s) x)).
       + by t_xrbindP => vs -> /= vs2 -> /= <-; eauto.
-      by move=> x /hdef hx; rewrite /get_var (Vm.get_totalE hx).
+      by move=> x /hdef hx; rewrite /get_var (vm_get_totalE hx).
     by move=> fr1 fr2 hfr; rewrite /= in hfr; subst fr2; rewrite -sem_post_sc.
 Qed.
 

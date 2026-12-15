@@ -496,7 +496,7 @@ Lemma get_gvar_partialE s x v :
   get_gvar (sm := total) (wdb := true) gd (evm s) x = ok v.
 Proof.
   rewrite /get_gvar; case: ifP => // _; rewrite /get_var /=.
-  by case heq: is_defined => //= -[<-]; rewrite (Vm.get_totalE heq) heq.
+  by case heq: is_defined => //= -[<-]; rewrite (vm_get_totalE heq) heq.
 Qed.
 
 Let Pe e :=
