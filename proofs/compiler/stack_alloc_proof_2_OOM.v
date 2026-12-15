@@ -8,7 +8,7 @@ From mathcomp Require Import ssralg.
 From mathcomp Require Import word_ssrZ.
 From Coq Require Import Uint63.
 Require Import psem psem_facts compiler_util.
-Require Export stack_alloc_OOM stack_alloc_proof_1_OOM.
+Require Export stack_alloc stack_alloc_proof_1_OOM.
 From Coq Require Import Utf8 Lia.
 
 Set SsrOldRewriteGoalsOrder.  (* change Set to Unset when porting the file, then remove the line when requiring MathComp >= 2.6 *)
@@ -2561,7 +2561,7 @@ Print sf_total_stack.
    within the bounds of m2 *)
 Definition alloc_ok (SP: sprog) fn m2 :=
   forall fd: _fundef extra_fun_t, get_fundef (p_funcs SP) fn = Some fd ->
-  True /\           
+ (* True /\ *)          
  (* allocatable_stack m2 (sf_total_stack fd.(f_extra)) /\ *)
   (~ is_RAnone fd.(f_extra).(sf_return_address) -> is_align (top_stack m2) fd.(f_extra).(sf_align)).
 
@@ -3917,7 +3917,7 @@ Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slot
   have halloc_ok: alloc_ok P' fn (emem s2).
   + rewrite /alloc_ok hfd2 => _ [<-] /=.      
     (*  have hsao := stack_stable_wf_sao hstable hwf_sao. *)
-    split; auto.
+  (*  split; auto. *)
   (*  + rewrite /allocatable_stack /sf_total_stack /=.
       case: is_RAnone ra_none => [//|_].
       move: hsao.(wf_sao_size); rewrite /enough_size /allocatable_stack.

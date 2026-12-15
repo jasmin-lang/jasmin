@@ -16,7 +16,8 @@ Module Import E.
 
   Definition pass : string := "stack allocation".
 
-  Definition stk_error_gen (internal:bool) (vi:var_info) msg := {|
+  Definition stk_error_gen (internal:bool) (vi:var_info) msg :
+      pp_error_loc := {|
     pel_msg := msg;
     pel_fn := None;
     pel_fi := None;
@@ -25,16 +26,16 @@ Module Import E.
     pel_pass := Some pass;
     pel_internal := internal
   |}.
-
+  
   Definition stk_error  x := stk_error_gen false (v_info x).
   Definition stk_ierror x := stk_error_gen true (v_info x).
 
   Definition stk_ierror_basic x msg :=
     stk_ierror x (pp_box [:: pp_s msg; pp_nobox [:: pp_s "("; pp_var x; pp_s ")"]]).
-
+  
   Definition stk_ierror_basic_lv x msg :=
     stk_error_gen true (var_info_of_lval x) (pp_box [:: pp_s msg; pp_nobox [:: pp_s "("; pp_lv x; pp_s ")"]]).
-
+  
   Definition stk_error_no_var_gen (internal:bool) msg := {|
     pel_msg := msg;
     pel_fn := None;
@@ -49,6 +50,21 @@ Module Import E.
   Definition stk_error_no_var s := stk_error_no_var_box (pp_s s).
   Definition stk_ierror_no_var s := stk_error_no_var_gen true (pp_s s).
 
+  (* NEW: omits the pass to signal OOM *)
+  Definition stk_oom_gen (internal:bool) msg := {|
+    pel_msg := msg;
+    pel_fn := None;
+    pel_fi := None;
+    pel_ii := None;
+    pel_vi := None;
+    pel_pass := None;
+    pel_internal := internal
+  |}.
+  
+  Definition stk_oom_box := stk_oom_gen false.
+  Definition stk_oom s := stk_oom_box (pp_s s).
+  Definition stk_ioom s := stk_oom_gen true (pp_s s).
+  
 End E.
 
 
@@ -200,7 +216,7 @@ Definition symbolic_zone := seq symbolic_slice.
 
 (* ------------------------------------------------------------------ *)
 (* Sub-region: a zone inside a region. *)
-
+(* a zone is a list of ever thinner slices *)
 Record sub_region := {
     sr_region : region;
     sr_zone  : symbolic_zone;
@@ -1474,7 +1490,7 @@ Record stk_alloc_oracle_t :=
   ; sao_ioff: Z
   ; sao_extra_size: Z
   ; sao_max_size : Z
-  ; sao_max_call_depth : Z
+  ; sao_max_call_depth : Z   (* KILLS RECURSION *)
   ; sao_params : seq (option param_info)  (* Allocation of pointer params *)
   ; sao_return : seq (option nat)         (* Where to find the param input region *)
   ; sao_slots : seq (var * wsize * Z)
@@ -1620,6 +1636,7 @@ Definition alloc_lval_call (srs:seq (option (bool * sub_region) * pexpr)) rmap (
 Definition alloc_call_res rmap srs ret_pos rs :=
   fmapM2 bad_lval_number (alloc_lval_call srs) rmap rs ret_pos.
 
+(* FUNCALL: alloc_call *)
 Definition alloc_call (sao_caller:stk_alloc_oracle_t) rmap rs fn es :=
   let sao_callee := local_alloc fn in
   Let es  := alloc_call_args rmap fn sao_callee.(sao_params) es in
@@ -1631,7 +1648,8 @@ Definition alloc_call (sao_caller:stk_alloc_oracle_t) rmap rs fn es :=
   Let _   :=
     let local_size := sao_frame_size sao_caller in
     assert_check (local_size + sao_callee.(sao_max_size) <=? sao_caller.(sao_max_size))%Z
-                 (stk_ierror_no_var "error in max size computation")
+   (stk_ioom "error in max size computation")  (* NEW: SIZE ERROR *) 
+(* (stk_ierror_no_var "error in max size computation")  (* SIZE ERROR *) *)
   in
   Let _   := assert_check (sao_callee.(sao_align) <= sao_caller.(sao_align))%CMP
                           (stk_ierror_no_var "non aligned function call")
@@ -1647,7 +1665,9 @@ Definition alloc_call (sao_caller:stk_alloc_oracle_t) rmap rs fn es :=
      xlen: Uptr
      xlen := len;
      Csyscall [::xp] (getrandom len) [::p, xlen]
-*)
+ *)
+
+(* SYSCALL: alloc_syscall *)
 Definition alloc_syscall ii rmap rs o es :=
   add_iinfo ii
   match o with
@@ -1655,10 +1675,13 @@ Definition alloc_syscall ii rmap rs o es :=
     let len := arr_size ws n in
     (* per the semantics, we have [len <= wbase Uptr], but we need [<] *)
     Let _ := assert (0 <=? len)%Z
-                    (stk_error_no_var "randombytes: the requested size is negative")
+(*                    (stk_oom "randombytes: the requested size is negative")  (* SIZE ERROR *) *)
+                    (stk_error_no_var "randombytes: the requested size is negative")  (* SIZE ERROR *) 
     in
     Let _ := assert (len <? wbase Uptr)%Z
-                    (stk_error_no_var "randombytes: the requested size is too large")
+                    (stk_oom "randombytes: the requested size is too large") (* NEW: SIZE ERROR *)
+(*    Let _ := assert (len <? wbase Uptr)%Z
+                    (stk_error_no_var "randombytes: the requested size is too large") (* SIZE ERROR *) *)
     in
     match rs, es with
     | [::Lvar x], [::Pvar xe] =>
@@ -1721,6 +1744,7 @@ Definition alloc_declassify_array rmap es :=
     else Error (stk_ierror_basic xv "register array remains")
   else Error (stk_ierror_no_var "declassify: invalid args").
 
+(* alloc_i: CALLS alloc_call, alloc_syscall *)
 Fixpoint alloc_i sao (trmap:table*region_map) (i: instr) : cexec (table * region_map * cmd) :=
   let (table, rmap) := trmap in
   let (ii, ir) := i in
@@ -1819,8 +1843,10 @@ Fixpoint alloc_i sao (trmap:table*region_map) (i: instr) : cexec (table * region
 
 End PROG.
 
+
 End LOCAL.
 
+(* INIT STACK: init_stack_layout *)
 Definition init_stack_layout (mglob : Mvar.t (Z * wsize)) sao :=
   let add (xsr: var * wsize * Z)
           (slp:  Mvar.t (Z * wsize) * Z) :=
@@ -1838,13 +1864,14 @@ Definition init_stack_layout (mglob : Mvar.t (Z * wsize)) sao :=
               ok (stack, (ofs + len)%Z)
             else Error (stk_ierror_no_var "bad stack region alignment")
           else Error (stk_ierror_no_var "bad stack alignment")
-        else Error (stk_ierror_no_var "a slot has negative size")
+        else Error (stk_ierror_no_var "a slot has negative size")    (* SIZE ERROR *)
       else Error (stk_ierror_no_var "stack region overlap") in
   Let _ := assert (0 <=? sao.(sao_ioff))%Z (stk_ierror_no_var "negative initial stack offset") in
   Let sp := foldM add (Mvar.empty _, sao.(sao_ioff)) sao.(sao_slots) in
   let '(stack, size) := sp in
   if (size <= sao.(sao_size))%CMP then ok stack
-  else Error (stk_ierror_no_var "stack size").
+  else Error (stk_ioom "stack size").  (* NEW: SIZE ERROR (MAIN?) *)
+(*  else Error (stk_ierror_no_var "stack size").  (* SIZE ERROR: MAIN SPOT *) *)
 
 Definition add_alloc globals stack (xpk:var * ptr_kind_init) (lrx: Mvar.t ptr_kind * region_map * Sv.t) :=
   let '(locals, rmap, sv) := lrx in
@@ -2004,6 +2031,7 @@ Definition init_params mglob stack disj lmap rmap sao_params params :=
 
 Definition fresh_reg := fresh_var_ident (Reg (Normal, Direct)) 0.
 
+(* MAIN: alloc_fd_aux. CALLS alloc_i, init_stack_layout *)
 Definition alloc_fd_aux P p_extra mglob (local_alloc: funname -> stk_alloc_oracle_t) sao fd : cexec _ufundef :=
   let vrip := {| vtype := aword Uptr; vname := p_extra.(sp_rip) |} in
   let vrsp := {| vtype := aword Uptr; vname := p_extra.(sp_rsp) |} in
@@ -2035,12 +2063,15 @@ Definition alloc_fd_aux P p_extra mglob (local_alloc: funname -> stk_alloc_oracl
         vnew    := sv;
       |} in
   Let _ := assert (0 <=? sao.(sao_extra_size))%Z
-                  (stk_ierror_no_var "negative extra size")
+                  (stk_ierror_no_var "negative extra size")   (* SIZE ERROR *)
   in
   Let _ :=
     let local_size := sao_frame_size sao in
     assert_check (local_size <=? sao.(sao_max_size))%Z
-                 (stk_ierror_no_var "sao_max_size too small")
+                 (stk_ioom "sao_max_size too small")     (* NEW: SIZE ERROR *)
+(*    let local_size := sao_frame_size sao in
+    assert_check (local_size <=? sao.(sao_max_size))%Z
+                 (stk_ierror_no_var "sao_max_size too small")     (* SIZE ERROR *) *)
   in
   Let: (table, rmap, body) :=
     fmapM (alloc_i pmap local_alloc P sao) (table, rmap) fd.(f_body) in
@@ -2056,6 +2087,7 @@ Definition alloc_fd_aux P p_extra mglob (local_alloc: funname -> stk_alloc_oracl
     f_res := res;
     f_extra := f_extra fd |}.
 
+(* FD: CALLS alloc_fd_aux *)
 Definition alloc_fd P p_extra mglob (local_alloc: funname -> stk_alloc_oracle_t) fn fd :=
   let: sao := local_alloc fn in
   Let fd := alloc_fd_aux P p_extra mglob local_alloc sao fd in
@@ -2137,12 +2169,12 @@ Definition init_map (l:list (var * wsize * Z)) data (gd:glob_decls) : cexec (Mva
             match assoc gd v with
             | None => Error (stk_ierror_no_var "unknown var")
             | Some gv =>
-              Let _ := assert (s == size_glob gv) (stk_ierror_no_var "bad size") in
+              Let _ := assert (s == size_glob gv) (stk_ierror_no_var "bad size") in      (* SIZE ERROR *)
               Let _ := check_glob vdata gv in
               ok (Mvar.set mvar v (p,ws), p + s, data)%Z
             end
           end end
-        else Error (stk_ierror_no_var "a global slot has negative size")
+        else Error (stk_ierror_no_var "a global slot has negative size")      (* SIZE ERROR *)
       else Error (stk_ierror_no_var "bad global alignment")
     else Error (stk_ierror_no_var "global overlap") in
   Let globals := foldM add (Mvar.empty (Z*wsize), 0%Z, data) l in
@@ -2151,6 +2183,7 @@ Definition init_map (l:list (var * wsize * Z)) data (gd:glob_decls) : cexec (Mva
                   (stk_ierror_no_var "missing globals") in
   ok mvar.
 
+(* PROG: CALLS alloc_fd  *)
 Definition alloc_prog rip rsp global_data global_alloc local_alloc (P:_uprog) : cexec _sprog :=
   Let mglob := init_map  global_alloc global_data P.(p_globs) in
   let p_extra :=  {|
