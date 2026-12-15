@@ -111,6 +111,11 @@
   processor gives 0
   ([PR 1608](https://github.com/jasmin-lang/jasmin/pull/1608)).
 
+- The EasyCrypt models of `RCL` and `RCR` compute the `OF` flag correctly.
+  `SHL`, `SHLD`, `SHR`, `SHRD` and `SAR` used to compute the `PF` flag
+  incorrectly, they now systematically set it to undefined.
+  ([PR 1712](https://github.com/jasmin-lang/jasmin/pull/1712)).
+
 # Jasmin 2026.09.0 — 2026-09-30
 
 ## New features
