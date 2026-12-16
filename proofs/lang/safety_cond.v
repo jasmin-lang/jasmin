@@ -206,19 +206,6 @@ elim: c => //=.
 by move=> o c1 ih1 c2 ih2 /andP [h1 h2]; rewrite ih1 // ih2.
 Qed.
 
-(* Truncating at [t] does not change how the value is read at a smaller type:
-   this is what makes a condition agree on the arguments and on their
-   truncation. *)
-Lemma truncate_val_to_val t (x : sem_t t) : truncate_val t (to_val x) = ok (to_val x).
-Proof. by rewrite /truncate_val of_val_to_val. Qed.
-
-Lemma of_val_subctype_ok t t' (x : sem_t t) :
-  subctype t' t -> exists y : sem_t t', of_val t' (to_val x) = ok y.
-Proof.
-move=> hsub; have [v2] := subctype_truncate_val hsub (truncate_val_to_val x).
-by rewrite /truncate_val; case hof: (of_val t' (to_val x)) => [y|e] //= _; exists y.
-Qed.
-
 (* A well-typed condition evaluates to a value on arguments of the announced
    types. *)
 Lemma safety_cond_type_ok tin (vs : values) c t :
@@ -342,6 +329,49 @@ Proof.
 move=> hb hev; rewrite /safety_cond_holds /sc_guarded /sc_or /sc_not /=.
 rewrite nth_cat ltnn subnn /=.
 by rewrite (sem_safety_cond_cat (Vbool b :: vs2) hb) hev /=.
+Qed.
+
+(* A condition guarded by the boolean argument that follows the arguments it
+   reads is well typed. *)
+Lemma safety_cond_wt_guarded tin tin' c :
+  safety_cond_wt tin c -> safety_cond_wt (tin ++ cbool :: tin') (sc_guarded (size tin) c).
+Proof.
+rewrite /safety_cond_wt /sc_guarded /sc_or /sc_not /=
+  => /eqP /safety_cond_type_cat -> /=.
+rewrite size_cat /= nth_cat ltnn subnn /=.
+by have -> : (size tin < size tin + (size tin').+1)%nat by rewrite -addn1 leq_add2l.
+Qed.
+
+Lemma safety_cond_holds_guarded_wt (ts : seq ctype) (vs0 vs2 : values) (b : bool) (c : safety_cond) :
+  List.Forall2 (fun t v => exists x : sem_t t, v = to_val x) ts vs0 ->
+  safety_cond_wt ts c ->
+  safety_cond_holds (vs0 ++ Vbool b :: vs2) (sc_guarded (size ts) c)
+  = (~~ b) || safety_cond_holds vs0 c.
+Proof.
+move=> hall hwt.
+have hsz : size ts = size vs0 by apply: Forall2_size hall.
+have [x hx] := safety_cond_type_ok hall (eqP hwt).
+have hbelow : safety_cond_below (size vs0) c.
++ by rewrite -hsz; apply: (safety_cond_type_below (eqP hwt)).
+have -> : safety_cond_holds vs0 c = x by rewrite /safety_cond_holds hx.
+by rewrite hsz; apply: (@safety_cond_holds_guarded vs0 vs2 b c x hbelow hx).
+Qed.
+
+(* The mask seen by the generic construction under a guard: everything is
+   defined when the guard is false, and the original mask otherwise. *)
+Lemma safety_cond_holds_guarded_map (ts : seq ctype) (vs0 : values) (init : seq safety_cond) (b : bool)
+    (vs2 : values) (n : nat) :
+  List.Forall2 (fun t v => exists x : sem_t t, v = to_val x) ts vs0 ->
+  all (safety_cond_wt ts) init ->
+  size init = n ->
+  map (safety_cond_holds (rcons vs0 (Vbool b) ++ vs2)) (map (sc_guarded (size ts)) init)
+  = (if b then map (safety_cond_holds vs0) init else nseq n true).
+Proof.
+move=> hall hwt <-; rewrite cat_rcons.
+elim: init hwt => [ | c init ih] /=; first by case: b.
+move=> /andP [hwc hwt].
+rewrite (safety_cond_holds_guarded_wt vs2 b hall hwc) (ih hwt) => {ih}.
+by case: b.
 Qed.
 
 (* The result of a [wint] operation fits in its type. *)

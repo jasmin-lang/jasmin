@@ -693,6 +693,18 @@ Proof.
   by move=> x -> <- x' -> /to_val_inj ->.
 Qed.
 
+(* The value of a typed data is its own truncation at its type, and can be
+   read at any smaller type. *)
+Lemma truncate_val_to_val t (x : sem_t t) : truncate_val t (to_val x) = ok (to_val x).
+Proof. by rewrite /truncate_val of_val_to_val. Qed.
+
+Lemma of_val_subctype_ok t t' (x : sem_t t) :
+  subctype t' t -> exists y : sem_t t', of_val t' (to_val x) = ok y.
+Proof.
+move=> hsub; have [v2] := subctype_truncate_val hsub (truncate_val_to_val x).
+by rewrite /truncate_val; case hof: (of_val t' (to_val x)) => [y|e] //= _; exists y.
+Qed.
+
 Lemma truncate_val_defined ty v v' : truncate_val ty v = ok v' -> is_defined v'.
 Proof. by move=> /truncate_valI; case: v'. Qed.
 
