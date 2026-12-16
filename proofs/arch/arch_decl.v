@@ -675,18 +675,6 @@ Lemma extend_size_wf ws (id_tin id_tout : list ltype) (safe init : seq safety_co
       ssrnat.eqn (size init) (size (map (extend_size ws) id_tout)) & ~~ is_ErrType err].
 Proof. by rewrite size_map. Qed.
 
-(* A transformation of the outputs that preserves the defaulting by the
-   conditions, applied after the total semantics, preserves [init_dflt]. *)
-Lemma init_dflt_aux_apply_lprod vs tin tout tout' init init'
-    (g : sem_tuple_t tout -> sem_tuple_t tout') (f : sem_prod tin (sem_tuple_t tout)) :
-  (forall vs t, dflt_mask_tuple tout (map (safety_cond_holds vs) init) t = t ->
-     dflt_mask_tuple tout' (map (safety_cond_holds vs) init') (g t) = g t) ->
-  init_dflt_aux vs tin tout init f -> init_dflt_aux vs tin tout' init' (apply_lprod g f).
-Proof.
-  move=> hg; elim: tin vs f => /= [ | t tin ih] vs f; first by apply hg.
-  by move=> h v; apply ih.
-Qed.
-
 (* [extend_tuple_t] only changes words, [dflt_mask_tuple] only booleans. *)
 Lemma extend_dflt_mask_tuple ws tout mask (t : sem_ltuple_t tout) :
   dflt_mask_tuple (map eval_ltype (map (extend_size ws) tout)) mask (extend_tuple_t ws t)
@@ -738,13 +726,13 @@ Definition extend_sem {tin tout : seq ltype} ws
 Definition extend_sem_t {tin tout : seq ltype} ws
   (f : sem_lprod tin (sem_ltuple_t tout)) :
     sem_lprod tin (sem_ltuple_t (map (extend_size ws) tout)) :=
-  apply_lprod (@extend_tuple_t ws tout) f.
+  sem_prod_app f (@extend_tuple_t ws tout).
 
 Lemma extend_size_init_dflt ws (id_tin id_tout : list ltype) init (f : sem_lprod id_tin (sem_ltuple_t id_tout)) :
   init_dflt (map eval_ltype id_tin) (map eval_ltype id_tout) init f ->
   init_dflt (map eval_ltype id_tin) (map eval_ltype (map (extend_size ws) id_tout)) init
     (extend_sem_t ws f).
-Proof. by apply: init_dflt_aux_apply_lprod => vs t h; rewrite extend_dflt_mask_tuple h. Qed.
+Proof. by apply: init_dflt_aux_sem_prod_app => vs t h; rewrite extend_dflt_mask_tuple h. Qed.
 
 Definition can_zeroextend (d:instr_desc_t) :=
   (d.(id_msb_flag) == MSB_CLEAR).
