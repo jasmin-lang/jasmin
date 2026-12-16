@@ -219,8 +219,8 @@ Existing Instance progUnit.
 
 Lemma compiler_third_part_alloc_ok entries (p p' : sprog) (fn: funname) (m: mem) :
   compiler_third_part aparams cparams entries p = ok p' →
-  alloc_ok_FULL p' fn m →
-  alloc_ok_FULL p fn m.
+  alloc_ok p' fn m →
+  alloc_ok p fn m.
 Proof using.
   rewrite /compiler_third_part; t_xrbindP=> pa ok_pa.
   move=> _ _ ok_pb pc ok_pc.
@@ -234,15 +234,20 @@ Proof using.
     (dead_code_prog_tokeep_get_fundef ok_pc get_fdb)].
   move: (alloc_pc _ get_fdc).
   have [_ _ ->]:= dead_code_fd_meta ok_fdc.
+
+  have yyy := dead_code_fd_meta ok_fda.
+
+  have xxx := [elaborate @check_fundef_meta _ _ _ _ _ _ _ _ _ (_, fda) _ _ _ ok_fdb].
+  destruct xxx as [xx1 xx2 xx3 xx4]; simpl in *.
+  rewrite <- xx3.
+  rewrite <- xx1.
+  by have [_ _ ->]:= yyy.
+Qed.
 (*  
 Check @check_fundef_meta.
   
   have [ <- <- <- ] := [elaborate @check_fundef_meta _ _ _ _ _ _ _ _ _ (_, fda) _ _ _ ok_fdb].
 *)
-  rewrite /sf_total_stack.
-  have [ <- <- <- ] := [elaborate @check_fundef_meta _ _ _ _ _ _ _ _ _ (_, fda) _ _ _ ok_fdb].
-  by have [_ _ ->]:= dead_code_fd_meta ok_fda.
-Qed.
 
 Lemma ptr_eq_wf_args glob_size gd m mi wptrs aligns va1 va2 va' :
   Forall3 (fun o v v' => o <> None -> v = v') wptrs va1 va2 ->
@@ -326,7 +331,7 @@ Definition enough_stack_space
        (0 <= asm_fd_total_stack fd <= stk_sz)%Z.
 
 
-Lemma enough_stack_space_alloc_ok
+Lemma enough_stack_space_alloc_ok_FULL
   entries (sp : sprog) (xp : asm_prog) (fn : funname) (m m' : mem) :
   compiler_back_end_to_asm aparams cparams entries sp = ok xp
   -> fn \in entries
@@ -355,6 +360,24 @@ Proof using.
   move: (wunsigned (stack_limit m)) (wunsigned (top_stack m)) (wunsigned (top_stack m')) M => L T T'.
   Lia.lia.
 Qed.
+
+Lemma enough_stack_space_alloc_ok
+  entries (sp : sprog) (xp : asm_prog) (fn : funname) (m m' : mem) :
+  compiler_back_end_to_asm aparams cparams entries sp = ok xp
+  -> fn \in entries
+  -> (wunsigned (stack_limit m) <= wunsigned (top_stack m'))%Z
+  -> enough_stack_space xp fn (top_stack m) m'
+  -> alloc_ok sp fn m.
+Proof using.
+  rewrite /compiler_back_end_to_asm /compiler_back_end.
+  t_xrbindP => ? /allMP ok_export _ lp ok_lp.
+  move=> _ zp ok_zp.
+  move=> _ tp ok_tp.
+  move=> _ <- ok_xp /InP ok_fn M S.
+  move => fd get_fd.
+  move: ok_export => /(_ _ ok_fn); rewrite get_fd => /assertP export.
+  by rewrite export.
+Qed.  
 
 (* Agreement relation between source and target memories.
    Expressed in a way that streamlines the composition of compiler-correctness theorems (front-end and back-end).
@@ -749,7 +772,7 @@ Definition front_end_pre : relPreF :=
     let: ms := fmem s in
     let: mt := fmem t in
     [/\ fn = fn'
-      , alloc_ok_FULL sp fn mt
+      , alloc_ok sp fn mt
       , wf_args_s fn ms mt args argt
       , Forall3 (value_eq_or_in_mem mt) (get_wptrs up fn) args argt
       , it_extend_mem ms mt
