@@ -770,13 +770,8 @@ Definition init_mul2 : seq safety_cond :=
   [:: IBool true; IBool true; IBool false; IBool false; IBool false;
       IBool true; IBool true].
 
-(* MUL gives [undefined_flag] to SF, PF and ZF. *)
-Lemma x86_MUL_init_dflt {sz} :
-  init_dflt (map eval_ltype (w2_ty sz sz)) (map eval_ltype (b5w2_ty sz)) init_mul2 (@x86_MUL_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_MUL_instr :=
-  mk_instr_w2_b5w2 "MUL"  x86_MUL_t init_mul2 x86_MUL_init_dflt [:: R RAX; Eu 0] [:: R RDX; R RAX] 1
+  mk_instr_w2_b5w2 "MUL"  x86_MUL_t init_mul2 (fun _ _ => erefl) [:: R RAX; Eu 0] [:: R RDX; R RAX] 1
     check_mul (prim_16_64 MUL) size_16_64 DOIT (pp_iname "mul").
 
 Definition x86_IMUL_overflow sz (hi lo: word sz) : bool :=
@@ -789,13 +784,8 @@ Definition x86_IMUL_t sz (v1 v2: word sz) : sem_ltuple_t (b5w2_ty sz) :=
   let ov := x86_IMUL_overflow hi lo in
   flags_w2 (rflags_of_mul_t ov) (:: hi & lo).
 
-(* IMUL gives [undefined_flag] to SF, PF and ZF. *)
-Lemma x86_IMUL_init_dflt {sz} :
-  init_dflt (map eval_ltype (w2_ty sz sz)) (map eval_ltype (b5w2_ty sz)) init_mul2 (@x86_IMUL_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_IMUL_instr :=
-  mk_instr_w2_b5w2 "IMUL" x86_IMUL_t init_mul2 x86_IMUL_init_dflt [:: R RAX; Eu 0] [:: R RDX; R RAX] 1
+  mk_instr_w2_b5w2 "IMUL" x86_IMUL_t init_mul2 (fun _ _ => erefl) [:: R RAX; Eu 0] [:: R RDX; R RAX] 1
     check_mul (prim_16_64 IMUL) size_16_64 DOIT (pp_iname "imul") .
 
 Definition x86_IMULt_t sz (v1 v2: word sz) : sem_ltuple_t (b5w_ty sz) :=
@@ -808,17 +798,12 @@ Definition x86_IMULt_t sz (v1 v2: word sz) : sem_ltuple_t (b5w_ty sz) :=
 Definition init_mul : seq safety_cond :=
   [:: IBool true; IBool true; IBool false; IBool false; IBool false; IBool true].
 
-(* IMUL gives [undefined_flag] to SF, PF and ZF. *)
-Lemma x86_IMULt_init_dflt {sz} :
-  init_dflt (map eval_ltype (w2_ty sz sz)) (map eval_ltype (b5w_ty sz)) init_mul (@x86_IMULt_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_IMULr_instr             :=
-  mk_instr_w2_b5w_010 "IMULr" x86_IMULt_t init_mul x86_IMULt_init_dflt
+  mk_instr_w2_b5w_010 "IMULr" x86_IMULt_t init_mul (fun _ _ => erefl)
     (fun _ => [::r_rm]) (prim_16_64 IMULr) size_16_64 DOIT (pp_iname "imul").
 
 Definition Ox86_IMULri_instr :=
-  mk_instr_w2_b5w "IMULri" x86_IMULt_t init_mul x86_IMULt_init_dflt [:: Eu 1; Eu 2] [:: Eu 0] 3
+  mk_instr_w2_b5w "IMULri" x86_IMULt_t init_mul (fun _ _ => erefl) [:: Eu 1; Eu 2] [:: Eu 0] 3
   (fun sz => [:: [::r; rm; i (max_32 sz)]]) (prim_16_64 IMULri) size_16_64 DOIT (pp_iname "imul").
 
 Definition x86_DIV_t sz (hi lo dv: word sz) : sem_ltuple_t (b5w2_ty sz) :=
@@ -844,13 +829,8 @@ Proof.
   by rewrite /= andbT h.
 Qed.
 
-(* DIV gives [undefined_flag] to the five flags. *)
-Lemma x86_DIV_init_dflt {sz} :
-  init_dflt (map eval_ltype (w3_ty sz)) (map eval_ltype (b5w2_ty sz)) init_div (@x86_DIV_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_DIV_instr :=
-  mk_instr_division Unsigned "DIV" x86_DIV_t init_div x86_DIV_init_dflt check_mul (prim_16_64 DIV) size_16_64 NOT_DOIT (pp_iname "div")
+  mk_instr_division Unsigned "DIV" x86_DIV_t init_div (fun _ _ _ => erefl) check_mul (prim_16_64 DIV) size_16_64 NOT_DOIT (pp_iname "div")
     (fun sz => x86_division_wf sz Unsigned).
 
 Definition x86_IDIV_t sz (hi lo dv: word sz) : sem_ltuple_t (b5w2_ty sz) :=
@@ -860,13 +840,8 @@ Definition x86_IDIV_t sz (hi lo dv: word sz) : sem_ltuple_t (b5w2_ty sz) :=
   let r  := (Z.rem  dd dv)%Z in
   flags_w2 rflags_of_div_t (:: (wrepr sz q) & (wrepr sz r)).
 
-(* IDIV gives [undefined_flag] to the five flags. *)
-Lemma x86_IDIV_init_dflt {sz} :
-  init_dflt (map eval_ltype (w3_ty sz)) (map eval_ltype (b5w2_ty sz)) init_div (@x86_IDIV_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_IDIV_instr :=
-  mk_instr_division Signed "IDIV" x86_IDIV_t init_div x86_IDIV_init_dflt check_mul (prim_16_64 IDIV) size_16_64 NOT_DOIT (pp_iname "idiv")
+  mk_instr_division Signed "IDIV" x86_IDIV_t init_div (fun _ _ _ => erefl) check_mul (prim_16_64 IDIV) size_16_64 NOT_DOIT (pp_iname "idiv")
     (fun sz => x86_division_wf sz Signed).
 
 Definition x86_CQO sz (w:word sz) : word sz :=
@@ -966,26 +941,16 @@ Definition x86_LZCNT_t sz (w: word sz) : sem_ltuple_t (b5w_ty sz) :=
 Definition init_cnt : seq safety_cond :=
   [:: IBool false; IBool true; IBool false; IBool false; IBool true; IBool true].
 
-(* LZCNT gives [undefined_flag] to OF, SF and PF. *)
-Lemma x86_LZCNT_init_dflt {sz} :
-  init_dflt (map eval_ltype (w_ty sz)) (map eval_ltype (b5w_ty sz)) init_cnt (@x86_LZCNT_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_LZCNT_instr               :=
-  mk_instr_w_b5w "LZCNT" x86_LZCNT_t init_cnt x86_LZCNT_init_dflt [:: Eu 1] [:: Eu 0] 2 (fun _ => [::r_rm]) (prim_16_64 LZCNT) size_16_64 NOT_DOIT (pp_iname "lzcnt").
+  mk_instr_w_b5w "LZCNT" x86_LZCNT_t init_cnt (fun _ => erefl) [:: Eu 1] [:: Eu 0] 2 (fun _ => [::r_rm]) (prim_16_64 LZCNT) size_16_64 NOT_DOIT (pp_iname "lzcnt").
 
 Definition x86_TZCNT_t sz (w: word sz) : sem_ltuple_t (b5w_ty sz) :=
   let v := trailing_zero w in
   flags_w
     ((:: undefined_flag, ZF_of_word w, undefined_flag, undefined_flag & ZF_of_word v) : sem_ltuple_t b5_ty) v.
 
-(* TZCNT gives [undefined_flag] to OF, SF and PF. *)
-Lemma x86_TZCNT_init_dflt {sz} :
-  init_dflt (map eval_ltype (w_ty sz)) (map eval_ltype (b5w_ty sz)) init_cnt (@x86_TZCNT_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_TZCNT_instr               :=
-  mk_instr_w_b5w "TZCNT" x86_TZCNT_t init_cnt x86_TZCNT_init_dflt [:: Eu 1] [:: Eu 0] 2 (fun _ => [::r_rm]) (prim_16_64 TZCNT) size_16_64 NOT_DOIT (pp_iname "tzcnt").
+  mk_instr_w_b5w "TZCNT" x86_TZCNT_t init_cnt (fun _ => erefl) [:: Eu 1] [:: Eu 0] 2 (fun _ => [::r_rm]) (prim_16_64 TZCNT) size_16_64 NOT_DOIT (pp_iname "tzcnt").
 
 Definition x86_BSR_t sz (w: word sz) : sem_ltuple_t (b5w_ty sz) :=
   flags_w ((:: undefined_flag, undefined_flag, undefined_flag, undefined_flag & false) : sem_ltuple_t b5_ty)
@@ -1003,11 +968,6 @@ Lemma x86_BSR_wf sz :
     & ~~ is_ErrType ErrArith].
 Proof. by rewrite /= safety_cond_wt_not_zero. Qed.
 
-(* BSR gives [undefined_flag] to OF, CF, SF and PF. *)
-Lemma x86_BSR_init_dflt {sz} :
-  init_dflt (map eval_ltype [:: lword sz]) (map eval_ltype (b5w_ty sz)) init_bsr (@x86_BSR_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_BSR_instr :=
   (fun sz =>
      mk_instr
@@ -1017,7 +977,7 @@ Definition Ox86_BSR_instr :=
        (@x86_BSR_t sz) init_bsr
        [:: r_rm ] 2
        [:: sc_not_zero sz 0 ] ErrArith (size_16_64 sz) NOT_DOIT
-       (pp_iname "bsr" sz) (x86_BSR_wf sz) x86_BSR_init_dflt
+       (pp_iname "bsr" sz) (x86_BSR_wf sz) (fun _ => erefl)
 
   , ("BSR"%string, prim_16_64 BSR)).
 
@@ -1042,14 +1002,9 @@ Definition x86_BT_t sz (x y: word sz) : sem_ltuple_t b4_ty :=
 Definition init_bt : seq safety_cond :=
   [:: IBool false; IBool true; IBool false; IBool false].
 
-(* BT gives [undefined_flag] to OF, SF and PF. *)
-Lemma x86_BT_init_dflt {sz} :
-  init_dflt (map eval_ltype (w2_ty sz sz)) (map eval_ltype b4_ty) init_bt (@x86_BT_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_BT_instr :=
   mk_instr_w2_b4
-    "BT" x86_BT_t init_bt x86_BT_init_dflt
+    "BT" x86_BT_t init_bt (fun _ _ => erefl)
     [:: Eu 0; Eu 1] implicit_OF_CF_SF_PF 2
     check_bt (prim_16_64 BT) size_16_64 DOIT (pp_iname "bt").
 
@@ -1118,13 +1073,8 @@ Definition x86_ANDN_t sz (v1 v2: word sz) : sem_ltuple_t (b5w_ty sz) :=
 Definition init_andn : seq safety_cond :=
   [:: IBool true; IBool true; IBool true; IBool false; IBool true; IBool true].
 
-(* ANDN gives [undefined_flag] to PF. *)
-Lemma x86_ANDN_init_dflt {sz} :
-  init_dflt (map eval_ltype (w2_ty sz sz)) (map eval_ltype (b5w_ty sz)) init_andn (@x86_ANDN_t sz).
-Proof. by []. Qed.
-
 Definition Ox86_ANDN_instr              :=
-  mk_instr_w2_b5w "ANDN" x86_ANDN_t init_andn x86_ANDN_init_dflt [:: Eu 1; Eu 2] [:: Eu 0] 3
+  mk_instr_w2_b5w "ANDN" x86_ANDN_t init_andn (fun _ _ => erefl) [:: Eu 1; Eu 2] [:: Eu 0] 3
   check_andn (prim_32_64 ANDN) size_32_64 DOIT (pp_iname "andn").
 
 Definition x86_NOT sz (v: word sz)  : tpl (w_ty sz) := wnot v.
@@ -1501,16 +1451,11 @@ Definition x86_BTX_t op sz (x y: word sz) : sem_ltuple_t (b4w_ty sz) :=
 Definition init_btx : seq safety_cond :=
   [:: IBool false; IBool true; IBool false; IBool false; IBool true].
 
-(* BTR and BTS give [undefined_flag] to OF, SF and PF. *)
-Lemma x86_BTX_init_dflt op {sz} :
-  init_dflt (map eval_ltype (w2_ty sz sz)) (map eval_ltype (b4w_ty sz)) init_btx (@x86_BTX_t op sz).
-Proof. by []. Qed.
-
 Definition Ox86_BTR_instr :=
-  mk_instr_w2_b4w "BTR" (x86_BTX_t wandn) init_btx (x86_BTX_init_dflt wandn) implicit_OF_CF_SF_PF check_bt (prim_16_64 BTR) size_16_64 DOIT (pp_iname "btr").
+  mk_instr_w2_b4w "BTR" (x86_BTX_t wandn) init_btx (fun _ _ => erefl) implicit_OF_CF_SF_PF check_bt (prim_16_64 BTR) size_16_64 DOIT (pp_iname "btr").
 
 Definition Ox86_BTS_instr :=
-  mk_instr_w2_b4w "BTS" (x86_BTX_t (@wor)) init_btx (x86_BTX_init_dflt (@wor)) implicit_OF_CF_SF_PF check_bt (prim_16_64 BTS) size_16_64 DOIT (pp_iname "bts").
+  mk_instr_w2_b4w "BTS" (x86_BTX_t (@wor)) init_btx (fun _ _ => erefl) implicit_OF_CF_SF_PF check_bt (prim_16_64 BTS) size_16_64 DOIT (pp_iname "bts").
 
 Definition x86_PEXT sz (v1 v2: word sz): tpl (w_ty sz) :=
   @pextr sz v1 v2.
