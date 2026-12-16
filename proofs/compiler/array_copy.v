@@ -19,7 +19,7 @@ Module Import E.
   Definition error := pp_internal_error_s pass "fresh variables are not fresh ...".
 
   Definition no_destination (ii : instr_info) := {|
-    pel_msg := pp_s "the destination of copy cannot be _";
+    pel_msg := compiler_util.pp_s "the destination of copy cannot be _";
     pel_fn := None;
     pel_fi := None;
     pel_ii := Some ii;
