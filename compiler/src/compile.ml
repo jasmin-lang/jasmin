@@ -4,7 +4,7 @@ open Glob_options
 
 let preprocess pd msfsize asmOp p =
   let p =
-    p |> Subst.remove_params |> Insert_copy_and_fix_length.doit pd
+    p |> Subst.remove_params |> Insert_copy_and_fix_length.doit pd msfsize asmOp
   in
   Typing.check_prog pd msfsize asmOp p;
   p
