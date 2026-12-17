@@ -4011,6 +4011,9 @@ End CMD.
 
 (**** MORE FROM HERE (wiequiv_f) *************************)
 
+
+(* NOTICE: used in memory_model.v, as sufficient condition for
+   alloc_stack to be ok. (not used here) *)
 Definition alloc_stack_ok_cond m ws sz ioff sz' : bool := 
   let: old_size := wunsigned (stack_root m) - wunsigned (top_stack m) in
   let: max_size := wunsigned (stack_root m) - wunsigned (stack_limit m) in
@@ -4021,17 +4024,34 @@ Definition alloc_stack_ok_cond m ws sz ioff sz' : bool :=
   else sz + sz' + wsize_size ws - 1 <=? available (* loose bound, exact behavior is under-specified *)
   ].
 
-Definition alloc_stack_core fn m2 : exec mem :=
-      alloc_stack m2 (sao_align (local_alloc fn))
-        (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
-        (sao_extra_size (local_alloc fn)).
+Print initialize_funcall.
+Print init_state.
+Locate init_state.
+Print Instances semCallParams.
+Print sCP_stack.
+Print init_stk_state.
+Locate init_stk_state.
+Print Typeclasses.
 
+
+(* HERE not used: used in the strong lemma, where it is proved using
+   Memory.stack_alloc_complete, in the definition of the
+   'init-state' (stack_alloc_proof_2.v, line ca 3980). *)
 Definition alloc_stack_is_ok fn m2 : Prop :=
   exists m2',
       alloc_stack m2 (sao_align (local_alloc fn))
         (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
         (sao_extra_size (local_alloc fn)) = ok m2'.
 
+(* HERE: used as discriminating condition on stack frame allocation.
+   this comes from what is the 'init_state' computation in the strong
+   lemma. Notice: alloc_stack is used in init_stk_state, and this is
+   used to define init_state in the semCallParams instance
+   (sCP_stack). *)
+Definition alloc_stack_core fn m2 : exec mem :=
+      alloc_stack m2 (sao_align (local_alloc fn))
+        (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
+        (sao_extra_size (local_alloc fn)).
 
 Lemma it_check_cP fn : wiequiv_f P P' tt rip (rpreF (eS:=sa_spec)) fn fn (rpostF (eS:=sa_spec)).
 Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP Halloc_fd rip_rsp_neq.
@@ -4051,7 +4071,7 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
 
     destruct (mapM2 _ _ _) as [ll0 | e1 ]; simpl.
     
-    { rewrite Let_Let; simpl.
+    { rewrite Let_Let; simpl.      
       destruct Memory.M; simpl in *.
 
       have XX: alloc_stack m2
