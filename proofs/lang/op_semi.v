@@ -19,43 +19,43 @@ Local Open Scope seq_scope.
 (* -------------------------------------------------------------------- *)
 (* ** The conditions of the operators                                    *)
 
-Definition wiop1_safe (sg : signedness) (o : wiop1) : seq safety_cond :=
+Definition wiop1_safe (sg : signedness) (o : wiop1) : seq safety_assert :=
   match o with
-  | WIwint_of_int sz => [:: sc_wi_range sg sz (IVar 0)]
+  | WIwint_of_int sz => [:: ICond (sc_wi_range sg sz (IVar 0))]
   | WIneg sz =>
-      signed [:: sc_eqi (sc_toint sg sz 0) (IConst 0)]
-             [:: sc_neqi (sc_toint sg sz 0) (IConst (wmin_signed sz))]
+      signed [:: ICond (sc_eqi (sc_toint sg sz 0) (IConst 0))]
+             [:: ICond (sc_neqi (sc_toint sg sz 0) (IConst (wmin_signed sz)))]
              sg
   | WIint_of_wint _ | WIword_of_wint _ | WIwint_of_word _ | WIwint_ext _ _ => [::]
   end.
 
-Definition op1_safe (o : sop1) : seq safety_cond :=
+Definition op1_safe (o : sop1) : seq safety_assert :=
   match o with
   | Owi1 sg o => wiop1_safe sg o
   | _ => [::]
   end.
 
-Definition wiop2_safe (sg : signedness) (sz : wsize) (o : wiop2) : seq safety_cond :=
+Definition wiop2_safe (sg : signedness) (sz : wsize) (o : wiop2) : seq safety_assert :=
   match o with
-  | WIadd => [:: sc_wi_range sg sz (sc_addi (sc_toint sg sz 0) (sc_toint sg sz 1))]
-  | WImul => [:: sc_wi_range sg sz (sc_muli (sc_toint sg sz 0) (sc_toint sg sz 1))]
+  | WIadd => [:: ICond (sc_wi_range sg sz (sc_addi (sc_toint sg sz 0) (sc_toint sg sz 1)))]
+  | WImul => [:: ICond (sc_wi_range sg sz (sc_muli (sc_toint sg sz 0) (sc_toint sg sz 1)))]
   | WIsub =>
-      [:: sc_wi_range sg sz
-            (IOp2 (Osub Op_int) (sc_toint sg sz 0) (sc_toint sg sz 1))]
+      [:: ICond (sc_wi_range sg sz
+                   (IOp2 (Osub Op_int) (sc_toint sg sz 0) (sc_toint sg sz 1)))]
   | WIdiv | WImod => sc_divmod sg sz 0 1
   | WImax | WImin => [::]
   | WIshl =>
-      [:: sc_wi_range sg sz
-            (IOp2 (Olsl Op_int) (sc_toint sg sz 0) (sc_toint Unsigned U8 1))]
+      [:: ICond (sc_wi_range sg sz
+                   (IOp2 (Olsl Op_int) (sc_toint sg sz 0) (sc_toint Unsigned U8 1)))]
   | WIshr => [::]
   | WIeq | WIneq | WIlt | WIle | WIgt | WIge => [::]
   end.
 
-Definition op2_safe (o : sop2) : seq safety_cond :=
+Definition op2_safe (o : sop2) : seq safety_assert :=
   match o with
   | Odiv sg (Op_w sz) | Omod sg (Op_w sz) => sc_divmod sg sz 0 1
   | Owi2 sg sz o => wiop2_safe sg sz o
   | _ => [::]
   end.
 
-Definition opN_safe (o : opN) : seq safety_cond := [::].
+Definition opN_safe (o : opN) : seq safety_assert := [::].

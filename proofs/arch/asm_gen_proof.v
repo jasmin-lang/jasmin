@@ -828,7 +828,7 @@ Proof.
    Hargs Hdest vt happ Hm'.
   rewrite /id_semi /=.
   case/andP: heqsz => /eqP hsin /eqP hsout.
-  move: happ; move: (mk_semi id_safe id_err id_init id_semi_total) => id_semi happ.
+  move: happ; move: (mk_semi (map ICond id_safe) id_err id_init id_semi_total) => id_semi happ.
   clear id_semi_total id_wf id_init.
   elim: id_in id_tin hsin id_semi args xs Hargs happ Hxs; rewrite /sem_prod.
   + move=> [] //= _ id_semi [|a1 args] [|v1 vs] //= _ -> _ /=.

@@ -41,22 +41,22 @@ Proof. by []. Qed.
 
 Lemma op1_safe_ok (o : sop1) :
   let t := type_of_op1 o in
-  all (safety_cond_wt [:: eval_atype t.1]) (op1_safe o).
+  all (safety_assert_wt [:: eval_atype t.1]) (op1_safe o).
 Proof.
 case: o => //= sg o; case: o => //= sz; case: sg => //=.
-all: by rewrite /safety_cond_wt /sc_neqi /sc_eqi /sc_toint /= cmp_le_refl.
+all: by rewrite /safety_assert_wt /sc_neqi /sc_eqi /sc_toint /= cmp_le_refl.
 Qed.
 
 Lemma op2_safe_ok (o : sop2) :
   let t := type_of_op2 o in
-  all (safety_cond_wt [:: eval_atype t.1.1; eval_atype t.1.2]) (op2_safe o).
+  all (safety_assert_wt [:: eval_atype t.1.1; eval_atype t.1.2]) (op2_safe o).
 Proof.
 case: o => //= [sg [|sz] | sg [|sz] | sg sz o] //=.
 1-2: by case: sg => //=;
-  rewrite /safety_cond_wt /sc_not_zero /sc_not /sc_and /sc_eqi /sc_neqi /sc_toint /=
+  rewrite /safety_assert_wt /sc_not_zero /sc_not /sc_and /sc_eqi /sc_neqi /sc_toint /=
           !cmp_le_refl.
 case: o => //=; case: sg => //=.
-all: by rewrite /safety_cond_wt /sc_in_range /sc_and /sc_lei /sc_addi /sc_muli
+all: by rewrite /safety_assert_wt /sc_in_range /sc_and /sc_lei /sc_addi /sc_muli
                 /sc_not_zero /sc_not /sc_eqi /sc_neqi /sc_toint /= !cmp_le_refl.
 Qed.
 
@@ -65,22 +65,22 @@ Qed.
 
 Lemma sem_sop1_typed_safeE {sm : SemMode} (o : sop1) (v1 : value) x1 :
   of_val (eval_atype (type_of_op1 o).1) v1 = ok x1 ->
-  all (safety_cond_holds [:: v1]) (op1_safe o) ->
+  all (safety_assert_holds [:: v1]) (op1_safe o) ->
   sem_sop1_typed o x1 = ok (sem_sop1_total o x1).
 Proof.
 move=> hof hall.
 have htr : mapM2 ErrType truncate_val [:: eval_atype (type_of_op1 o).1] [:: v1]
              = ok [:: to_val x1].
 + by rewrite /= /truncate_val hof.
-have {}hall : all (safety_cond_holds [:: to_val x1]) (op1_safe o).
-+ by rewrite (all_safety_cond_holds_truncate htr (op1_safe_ok o)).
+have {}hall : all (safety_assert_holds [:: to_val x1]) (op1_safe o).
++ by rewrite (all_safety_assert_holds_truncate htr (op1_safe_ok o)).
 by rewrite /sem_sop1_typed mk_sem_op1E (check_safe_ok ErrArith hall).
 Qed.
 
 Lemma sem_sop2_typed_safeE {sm : SemMode} (o : sop2) (v1 v2 : value) x1 x2 :
   of_val (eval_atype (type_of_op2 o).1.1) v1 = ok x1 ->
   of_val (eval_atype (type_of_op2 o).1.2) v2 = ok x2 ->
-  all (safety_cond_holds [:: v1; v2]) (op2_safe o) ->
+  all (safety_assert_holds [:: v1; v2]) (op2_safe o) ->
   sem_sop2_typed o x1 x2 = ok (sem_sop2_total o x1 x2).
 Proof.
 move=> hof1 hof2 hall.
@@ -88,8 +88,8 @@ have htr : mapM2 ErrType truncate_val
              [:: eval_atype (type_of_op2 o).1.1; eval_atype (type_of_op2 o).1.2]
              [:: v1; v2] = ok [:: to_val x1; to_val x2].
 + by rewrite /= /truncate_val hof1 /= hof2.
-have {}hall : all (safety_cond_holds [:: to_val x1; to_val x2]) (op2_safe o).
-+ by rewrite (all_safety_cond_holds_truncate htr (op2_safe_ok o)).
+have {}hall : all (safety_assert_holds [:: to_val x1; to_val x2]) (op2_safe o).
++ by rewrite (all_safety_assert_holds_truncate htr (op2_safe_ok o)).
 by rewrite /sem_sop2_typed mk_sem_op2E (check_safe_ok ErrArith hall).
 Qed.
 
@@ -104,9 +104,10 @@ Lemma divmod_eq sz sg T (r : T) (w1 w2 : word sz) :
    then Error ErrArith else ok r).
 Proof.
 rewrite /check_safe /sc_divmod /=.
-rewrite (safety_cond_holds_not_zero (vs := [:: Vword w1; Vword w2]) (k:=1) erefl).
+rewrite safety_assert_holdsE
+        (safety_cond_holds_not_zero (vs := [:: Vword w1; Vword w2]) (k:=1) erefl).
 case: sg => /=; last by rewrite andbT; case: (w2 == 0%w).
-rewrite /safety_cond_holds /sc_not /sc_and /sc_eqi /sc_toint /= !truncate_word_u /= andbT.
+rewrite /safety_assert_holds /sc_not /sc_and /sc_eqi /sc_toint /= !truncate_word_u /= andbT.
 have -> : (wsigned w1 =? wmin_signed sz)%Z = (wsigned w1 == wmin_signed sz) by [].
 have -> : (wsigned w2 =? -1)%Z = (w2 == (-1)%R).
 + by rewrite -{1}(wsignedN1 sz) (int_of_word_eqb Signed w2 (-1)%R).

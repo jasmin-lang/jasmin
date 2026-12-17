@@ -34,10 +34,16 @@ Inductive safety_cond :=
   | IConst of Z
   | IVar of nat
   | IOp1 of sop1 & safety_cond
-  | IOp2 of sop2 & safety_cond & safety_cond
-  (* The predicates of the safety conditions ([opN_safety]) all take three
-     arguments, so they need no list and no nested inductive. *)
+  | IOp2 of sop2 & safety_cond & safety_cond.
+
+(* An assertion is a condition, or a predicate of the safety conditions
+   ([opN_safety]) on expressions. The predicates all take three arguments, so
+   they need no list. *)
+Variant safety_assert :=
+  | ICond of safety_cond
   | IOpN_safety of opN_safety & safety_cond & safety_cond & safety_cond.
+
+Coercion ICond : safety_cond >-> safety_assert.
 
 (* The interpretation goes through the *total* semantics of the operators, so
    that it does not depend on [sem_sop1_typed]/[sem_sop2_typed] failing. *)
@@ -56,6 +62,11 @@ Fixpoint sem_safety_cond (vs : values) (c : safety_cond) : exec value :=
     Let x1 := of_val _ v1 in
     Let x2 := of_val _ v2 in
     ok (to_val (sem_sop2_total o x1 x2))
+  end.
+
+Definition sem_safety_assert (vs : values) (c : safety_assert) : exec value :=
+  match c with
+  | ICond c => sem_safety_cond vs c
   | IOpN_safety o c1 c2 c3 =>
     Let v1 := sem_safety_cond vs c1 in
     Let v2 := sem_safety_cond vs c2 in
@@ -68,6 +79,14 @@ Fixpoint sem_safety_cond (vs : values) (c : safety_cond) : exec value :=
    interpretation is an error) counts as false. *)
 Definition safety_cond_holds (vs : values) (c : safety_cond) : bool :=
   if sem_safety_cond vs c is Ok (Vbool b) then b else false.
+
+Definition safety_assert_holds (vs : values) (a : safety_assert) : bool :=
+  if sem_safety_assert vs a is Ok (Vbool b) then b else false.
+
+(* On a condition, the two levels agree. *)
+Lemma safety_assert_holdsE vs (c : safety_cond) :
+  safety_assert_holds vs c = safety_cond_holds vs c.
+Proof. by []. Qed.
 
 (* -------------------------------------------------------------------- *)
 (* ** Typing                                                             *)
@@ -94,6 +113,11 @@ Fixpoint safety_cond_type (tin : seq ctype) (c : safety_cond) : option ctype :=
         then Some (eval_atype t.2) else None
       else None
     else None
+  end.
+
+Definition safety_assert_type (tin : seq ctype) (c : safety_assert) : option ctype :=
+  match c with
+  | ICond c => safety_cond_type tin c
   | IOpN_safety o c1 c2 c3 =>
     if safety_cond_type tin c1 is Some t1 then
       if safety_cond_type tin c2 is Some t2 then
@@ -109,6 +133,12 @@ Fixpoint safety_cond_type (tin : seq ctype) (c : safety_cond) : option ctype :=
 Definition safety_cond_wt (tin : seq ctype) (c : safety_cond) : bool :=
   safety_cond_type tin c == Some cbool.
 
+Definition safety_assert_wt (tin : seq ctype) (c : safety_assert) : bool :=
+  safety_assert_type tin c == Some cbool.
+
+Lemma safety_assert_wtE tin (c : safety_cond) : safety_assert_wt tin c = safety_cond_wt tin c.
+Proof. by []. Qed.
+
 (* The variables of a condition are among the first [n] arguments. *)
 Fixpoint safety_cond_below (n : nat) (c : safety_cond) : bool :=
   match c with
@@ -116,6 +146,11 @@ Fixpoint safety_cond_below (n : nat) (c : safety_cond) : bool :=
   | IVar k => (k < n)%nat
   | IOp1 _ c => safety_cond_below n c
   | IOp2 _ c1 c2 => safety_cond_below n c1 && safety_cond_below n c2
+  end.
+
+Definition safety_assert_below (n : nat) (c : safety_assert) : bool :=
+  match c with
+  | ICond c => safety_cond_below n c
   | IOpN_safety _ c1 c2 c3 =>
     [&& safety_cond_below n c1, safety_cond_below n c2 & safety_cond_below n c3]
   end.
@@ -131,15 +166,11 @@ elim: c t => //=.
   by rewrite nth_cat hk size_cat (ltn_addr _ hk).
 + move=> o c ih t; case heq: (safety_cond_type tin c) => [t1|] //=; case: ifP => // hsub [<-].
   by rewrite (ih _ heq) /= hsub.
-+ move=> o c1 ih1 c2 ih2 t.
-  case heq1: (safety_cond_type tin c1) => [t1|] //=; case heq2: (safety_cond_type tin c2) => [t2|] //=.
-  case: ifP => // hsub [<-].
-  by rewrite (ih1 _ heq1) (ih2 _ heq2) /= hsub.
-move=> o c1 ih1 c2 ih2 c3 ih3 t.
-case heq1: (safety_cond_type tin c1) => [t1|] //=; case heq2: (safety_cond_type tin c2) => [t2|] //=.
-case heq3: (safety_cond_type tin c3) => [t3|] //=.
+move=> o c1 ih1 c2 ih2 t.
+case heq1: (safety_cond_type tin c1) => [t1|] //=.
+case heq2: (safety_cond_type tin c2) => [t2|] //=.
 case: ifP => // hsub [<-].
-by rewrite (ih1 _ heq1) (ih2 _ heq2) (ih3 _ heq3) /= hsub.
+by rewrite (ih1 _ heq1) (ih2 _ heq2) /= hsub.
 Qed.
 
 Lemma safety_cond_wt_cat tin tin' c :
@@ -156,9 +187,9 @@ Proof. by apply: sub_all => c; apply: safety_cond_wt_cat. Qed.
 (* The safety check: in the [partial] mode, if one of the conditions fails,
    the operation raises the error it declares; in the [total] mode nothing is
    checked. *)
-Definition check_safe {sm : SemMode} (vs : values) (safe : seq safety_cond) (err : error) :
+Definition check_safe {sm : SemMode} (vs : values) (safe : seq safety_assert) (err : error) :
     exec unit :=
-  if is_total || all (safety_cond_holds vs) safe then ok tt else Error err.
+  if is_total || all (safety_assert_holds vs) safe then ok tt else Error err.
 
 (* The arguments are collected, as values, in [vs] along the [sem_prod], and
    [P] is applied to them and to the result. *)
@@ -175,7 +206,7 @@ Arguments mk_semi_aux {T T'} P vs tin _ : assert.
 
 (* An operation with exactly one output: the conditions are checked on the
    arguments, then the total semantics is returned. *)
-Definition mk_sem_op {sm : SemMode} (tin : seq ctype) (t : ctype) (safe : seq safety_cond)
+Definition mk_sem_op {sm : SemMode} (tin : seq ctype) (t : ctype) (safe : seq safety_assert)
     (err : error) (f : sem_prod tin (sem_t t)) : sem_prod tin (exec (sem_t t)) :=
   mk_semi_aux (fun vs r => Let _ := check_safe vs safe err in ok r) [::] tin f.
 Arguments mk_sem_op {sm tin t} safe err f : assert.
@@ -224,7 +255,8 @@ Definition sc_in_range_mod32 ws i j k :=
 
 (* The [size] cells of the [ka]-th argument, an array of [len] bytes, that
    start at [start] are initialised. *)
-Definition sc_is_arr_init (len : Z) (ka : nat) (start : safety_cond) (size : Z) : safety_cond :=
+Definition sc_is_arr_init (len : Z) (ka : nat) (start : safety_cond) (size : Z) :
+    safety_assert :=
   IOpN_safety (Ois_arr_init len) (IVar ka) start (IConst size).
 
 (* Every cell of the [k]-th argument, an array of [len] words of size [ws],
@@ -243,11 +275,11 @@ Definition sc_wi_range sg sz (c : safety_cond) : safety_cond :=
 
 (* The divisor is not zero and, in the signed case, the division does not
    overflow. *)
-Definition sc_divmod sg sz (k1 k2 : nat) : seq safety_cond :=
-  sc_not_zero sz k2 ::
+Definition sc_divmod sg sz (k1 k2 : nat) : seq safety_assert :=
+  ICond (sc_not_zero sz k2) ::
   signed [::]
-    [:: sc_not (sc_and (sc_eqi (sc_toint sg sz k1) (IConst (wmin_signed sz)))
-                       (sc_eqi (sc_toint sg sz k2) (IConst (-1)))) ] sg.
+    [:: ICond (sc_not (sc_and (sc_eqi (sc_toint sg sz k1) (IConst (wmin_signed sz)))
+                              (sc_eqi (sc_toint sg sz k2) (IConst (-1))))) ] sg.
 
 (* The x86 division of the double word made of the arguments 0 (high part)
    and 1 (low part) by the argument 2: the divisor is not zero and the
@@ -280,8 +312,8 @@ Definition sc_x86_division (sz : wsize) (sg : signedness) : safety_cond :=
    raises [ErrAddrInvalid], [ErrOob] or [ErrAddrUndef] depending on which guard
    fails, so the single error of [check_safe] does not suffice for the
    accesses. *)
-Definition check_safe_seq (vs : values) (scs : seq (safety_cond * error)) : exec unit :=
-  foldM (fun ce _ => assert (safety_cond_holds vs ce.1) ce.2) tt scs.
+Definition check_safe_seq (vs : values) (scs : seq (safety_assert * error)) : exec unit :=
+  foldM (fun ce _ => assert (safety_assert_holds vs ce.1) ce.2) tt scs.
 
 (* The scaled index of an array access: [i * mk_scale aa ws], where [i] is the
    [k]-th argument. *)
@@ -301,28 +333,28 @@ Definition sc_arr_in_bound (len : Z) (aa : arr_access) ws (k : nat) (size : Z) :
          (sc_lei (sc_addi (sc_arr_scaled aa ws k) (IConst size)) (IConst len)).
 
 (* They are moreover initialised, in the array argument [ka]. *)
-Definition sc_arr_init (len : Z) (aa : arr_access) ws (ka k : nat) (size : Z) : safety_cond :=
+Definition sc_arr_init (len : Z) (aa : arr_access) ws (ka k : nat) (size : Z) : safety_assert :=
   sc_is_arr_init len ka (sc_arr_scaled aa ws k) size.
 
 (* The conditions of an access to the cells of an array, alignment and
    bounds; a write needs nothing else, a read also needs the cells
    initialised. *)
-Definition sc_arr_access (len : Z) al aa ws : seq (safety_cond * error) :=
-  [:: (sc_arr_aligned al aa ws 1, ErrAddrInvalid);
-      (sc_arr_in_bound len aa ws 1 (wsize_size ws), ErrOob) ].
+Definition sc_arr_access (len : Z) al aa ws : seq (safety_assert * error) :=
+  [:: (ICond (sc_arr_aligned al aa ws 1), ErrAddrInvalid);
+      (ICond (sc_arr_in_bound len aa ws 1 (wsize_size ws)), ErrOob) ].
 
 (* The conditions of the four array accesses, on the arguments
    [:: Varr a; Vint i]. *)
 Definition sc_set (len : Z) al aa ws := sc_arr_access len al aa ws.
 
-Definition sc_get (len : Z) al aa ws : seq (safety_cond * error) :=
+Definition sc_get (len : Z) al aa ws : seq (safety_assert * error) :=
   sc_arr_access len al aa ws ++ [:: (sc_arr_init len aa ws 0 1 (wsize_size ws), ErrAddrUndef) ].
 
-Definition sc_get_sub (len : Z) aa ws n : seq (safety_cond * error) :=
-  [:: (sc_arr_in_bound len aa ws 1 (arr_size ws n), ErrOob) ].
+Definition sc_get_sub (len : Z) aa ws n : seq (safety_assert * error) :=
+  [:: (ICond (sc_arr_in_bound len aa ws 1 (arr_size ws n)), ErrOob) ].
 
-Definition sc_set_sub (len : Z) aa ws n : seq (safety_cond * error) :=
-  [:: (sc_arr_in_bound len aa ws 1 (arr_size ws n), ErrOob) ].
+Definition sc_set_sub (len : Z) aa ws n : seq (safety_assert * error) :=
+  [:: (ICond (sc_arr_in_bound len aa ws 1 (arr_size ws n)), ErrOob) ].
 
 Section MEM_COND.
 
@@ -376,13 +408,13 @@ move: (h _ hin); rewrite WArray.is_ok_get => /allP /(_ _ hin2) /andP [] _.
 by rewrite Z.mul_comm -Z_div_mod_eq_full.
 Qed.
 
-Lemma safety_cond_holds_all_init ws len k (vs : values) (t : WArray.array (arr_size ws len)) :
+Lemma safety_assert_holds_all_init ws len k (vs : values) (t : WArray.array (arr_size ws len)) :
   nth undef_b vs k = Varr t ->
-  safety_cond_holds vs (sc_all_init ws len k)
+  safety_assert_holds vs (sc_all_init ws len k)
   = all (fun i => is_ok (WArray.get Unaligned AAscale ws t i)) (ziota 0 len).
 Proof.
 move=> h.
-rewrite /safety_cond_holds /sc_all_init /sc_is_arr_init /= h /=
+rewrite /safety_assert_holds /sc_all_init /sc_is_arr_init /= h /=
         /sem_opN_safety_total /= arr_sizeE wsize8 Z.mul_1_l to_arrK.
 exact: all_init_getE.
 Qed.
@@ -437,11 +469,11 @@ by move=> h1 h2;
     (safety_cond_type_toint Unsigned h1 h2) /=.
 Qed.
 
-Lemma safety_cond_wt_all_init tin ws len k :
+Lemma safety_assert_wt_all_init tin ws len k :
   ssrnat.leq (S k) (size tin) -> nth cbool tin k = carr (arr_size ws len) ->
-  safety_cond_wt tin (sc_all_init ws len k).
+  safety_assert_wt tin (sc_all_init ws len k).
 Proof.
-move=> h1 h2; rewrite /safety_cond_wt /sc_all_init /sc_is_arr_init /= h1 h2.
+move=> h1 h2; rewrite /safety_assert_wt /sc_all_init /sc_is_arr_init /= h1 h2.
 have -> : arr_size U8 (arr_size ws len) = arr_size ws len.
 + by rewrite arr_sizeE wsize8 Z.mul_1_l.
 by rewrite /= !eqxx.

@@ -410,7 +410,7 @@ let safe_lval = function
 
 let safe_lvals = List.fold_left (fun safe x -> safe_lval x @ safe) []
 
-(* The safety conditions of an operator are [Safety_cond.safety_cond] terms,
+(* The safety conditions of an operator are [Safety_cond.safety_assert] terms,
    i.e. boolean expressions on its arguments. The shapes below are the ones
    built by the [sc_*] functions of lang/safety_cond.v: recognising them keeps
    the dedicated abstract conditions ([NotEqual], [InRange], [Initai]), which
@@ -438,10 +438,9 @@ let safe_opn pd asmOp safe opn es =
         | None -> Pbool false)
     | Safety_cond.IOp1 (o, c) -> Papp1 (o, to_e c)
     | Safety_cond.IOp2 (o, c1, c2) -> Papp2 (o, to_e c1, to_e c2)
-    | Safety_cond.IOpN_safety (_, _, _, _) -> Pbool false
   in
   let is_zero z = Z.equal (Conv.z_of_cz z) Z.zero in
-  let rec conds c =
+  let rec conds_base c =
       match c with
       (* [sc_x86_division sz sg]: the pattern only reads [sg] and [sz], the
          guard compares the whole condition. *)
@@ -498,6 +497,21 @@ let safe_opn pd asmOp safe opn es =
             Safety_cond.IConst z) ->
         [ InRange(Pconst Z.zero, Pconst (Conv.z_of_cz z), to_e e) ]
 
+      (* [sc_false]: unsatisfiable *)
+      | Safety_cond.IBool false ->
+         [InRange(Pconst Z.zero, Pconst Z.zero, Pconst Z.one)] (* 1 ∈ [0; 0] *)
+
+      (* [sc_guarded k c]: [c] is required only when the guard holds *)
+      | Safety_cond.IOp2 (Oor, Safety_cond.IOp1 (Onot, Safety_cond.IVar k), c) ->
+        let g = arg k in
+        List.map (fun c -> Guarded (g, c)) (conds_base c)
+
+      | c -> [ GeneralCond (Pexpr (to_e c)) ]
+  in
+  let conds c =
+      match c with
+      | Safety_cond.ICond c -> conds_base c
+
       (* [sc_all_init ws len k]: every byte of the array is initialised *)
       | Safety_cond.IOpN_safety (Ois_arr_init _,
             Safety_cond.IVar k, Safety_cond.IConst lo, Safety_cond.IConst len) ->
@@ -515,16 +529,7 @@ let safe_opn pd asmOp safe opn es =
            else Papp2 (Oadd Op_int, base, Pconst lo) in
          init_get array Warray_.AAdirect U8 ofs (Z.to_int len)
 
-      (* [sc_false]: unsatisfiable *)
-      | Safety_cond.IBool false ->
-         [InRange(Pconst Z.zero, Pconst Z.zero, Pconst Z.one)] (* 1 ∈ [0; 0] *)
-
-      (* [sc_guarded k c]: [c] is required only when the guard holds *)
-      | Safety_cond.IOp2 (Oor, Safety_cond.IOp1 (Onot, Safety_cond.IVar k), c) ->
-        let g = arg k in
-        List.map (fun c -> Guarded (g, c)) (conds c)
-
-      | c -> [ GeneralCond (Pexpr (to_e c)) ]
+      | Safety_cond.IOpN_safety (_, _, _, _) -> [ GeneralCond (Pexpr (Pbool false)) ]
   in
   List.flatten (List.map conds id.i_safe) @ safe
 

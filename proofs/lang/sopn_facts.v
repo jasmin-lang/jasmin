@@ -95,7 +95,7 @@ have -> : @mk_semi _ [:: carr (arr_size ws p)] [:: carr (arr_size ws p)]
             [:: sc_all_init ws p 0] ErrAddrUndef [:: IBool true] (@copy_total ws p) t
         = (Let _ := check_safe [:: Varr t] [:: sc_all_init ws p 0] ErrAddrUndef in
            ok (@copy_total ws _ t)) by [].
-rewrite /check_safe /= andbT (safety_cond_holds_all_init (t := t)) // array_copy_eq.
+rewrite /check_safe /= andbT (safety_assert_holds_all_init (t := t)) // array_copy_eq.
 by case: all.
 Qed.
 
