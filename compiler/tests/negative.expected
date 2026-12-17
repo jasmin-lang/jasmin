@@ -1448,6 +1448,11 @@ fail/register_allocation/arm-m4/too_many_ret.jazz:
 compilation error in function too_many_ret:
 register allocation: too many return values according to the ABI (only 2 available on this architecture)
 
+fail/register_allocation/armv8a/vector_across_syscall.jazz:
+
+compilation error:
+register allocation: cannot solve the register allocation problem.
+
 fail/register_allocation/x86-64/already_allocated.jazz:
 
 "fail/register_allocation/x86-64/already_allocated.jazz", line 10 (0-22):
@@ -2432,4 +2437,4 @@ Statistics:
 	Parsing:     8
 	Typing:      0
 	Asm print:   1
-	Compile:   273
+	Compile:   274
