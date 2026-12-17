@@ -482,7 +482,7 @@ End SYSCALL_U.
 (* ------------------------------------------------------------------------- *)
 (* A success of the partial mode is a success of the total mode               *)
 
-Section PARTIAL_TOTAL.
+Section MODES.
 
 Context
   {wsw:WithSubWord}
@@ -490,6 +490,107 @@ Context
   {ep : EstateParams syscall_state}
   {spp : SemPexprParams}
   (gd : glob_decls).
+
+(* The semantics depends on the mode through [is_total] only: the
+   [total_init] mode differs from the [total] mode on the outputs of the
+   instructions, not on the expressions nor on the writes. *)
+Lemma get_var_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} vm x :
+  is_total_eq sm1 sm2 ->
+  get_var (sm := sm1) vm x = get_var (sm := sm2) vm x.
+Proof. by move=> h; rewrite /get_var (Vm.getE (sm := sm1)) (Vm.getE (sm := sm2)) h. Qed.
+
+(* In the total mode a variable always reads a defined value. *)
+Lemma get_total_defined vm x : is_defined (Vm.get (sm := total) vm x).
+Proof. by rewrite Vm.getE /=; case: ifP => [_ | /negbFE //]; case: eval_atype. Qed.
+
+Lemma get_gvar_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} vm x :
+  is_total_eq sm1 sm2 ->
+  get_gvar (sm := sm1) gd vm x = get_gvar (sm := sm2) gd vm x.
+Proof. by move=> h; rewrite /get_gvar (get_var_is_totalE _ _ h). Qed.
+
+Lemma sem_sop1_is_totalE {sm1 sm2 : SemMode} o v :
+  is_total_eq sm1 sm2 ->
+  sem_sop1 (sm := sm1) o v = sem_sop1 (sm := sm2) o v.
+Proof.
+move=> h; rewrite /sem_sop1; case: of_val => //= x.
+by rewrite /sem_sop1_typed !mk_sem_op1E (check_safe_is_totalE _ _ _ h).
+Qed.
+
+Lemma sem_sop2_is_totalE {sm1 sm2 : SemMode} o v1 v2 :
+  is_total_eq sm1 sm2 ->
+  sem_sop2 (sm := sm1) o v1 v2 = sem_sop2 (sm := sm2) o v1 v2.
+Proof.
+move=> h; rewrite /sem_sop2; case: of_val => //= x1; case: of_val => //= x2.
+by rewrite /sem_sop2_typed !mk_sem_op2E (check_safe_is_totalE _ _ _ h).
+Qed.
+
+Lemma sem_opN_is_totalE {sm1 sm2 : SemMode} o vs :
+  is_total_eq sm1 sm2 ->
+  sem_opN (sm := sm1) o vs = sem_opN (sm := sm2) o vs.
+Proof.
+move=> h; rewrite /sem_opN /sem_opN_typed.
+by rewrite (sem_prod_eq_app_sopn _ (mk_sem_op_is_totalE _ _ _ h)).
+Qed.
+
+Lemma sem_pexpr_is_totalE_aux {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} :
+  is_total_eq sm1 sm2 ->
+  (forall e s, sem_pexpr (sm := sm1) gd s e = sem_pexpr (sm := sm2) gd s e) /\
+  (forall es s, sem_pexprs (sm := sm1) gd s es = sem_pexprs (sm := sm2) gd s es).
+Proof.
+move=> h; apply: pexprs_ind_pair; split => //=.
++ by move=> e he es hes s; rewrite he hes.
++ by move=> x s; apply: get_gvar_is_totalE.
++ move=> al aa sz x e he s; rewrite (get_gvar_is_totalE _ _ h) he.
+  case: get_gvar => //= -[] //= n t; case: (_ >>= to_int) => //= i.
+  by rewrite (WArray.get_is_totalE _ _ _ _ _ h).
++ move=> aa sz len x e he s; rewrite (get_gvar_is_totalE _ _ h) he.
+  case: get_gvar => //= -[] //= n t; case: (_ >>= to_int) => //= i.
+  by rewrite (WArray.get_sub_is_totalE _ _ _ _ _ h).
++ move=> al sz e he s; rewrite he; case: (_ >>= to_pointer) => //= p.
+  by rewrite (read_is_totalE _ _ _ _ h).
++ move=> op e he s; rewrite he; case: sem_pexpr => //= v.
+  exact: sem_sop1_is_totalE.
++ move=> op e1 he1 e2 he2 s; rewrite he1 he2.
+  case: sem_pexpr => //= v1; case: sem_pexpr => //= v2.
+  exact: sem_sop2_is_totalE.
++ move=> op es hes s; have := hes s; rewrite /sem_pexprs => ->; case: mapM => //= vs.
+  exact: sem_opN_is_totalE.
+by move=> t e he e1 he1 e2 he2 s; rewrite he he1 he2.
+Qed.
+
+Lemma sem_pexpr_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} s e :
+  is_total_eq sm1 sm2 ->
+  sem_pexpr (sm := sm1) gd s e = sem_pexpr (sm := sm2) gd s e.
+Proof. by move=> h; have [he _] := sem_pexpr_is_totalE_aux h; apply: he. Qed.
+
+Lemma sem_pexprs_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} s es :
+  is_total_eq sm1 sm2 ->
+  sem_pexprs (sm := sm1) gd s es = sem_pexprs (sm := sm2) gd s es.
+Proof. by move=> h; have [_ hes] := sem_pexpr_is_totalE_aux h; apply: hes. Qed.
+
+Lemma write_lval_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} x v s :
+  is_total_eq sm1 sm2 ->
+  write_lval (sm := sm1) gd x v s = write_lval (sm := sm2) gd x v s.
+Proof.
+move=> h; case: x => //=.
++ move=> al ws _ e; rewrite (sem_pexpr_is_totalE _ _ h).
+  case: (_ >>= to_pointer) => //= p; case: to_word => //= w.
+  by rewrite (write_is_totalE _ _ _ _ h).
++ move=> al aa ws x e; rewrite (get_var_is_totalE _ _ h) (sem_pexpr_is_totalE _ _ h).
+  case: get_var => //= -[] //= n t; case: (_ >>= to_int) => //= i; case: to_word => //= w.
+  by rewrite (WArray.set_is_totalE _ _ _ _ _ h).
+move=> aa ws len x e; rewrite (get_var_is_totalE _ _ h) (sem_pexpr_is_totalE _ _ h).
+case: get_var => //= -[] //= n t; case: (_ >>= to_int) => //= i; case: to_arr => //= b.
+by rewrite (WArray.set_sub_is_totalE _ _ _ _ h).
+Qed.
+
+Lemma write_lvals_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} s xs vs :
+  is_total_eq sm1 sm2 ->
+  write_lvals (sm := sm1) gd s xs vs = write_lvals (sm := sm2) gd s xs vs.
+Proof.
+move=> h; elim: xs vs s => [ | x xs ih] [ | v vs] s //=.
+by rewrite (write_lval_is_totalE _ _ _ h); case: write_lval => //= s'; apply: ih.
+Qed.
 
 Lemma get_gvar_partialE s x v :
   get_gvar (sm := partial) (wdb := true) gd (evm s) x = ok v ->
@@ -544,10 +645,71 @@ Lemma sem_pexpr_partialE s e v :
   sem_pexpr (sm := total) (wdb := true) gd s e = ok v.
 Proof. by have [h _] := sem_pexpr_partialE_aux; apply: h. Qed.
 
-(* In any mode: the total mode is itself, the partial mode is the lemma above. *)
+(* In any mode: the total mode is itself, the partial mode is the lemma above,
+   the [total_init] mode reads as the total one. *)
 Lemma sem_pexpr_totalE {sm : SemMode} s e v :
   sem_pexpr (sm := sm) (wdb := true) gd s e = ok v ->
   sem_pexpr (sm := total) (wdb := true) gd s e = ok v.
-Proof. by case: sm => -[]; last exact: sem_pexpr_partialE. Qed.
+Proof.
+case: sm => -[]; [exact: sem_pexpr_partialE | done | ].
+by rewrite (sem_pexpr_is_totalE (sm2 := total)).
+Qed.
 
-End PARTIAL_TOTAL.
+End MODES.
+
+Section NOSUBWORD.
+
+#[local] Existing Instance nosubword.
+
+(* Without subwords, a variable reads in the total mode a defined value of
+   exactly its type. *)
+Lemma get_var_total_ok vm (x : var) :
+  exists2 v, get_var (sm := total) (wdb := true) vm x = ok v &
+    type_of_val v = eval_atype (vtype x) /\ is_defined v.
+Proof.
+have hd := get_total_defined vm x.
+exists (Vm.get (sm := total) vm x); first by rewrite /get_var hd.
+split => //.
+have := Vm.getP (sm := total) vm x.
+rewrite /compat_val hd.
+by move=> /eqP.
+Qed.
+
+End NOSUBWORD.
+
+
+(* Every byte of the word [-1] is [0xFF]. *)
+Lemma wread8_m1 ws k :
+  (0 <= k < wsize_size ws)%Z -> LE.wread8 (wrepr ws (-1)) k = wrepr U8 (-1).
+Proof.
+move=> hk.
+have hall : all (eq_op^~ (wrepr U8 (-1))) (LE.encode (wrepr ws (-1))).
+- by case: ws {hk}; vm_compute.
+rewrite /LE.wread8; apply/eqP; apply: (all_nthP 0%R hall).
+rewrite LE.size_encode; apply/ssrnat.ltP; lia.
+Qed.
+
+(* ------------------------------------------------------------------------- *)
+(* The writes, and the initialisation of what they write                     *)
+
+Section WRITES.
+
+Context
+  {wsw : WithSubWord}
+  {asm_op syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {sip : SemInstrParams asm_op syscall_state}
+  {gd : glob_decls}.
+
+Local Open Scope Z_scope.
+
+Lemma get_total_eq_ex vm vm' X z :
+  vm =[\X] vm' -> ~ Sv.In z X -> Vm.get (sm := total) vm z = Vm.get (sm := total) vm' z.
+Proof. by move=> h hz; apply: (Vm.get_eq_mode erefl); apply: h. Qed.
+
+Lemma with_vm_evm (s1 s2 : estate) : escs s1 = escs s2 -> emem s1 = emem s2 -> with_vm s1 (evm s2) = s2.
+Proof. by case: s1 s2 => ??? [] ??? /= -> ->. Qed.
+
+End WRITES.
+

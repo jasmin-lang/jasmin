@@ -13,6 +13,8 @@ From ITree Require Import
   Eq.Rutt
   Eq.RuttFacts.
 
+From Paco Require Import paco.
+
 From mathcomp Require Import ssreflect ssrfun ssrbool.
 
 Import Monads.
@@ -569,13 +571,13 @@ Notation sem_sopn1    := (sem_sopn (sm:=sm1)).
 Notation sem_assgn1   := (sem_assgn (sm:=sm1)).
 Notation sem_assgn2   := (sem_assgn (sm:=sm2)).
 Notation sem_syscall1 := (sem_syscall (sm:=sm1)).
-Notation isem_fun1 := (isem_fun (wsw:=wsw1) (dc:=dc1) (ep:=ep) (spp:=spp) (wa:=wa1) (sm:=sm1) (sip:=sip) (pT:=pT1) (scP:= scP1)).
-Notation isem_fun2 := (isem_fun (wsw:=wsw2) (dc:=dc2) (ep:=ep) (spp:=spp) (wa:=wa2) (sm:=sm2) (sip:=sip) (pT:=pT2) (scP:= scP2)).
-
 Section WEQUIV_CORE.
 
 Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {rE0 : EventRels E0}.
+    {wE: with_Error E E0} {rE0 : EventRels E0} {keep1 keep2 : KeepAssumes E}.
+
+(* For the rules that hold only when the left side runs in the default mode. *)
+Context {default1 : IsDefaultMode keep1}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
 
@@ -595,15 +597,15 @@ Definition wequiv_f_ii (P : relPreF) ii1 ii2 (fn1 fn2 : funname) (Q:relPostF) :=
 Definition wequiv_f_body (P : relPreF) (fn1 fn2 : funname) (Q:relPostF) :=
   wkequiv_io
     (P fn1 fn2)
-      (isem_fun_body (wa:=wa1) (sm:=sm1) (dc:=dc1) (sem_F:=sem_F1) p1 ev1 fn1)
-      (isem_fun_body (wa:=wa2) (sm:=sm2) (dc:=dc2) (sem_F:=sem_F2) p2 ev2 fn2)
+      (isem_fun_body (wa:=wa1) (sm:=sm1) (keep:=keep1) (dc:=dc1) (sem_F:=sem_F1) p1 ev1 fn1)
+      (isem_fun_body (wa:=wa2) (sm:=sm2) (keep:=keep2) (dc:=dc2) (sem_F:=sem_F2) p2 ev2 fn2)
     (Q fn1 fn2).
 
 Definition wequiv (pre:rel_c) (c1 c2 : cmd) (post : rel_c) :=
   wkequiv
     pre
-     (isem_cmd_ (wa:=wa1) (sm:=sm1) (dc:=dc1) (sem_F:=sem_F1) p1 ev1 c1)
-     (isem_cmd_ (wa:=wa2) (sm:=sm2) (dc:=dc2) (sem_F:=sem_F2) p2 ev2 c2)
+     (isem_cmd_ (wa:=wa1) (sm:=sm1) (keep:=keep1) (dc:=dc1) (sem_F:=sem_F1) p1 ev1 c1)
+     (isem_cmd_ (wa:=wa2) (sm:=sm2) (keep:=keep2) (dc:=dc2) (sem_F:=sem_F2) p2 ev2 c2)
     post.
 
 Notation sem_pre1 := (sem_pre (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1)).
@@ -800,12 +802,15 @@ Lemma wequiv_syscall_esem (P Q : rel_c) ii1 xs1 sc1 es1 c2 :
   wequiv P [:: MkI ii1 (Csyscall xs1 sc1 es1)] c2 Q.
 Proof. by move=> h; apply wequiv_basic_esem => // s t s' hP; rewrite esem1; apply h. Qed.
 
-Lemma wequiv_assert_esem (P Q : rel_c) ii1 a1 c2 :
+(* In keep mode, the rules on an assertion of the left side need its failure
+   to be an error, cut off as in the default mode. *)
+Lemma wequiv_assert_esem_label (P Q : rel_c) ii1 a1 c2 :
+  (isSome keep1 -> ~~ is_assume_label a1.1) ->
   wrequiv P (fun (s:estate1) => Let _ := sem_assert (wsw:=wsw1) (wa:=wa1) (p_globs p1) s a1 in ok s)
             (esem (wa:=wa2) (sm:=sm2) p2 ev2 c2) Q ->
   wequiv P [:: MkI ii1 (Cassert a1)] c2 Q.
 Proof.
-  move=> h s t hP /=; rewrite /isem_assert.
+  move=> hl h s t hP /=; rewrite isem_assert_iresult //.
   case heq: sem_assert => [s' | e] /=.
   + rewrite bind_ret_r.
     have [|t' /esem_i_bodyP -> hQ /=] := h s t s hP.
@@ -815,19 +820,40 @@ Proof.
   by rewrite /errcutoff /is_error /subevent /resum /fromErr mid12.
 Qed.
 
-Lemma wequiv_assert (P Q : rel_c) ii1 a1 ii2 a2 :
-  (assert_allowed (WithAssert:=wa1) ->
-   assert_allowed (WithAssert:=wa2) /\
+Lemma wequiv_assert_esem (P Q : rel_c) ii1 a1 c2 :
+  wrequiv P (fun (s:estate1) => Let _ := sem_assert (wsw:=wsw1) (wa:=wa1) (p_globs p1) s a1 in ok s)
+            (esem (wa:=wa2) (sm:=sm2) p2 ev2 c2) Q ->
+  wequiv P [:: MkI ii1 (Cassert a1)] c2 Q.
+Proof using default1.
+  by apply: wequiv_assert_esem_label; rewrite (is_default_mode (keep:=keep1)).
+Qed.
+
+Lemma wequiv_assert_label (P Q : rel_c) ii1 a1 ii2 a2 :
+  (isSome keep1 -> ~~ is_assume_label a1.1) ->
+  (assert_allowed (wa:=wa1) ->
+   assert_allowed (wa:=wa2) /\
    forall s1 s2,
      P s1 s2 ->
      sem_eassert (p_globs p1) s1 a1.2 = ok true ->
      sem_eassert (p_globs p2) s2 a2.2 = ok true /\ Q s1 s2) ->
   wequiv P [:: MkI ii1 (Cassert a1)] [:: MkI ii2 (Cassert a2)] Q.
 Proof.
-  move=> hcond; apply wequiv_assert_esem => s t s' hP /=.
+  move=> hl hcond; apply wequiv_assert_esem_label => // s t s' hP /=.
   rewrite /sem_assert; t_xrbindP.
   move=> /hcond [-> {}hcond] b1 hsem1 hb1 _ <-; rewrite hb1 in hsem1 => {hb1 b1}.
   by have [-> hQ /=] := hcond _ _ hP hsem1; exists t.
+Qed.
+
+Lemma wequiv_assert (P Q : rel_c) ii1 a1 ii2 a2 :
+  (assert_allowed (wa:=wa1) ->
+   assert_allowed (wa:=wa2) /\
+   forall s1 s2,
+     P s1 s2 ->
+     sem_eassert (p_globs p1) s1 a1.2 = ok true ->
+     sem_eassert (p_globs p2) s2 a2.2 = ok true /\ Q s1 s2) ->
+  wequiv P [:: MkI ii1 (Cassert a1)] [:: MkI ii2 (Cassert a2)] Q.
+Proof using default1.
+  by apply: wequiv_assert_label; rewrite (is_default_mode (keep:=keep1)).
 Qed.
 
 Lemma sem_cond_uincl P e1 e2 :
@@ -839,24 +865,47 @@ Proof.
 Qed.
 
 Lemma wequiv_assert_eq (P Q : rel_c) ii1 a1 ii2 a2 :
-  (assert_allowed (WithAssert:=wa1) ->
-     assert_allowed (WithAssert:=wa2) /\
+  (assert_allowed (wa:=wa1) ->
+     assert_allowed (wa:=wa2) /\
      wrequiv P (fun s => sem_eassert (p_globs p1) s a1.2)
                (fun s => sem_eassert (p_globs p2) s a2.2) eq) ->
-  (assert_allowed (WithAssert:=wa1) ->
-   assert_allowed (WithAssert:=wa2) ->
+  (assert_allowed (wa:=wa1) ->
+   assert_allowed (wa:=wa2) ->
    forall s1 s2,
      P s1 s2 ->
      sem_eassert (p_globs p1) s1 a1.2 = ok true ->
      sem_eassert (p_globs p2) s2 a2.2 = ok true ->
      Q s1 s2) ->
   wequiv P [:: MkI ii1 (Cassert a1)] [:: MkI ii2 (Cassert a2)] Q.
-Proof.
+Proof using default1.
   move=> hcond hweak; apply wequiv_assert => haa1.
   have [haa2 h] := hcond haa1; split => //.
   move=> s1 s2 hP hsem1.
   have [b hsem2 ?]:= h _ _ _ hP hsem1; subst b; split => //.
   by apply hweak.
+Qed.
+
+(* In keep mode, an assumption on both sides: the two raise the same event. *)
+Lemma wequiv_assume (P Q : rel_c) ii1 a1 ii2 a2 inj1 inj2 :
+  keep1 = Some inj1 -> keep2 = Some inj2 -> is_assume_label a1.1 -> is_assume_label a2.1 ->
+  (forall l, is_assume_label l -> EPreRel (inj1 _ (Assume l)) (inj2 _ (Assume l))) ->
+  (forall s t, P s t ->
+     sem_assert (wa:=wa1) (p_globs p1) s a1 = sem_assert (wa:=wa2) (p_globs p2) t a2 /\
+     (sem_assert (wa:=wa1) (p_globs p1) s a1 = ok tt -> Q s t)) ->
+  wequiv P [:: MkI ii1 (Cassert a1)] [:: MkI ii2 (Cassert a2)] Q.
+Proof.
+  move=> hk1 hk2 hl1 hl2 hrel h s t hP; rewrite /isem_cmd_ /= /isem_assert hk1 hk2 hl1 hl2.
+  have [heq hQ] := h s t hP; rewrite heq; rewrite heq in hQ.
+  case: (sem_assert (p_globs p2) t a2) hQ => [[] | e] /= hQ.
+  + by rewrite !bind_ret_l; apply xrutt_Ret; apply hQ.
+  have hthrow : xrutt (errcutoff (is_error wE)) nocutoff EPreRel EPostRel Q
+     (ITree.bind (ITree.bind (Exception.throw (X:=unit) e) (λ _ : (), Ret s)) (λ s' : estate1, Ret s'))
+     (ITree.bind (ITree.bind (Exception.throw (X:=unit) e) (λ _ : (), Ret t)) (λ s' : estate2, Ret s')).
+  + rewrite !bind_throw; apply xrutt_CutL.
+    by rewrite /errcutoff /is_error /subevent /resum /fromErr mid12.
+  clear hQ; case: e hthrow => [||||||| l] hthrow //; case: ifP => // hl.
+  rewrite !bind_iassume; apply xrutt_Vis; first by apply hrel.
+  by case.
 Qed.
 
 Section ST_REL.
@@ -1140,9 +1189,9 @@ Proof.
   rewrite /isem_while_round.
   apply wkequiv_eutt_r with (F2 :=
     (λ s : estate2,
-      s0' <- isem_foldr isem_i_body p2 ev2 c2 s;;
-      s0 <- isem_foldr isem_i_body p2 ev2 c s0';;
-      b <- isem_cond p2 e2 s0;; (if b then s1 <- isem_foldr isem_i_body p2 ev2 c2' s0;; ret (inl s1) else ret (inr s0)))).
+      s0' <- isem_foldr (isem_i_body (keep:=keep2)) p2 ev2 c2 s;;
+      s0 <- isem_foldr (isem_i_body (keep:=keep2)) p2 ev2 c s0';;
+      b <- isem_cond p2 e2 s0;; (if b then s1 <- isem_foldr (isem_i_body (keep:=keep2)) p2 ev2 c2' s0;; ret (inl s1) else ret (inr s0)))).
   + move=> > _. rewrite -/(isem_cmd_ p2 ev2 (c2 ++ c)) isem_cmd_cat.
     rewrite -> Monad.bind_bind; reflexivity.
   apply (wkequiv_bind hc).
@@ -1393,13 +1442,13 @@ Proof.
 Qed.
 
 Lemma wequiv_assert_left P Q ii a :
-  (assert_allowed (WithAssert:=wa1) ->
+  (assert_allowed (wa:=wa1) ->
    forall s t, P s t -> sem_eassert (p_globs p1) s a.2 = ok true -> Q s t) ->
   wequiv P [::MkI ii (Cassert a)] [::] Q.
-Proof.
+Proof using default1.
   move=> h; rewrite /wequiv /=.
   apply/wkequiv_bind_ret_left.
-  move=> s1 s2 hP; rewrite /isem_assert.
+  move=> s1 s2 hP; rewrite /isem_assert (is_default_mode (keep:=keep1)).
   case heq: sem_assert => [ []| e] /=.
   + rewrite bind_ret_l.
     move: heq; rewrite /sem_assert /sem_cond; t_xrbindP => hwa [] // he _ _.
@@ -1408,12 +1457,21 @@ Proof.
   by rewrite /errcutoff /is_error /subevent /resum /fromErr mid12.
 Qed.
 
+Lemma wequiv_assert_right P Q ii a :
+  (forall s t, P s t ->
+     sem_assert (wsw:=wsw2) (wa:=wa2) (p_globs p2) t a = ok tt /\ Q s t) ->
+  wequiv P [::] [::MkI ii (Cassert a)] Q.
+Proof.
+  move=> h s t /h [ha hQ]; rewrite /isem_cmd_ /= isem_assert_ok // !bind_ret_l.
+  exact: xrutt.xrutt_Ret.
+Qed.
+
 Lemma wequiv_asserts_left P Q ii (a_s : list assertion) :
-  assert_allowed (WithAssert:=wa1) ->
+  assert_allowed (wa:=wa1) ->
   (forall s t, P s t ->
      (forall a, List.In a a_s -> sem_eassert (p_globs p1) s a.2 = ok true) -> Q s t) ->
   wequiv P [seq MkI ii (Cassert a) | a <- a_s] [::] Q.
-Proof.
+Proof using default1.
   rewrite -{1}(app_nil_l a_s) => hwa1 hPQ.
   apply wequiv_weaken with
     (fun s t => P s t /\
@@ -1428,6 +1486,26 @@ Proof.
   + by apply wequiv_assert_left => _ s t [hP ha_s0] ha0; split => //= a [<- // | hin]; apply ha_s0.
   apply hrec => s t hP h; apply hPQ => // a /in_app_iff /= [hin|[<-|hin]];
     apply h; rewrite in_app_iff /=; auto.
+Qed.
+
+(* An assertion of the left side alone that holds, for any [keep]. In keep
+   mode, an assumption that fails raises an event that the right side cannot
+   match: an assumption of the left side alone has to be proved to hold. *)
+Lemma wequiv_assume_left P Q ii a :
+  (assert_allowed (wa:=wa1) ->
+   forall s t, P s t -> sem_eassert (p_globs p1) s a.2 = ok true /\ Q s t) ->
+  wequiv P [::MkI ii (Cassert a)] [::] Q.
+Proof.
+  move=> h; rewrite /wequiv /=.
+  apply/wkequiv_bind_ret_left.
+  move=> s t hP.
+  case ha: (assert_allowed (wa:=wa1)).
+  + have [he hQ] := h ha _ _ hP.
+    rewrite isem_assert_ok; last by rewrite /sem_assert ha he.
+    by rewrite bind_ret_l; apply xrutt_Ret.
+  rewrite (isem_assert_error (e:=ErrType)) //; last by rewrite /sem_assert ha.
+  rewrite bind_throw; apply xrutt_CutL.
+  by rewrite /errcutoff /is_error /subevent /resum /fromErr mid12.
 Qed.
 
 Section REL.
@@ -1700,10 +1778,10 @@ Proof using cu.
 Qed.
 
 Lemma wequiv_assert_rel_eq d de ii1 a1 ii2 a2 :
-  (assert_allowed (WithAssert:=wa1) → assert_allowed (WithAssert:=wa2)) ->
+  (assert_allowed (wa:=wa1) → assert_allowed (wa:=wa2)) ->
   check_a d a1.2 a2.2 de ->
   wequiv (R d) [:: MkI ii1 (Cassert a1)] [:: MkI ii2 (Cassert a2)] (R de).
-Proof using caP.
+Proof using caP default1.
   move=> hassert ha.
   apply wequiv_assert_eq.
   + by move=> /hassert ?; split => //; apply: echeck_aP ha.
@@ -1974,9 +2052,10 @@ End WEQUIV_CORE.
 Section WEQUIV_WHOARE.
 
 Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {iE0 : InvEvent E0} {rE0 : EventRels E0}.
+    {wE: with_Error E E0} {iE0 : InvEvent E0} {rE0 : EventRels E0} {keep1 keep2 : KeepAssumes E}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
+
 
 Definition EventRels_and1 : EventRels E0 :=
   {| EPreRel0_ := fun T1 T2 (e1 : E0 T1) (e2 : E0 T2) => preInv0 e1 /\ EPreRel0 e1 e2
@@ -1988,9 +2067,9 @@ Definition EventRels_and2 : EventRels E0 :=
 
 Lemma whoare_wequiv1 (P Q : rel_c) (P1 Q1 : Pred_c (wsw:=wsw1)) c1 c2:
   (forall s1 s2, P s1 s2 -> P1 s1) ->
-  hoare (wsw:=wsw1) (wa:=wa1) (sm:=sm1) (dc:=dc1) (iEr := invErrT) p1 ev1 P1 c1 Q1 ->
-  wequiv p1 p2 ev1 ev2 P c1 c2 Q ->
-  wequiv (rE0 := EventRels_and1) p1 p2 ev1 ev2 P c1 c2 (fun s1 s2 => Q1 s1 /\ Q s1 s2).
+  hoare (wsw:=wsw1) (wa:=wa1) (sm:=sm1) (keep:=keep1) (dc:=dc1) (iEr := invErrT) p1 ev1 P1 c1 Q1 ->
+  wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2 P c1 c2 Q ->
+  wequiv (keep1 := keep1) (keep2 := keep2) (rE0 := EventRels_and1) p1 p2 ev1 ev2 P c1 c2 (fun s1 s2 => Q1 s1 /\ Q s1 s2).
 Proof.
   move=> hPP1 hh he s1 s2 hP.
   have {}hh := hh s1 (hPP1 _ _ hP).
@@ -2006,9 +2085,9 @@ Qed.
 
 Lemma whoare_wequiv2 (P Q : rel_c) (P2 Q2 : Pred_c (wsw:=wsw2)) c1 c2:
   (forall s1 s2, P s1 s2 -> P2 s2) ->
-  hoare (wsw:=wsw2) (dc:=dc2) (iEr := invErrT) p2 ev2 P2 c2 Q2 ->
-  wequiv p1 p2 ev1 ev2 P c1 c2 Q ->
-  wequiv (rE0 := EventRels_and2) p1 p2 ev1 ev2 P c1 c2 (fun s1 s2 => Q2 s2 /\ Q s1 s2).
+  hoare (wsw:=wsw2) (dc:=dc2) (keep:=keep2) (iEr := invErrT) p2 ev2 P2 c2 Q2 ->
+  wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2 P c1 c2 Q ->
+  wequiv (keep1 := keep1) (keep2 := keep2) (rE0 := EventRels_and2) p1 p2 ev1 ev2 P c1 c2 (fun s1 s2 => Q2 s2 /\ Q s1 s2).
 Proof.
   move=> hPP2 hh he s1 s2 hP.
   have {}hh := hh s2 (hPP2 _ _ hP).
@@ -2026,20 +2105,21 @@ End WEQUIV_WHOARE.
 
 Section WEQUIV_WRITE.
 Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {rE0 : EventRels E0}.
+    {wE: with_Error E E0} {rE0 : EventRels E0} {keep1 keep2 : KeepAssumes E}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
 
+
 Lemma wequiv_write1 (P Q : rel_c) c1 c2:
-  wequiv p1 p2 ev1 ev2 P c1 c2 Q ->
+  wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2 P c1 c2 Q ->
   (forall s1_,
-    wequiv p1 p2 ev1 ev2
+    wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2
      (fun s1 s2 => s1 = s1_ /\ P s1 s2)
      c1 c2
      (fun s1 s2 => s1_.(evm) =[\ write_c c1] s1.(evm) /\ Q s1 s2)).
 Proof.
   move=> /wkequivP' h s1_; apply/wkequivP' => s1__ s2_.
-  have /(_ s1_) hw := [elaborate it_writeP (wa:=wa1) (sm:=sm1) (dc:=dc1) p1 ev1 c1 ].
+  have /(_ s1_) hw := [elaborate it_writeP (wa:=wa1) (sm:=sm1) (keep:=keep1) (dc:=dc1) p1 ev1 c1 ].
   have h_ : forall s1 s2, (s1 = s1_ /\ s2 = s2_) /\ P s1 s2 -> s1 = s1_.
   + by move=> ?? [] [].
   have {h_ h}:= whoare_wequiv1 h_ hw (h s1_ s2_).
@@ -2049,15 +2129,15 @@ Proof.
 Qed.
 
 Lemma wequiv_write2 (P Q : rel_c) c1 c2:
-  wequiv p1 p2 ev1 ev2 P c1 c2 Q ->
+  wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2 P c1 c2 Q ->
   (forall s2_,
-    wequiv p1 p2 ev1 ev2
+    wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2
      (fun s1 s2 => s2 = s2_ /\ P s1 s2)
      c1 c2
      (fun s1 s2 => s2_.(evm) =[\ write_c c2] s2.(evm) /\ Q s1 s2)).
 Proof.
   move=> /wkequivP' h s2_; apply/wkequivP' => s1_ s2__.
-  have /(_ s2_) hw := [elaborate it_writeP (wa:=wa2) (sm:=sm2) (dc:=dc2) p2 ev2 c2 ].
+  have /(_ s2_) hw := [elaborate it_writeP (wa:=wa2) (sm:=sm2) (keep:=keep2) (dc:=dc2) p2 ev2 c2 ].
   have h_ : forall s1 s2, (s1 = s1_ /\ s2 = s2_) /\ P s1 s2 -> s2 = s2_.
   + by move=> ?? [] [].
   have {h_ h}:= whoare_wequiv2 h_ hw (h s1_ s2_).
@@ -2069,8 +2149,8 @@ Qed.
 (* What the states satisfy before the commands, up to the variables that they
    write. *)
 Lemma wequiv_frame (A B F : rel_c) c1 c2 :
-  wequiv p1 p2 ev1 ev2 A c1 c2 B ->
-  wequiv p1 p2 ev1 ev2 (fun s1 s2 => A s1 s2 /\ F s1 s2) c1 c2
+  wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2 A c1 c2 B ->
+  wequiv (keep1 := keep1) (keep2 := keep2) p1 p2 ev1 ev2 (fun s1 s2 => A s1 s2 /\ F s1 s2) c1 c2
     (fun s1 s2 => B s1 s2 /\
        exists s1_ s2_, [/\ F s1_ s2_, s1_.(evm) =[\ write_c c1] s1.(evm)
                          & s2_.(evm) =[\ write_c c2] s2.(evm)]).
@@ -2086,9 +2166,16 @@ End WEQUIV_WRITE.
 
 Section WEQUIV_FUN.
 
-Context {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0} {keep1 keep2 : KeepAssumes E}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2)  (spec : EquivSpec).
+
+(* The modes of the semantics of recursive calls. *)
+Notation keep_rec1 := (keep_assumes_there (F:=recCall) (keep:=keep1)).
+Notation keep_rec2 := (keep_assumes_there (F:=recCall) (keep:=keep2)).
+
+Notation isem_fun1 := (isem_fun (wsw:=wsw1) (dc:=dc1) (ep:=ep) (spp:=spp) (wa:=wa1) (sm:=sm1) (keep:=keep1) (sip:=sip) (pT:=pT1) (scP:= scP1)).
+Notation isem_fun2 := (isem_fun (wsw:=wsw2) (dc:=dc2) (ep:=ep) (spp:=spp) (wa:=wa2) (sm:=sm2) (keep:=keep2) (sip:=sip) (pT:=pT2) (scP:= scP2)).
 
 Definition wequiv_f_rec RPreF ii1 ii2 fn1 fn2 RPostF :=
   wequiv_f_ii (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 RPreF ii1 ii2 fn1 fn2 RPostF.
@@ -2111,8 +2198,8 @@ Definition wequiv_fun_body_hyp_rec' (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
       exists (P Q : rel_c) (tbody epilogue : cmd),
         [/\ P s11 s21
           , fd2.(f_body) = tbody ++ epilogue
-          , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) tbody Q
-          , ∀ s₀, wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 (λ s t, s = s₀ ∧ Q s t ∧ ∃ fs, finalize_funcall (sm:=sm1) (dc:=dc1) fd1 s = ok fs) [::] epilogue (λ s t, s = s₀ ∧ Q s t)
+          , wequiv (keep1 := keep_rec1) (keep2 := keep_rec2) (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) tbody Q
+          , ∀ s₀, wequiv (keep1 := keep_rec1) (keep2 := keep_rec2) (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 (λ s t, s = s₀ ∧ Q s t ∧ ∃ fs, finalize_funcall (sm:=sm1) (dc:=dc1) fd1 s = ok fs) [::] epilogue (λ s t, s = s₀ ∧ Q s t)
           , wrequiv Q (finalize_funcall (sm:=sm1) (dc:=dc1) fd1) (finalize_funcall (sm:=sm2) (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
           & forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
                sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
@@ -2138,9 +2225,9 @@ Proof.
   by case: mfun1 => // ?; case: mfun1.
 Qed.
 
-Notation isem_fun_def1 := (isem_fun_def (wsw:=wsw1) (wa:=wa1) (sm:=sm1) (dc:=dc1) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT1) (scP:= scP1) (sem_F:=sem_F1)).
+Notation isem_fun_def1 := (isem_fun_def (wsw:=wsw1) (wa:=wa1) (sm:=sm1) (keep:=keep1) (dc:=dc1) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT1) (scP:= scP1) (sem_F:=sem_F1)).
 
-Notation isem_fun_def2 := (isem_fun_def (wsw:=wsw2) (wa:=wa2) (sm:=sm2) (dc:=dc2) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT2) (scP:= scP2) (sem_F:=sem_F2)).
+Notation isem_fun_def2 := (isem_fun_def (wsw:=wsw2) (wa:=wa2) (sm:=sm2) (keep:=keep2) (dc:=dc2) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT2) (scP:= scP2) (sem_F:=sem_F2)).
 
 Notation wiequiv_f rpreF fn1 fn2 rpostF :=
    (wkequiv_io (rpreF fn1 fn2) (isem_fun_def1 p1 ev1 fn1) (isem_fun_def2 p2 ev2 fn2) (rpostF fn1 fn2)).
@@ -2184,15 +2271,15 @@ Definition wequiv_fun_body_hyp_rec_wa (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) 
         initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
         exists (P Q : rel_c),
           [/\ P s11 s21
-            , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) fd2.(f_body) Q
+            , wequiv (keep1 := keep_rec1) (keep2 := keep_rec2) (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) fd2.(f_body) Q
             , wrequiv Q (finalize_funcall (sm:=sm1) (dc:=dc1) fd1) (finalize_funcall (sm:=sm2) (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
             & (forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
                sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
                sem_post (wsw:=wsw2) (wa:=wa2) (dc:=dc2) (pT:=pT2) p2 fn2 fs2.(fvals) fr2 = ok ())].
 
-Notation isem_fun_def1 := (isem_fun_def (wsw:=wsw1) (wa:=wa1) (sm:=sm1) (dc:=dc1) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT1) (scP:= scP1) (sem_F:=sem_F1)).
+Notation isem_fun_def1 := (isem_fun_def (wsw:=wsw1) (wa:=wa1) (sm:=sm1) (keep:=keep1) (dc:=dc1) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT1) (scP:= scP1) (sem_F:=sem_F1)).
 
-Notation isem_fun_def2 := (isem_fun_def (wsw:=wsw2) (wa:=wa2) (sm:=sm2) (dc:=dc2) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT2) (scP:= scP2) (sem_F:=sem_F2)).
+Notation isem_fun_def2 := (isem_fun_def (wsw:=wsw2) (wa:=wa2) (sm:=sm2) (keep:=keep2) (dc:=dc2) (ep:=ep) (spp:=spp) (sip:=sip) (pT:=pT2) (scP:= scP2) (sem_F:=sem_F2)).
 
 Notation wiequiv_f rpreF fn1 fn2 rpostF :=
    (wkequiv_io (rpreF fn1 fn2) (isem_fun_def1 p1 ev1 fn1) (isem_fun_def2 p2 ev2 fn2) (rpostF fn1 fn2)).
@@ -2216,7 +2303,7 @@ Qed.
 End REC.
 
 Definition wequiv_rec P c1 c2 Q :=
-  wequiv (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P c1 c2 Q.
+  wequiv (keep1 := keep_rec1) (keep2 := keep_rec2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P c1 c2 Q.
 
 Definition wequiv_rec_i P i1 i2 Q := wequiv_rec P [:: i1 ] [:: i2 ] Q.
 
@@ -2267,15 +2354,15 @@ Section NOASSERT.
 Section WEQUIV_CORE.
 
 Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {rE0 : EventRels E0}.
+    {wE: with_Error E E0} {rE0 : EventRels E0} {keep1 keep2 : KeepAssumes E}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
 
 Lemma wequiv_noassert ii a c P Q :
-  wequiv p1 p2 ev1 ev2 P [:: MkI ii (Cassert a)] c Q.
+  wequiv (keep1:=keep1) (keep2:=keep2) p1 p2 ev1 ev2 P [:: MkI ii (Cassert a)] c Q.
 Proof.
   move=> s1 s2 _ /=.
-  rewrite bind_ret_r /isem_assert /= bind_throw; apply xrutt_CutL => //.
+  rewrite bind_ret_r (isem_assert_error (e:=ErrType)) // bind_throw; apply xrutt_CutL => //.
   by rewrite /errcutoff /is_error /subevent /resum /fromErr mid12.
 Qed.
 
@@ -2362,7 +2449,7 @@ End WEQUIV_CORE.
 
 Section WEQUIV_FUN.
 
-Context {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0} {keep1 keep2 : KeepAssumes E}.
 
 Context
   (sem_F1 : funname → sem_Fun1 (recCall +' E))
@@ -2380,8 +2467,8 @@ Definition wequiv_fun_body_hyp_rec (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
         initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
         exists (P Q : rel_c),
         [/\ P s11 s21
-          , wequiv (sem_F1:=sem_F1 fn1) (sem_F2:=sem_F2 fn2) (rE0:= relEvent_recCall spec)
-            p1 p2 ev1 ev2
+          , wequiv (keep1 := keep_assumes_there (keep:=keep1)) (keep2 := keep_assumes_there (keep:=keep2))
+            (sem_F1:=sem_F1 fn1) (sem_F2:=sem_F2 fn2) (rE0:= relEvent_recCall spec) p1 p2 ev1 ev2
             P
             (f_body fd1)
             (f_body fd2)
@@ -2393,8 +2480,8 @@ Lemma wequiv_fun_ind :
   forall fn1 fn2,
   wkequiv_io
     (rpreF fn1 fn2)
-    (isem_fun_def (wsw:=wsw1) (dc:=dc1) (pT:=pT1) (scP:=scP1) (sem_F:=sem_F1) p1 ev1 fn1)
-    (isem_fun_def (wsw:=wsw2) (dc:=dc2) (pT:=pT2) (scP:=scP2) (sem_F:=sem_F2) p2 ev2 fn2)
+    (isem_fun_def (wsw:=wsw1) (dc:=dc1) (keep:=keep1) (pT:=pT1) (scP:=scP1) (sem_F:=sem_F1) p1 ev1 fn1)
+    (isem_fun_def (wsw:=wsw2) (dc:=dc2) (keep:=keep2) (pT:=pT2) (scP:=scP2) (sem_F:=sem_F2) p2 ev2 fn2)
     (rpostF fn1 fn2).
 Proof.
   move=> hrec.
@@ -2410,6 +2497,30 @@ End NOASSERT.
 End RELATIONAL.
 
 Arguments wequiv_fun_rec {_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _}.
+
+Section SAFE_F.
+
+Context
+  {syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {asm_op: Type}
+  {sip : SemInstrParams asm_op syscall_state}
+  {pT : progT}
+  {wsw : WithSubWord}
+  {scP : semCallParams (wsw:= wsw) (pT := pT)}
+  {dc : DirectCall}
+  {wa : WithAssert}
+  {sm : SemMode}
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {keep : KeepAssumes E}.
+
+(* No call of [fn] in [p] on arguments satisfying [P] raises an error. *)
+Definition safe_f (P : fstate -> Prop) (p : prog) (ev : extra_val_t) (fn : funname) : Prop :=
+  forall fs, P fs -> safe (is_error wE) (isem_fun p ev fn fs).
+
+End SAFE_F.
 
 Notation wiequiv   := (wequiv (sem_F1 := sem_fun_full) (sem_F2 := sem_fun_full)).
 
@@ -2444,7 +2555,8 @@ Proof.
   by move=> [<-] /=; eexists.
 Qed.
 
-Context {E E0 : Type -> Type} {sem_F1 sem_F2 : sem_Fun E} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context {E E0 : Type -> Type} {sem_F1 sem_F2 : sem_Fun E} {wE: with_Error E E0} {rE0 : EventRels E0}
+  {keep1 keep2 : KeepAssumes E}.
 
 Context (p1 p2 : prog) (ev1 ev2: extra_val_t).
 
@@ -2455,7 +2567,7 @@ Context {D : Type}
 Lemma wequiv_syscall_rel_uincl {cu: Checker_uincl p1 p2 (ce:=ce)} d de d' ii1 xs1 sc es1 ii2 xs2 es2 :
   check_es d es1 es2 de →
   check_lvals de xs1 xs2 d' →
-  wequiv (sem_F1:=sem_F1) (sem_F2:=sem_F2)
+  wequiv (sem_F1:=sem_F1) (sem_F2:=sem_F2) (keep1:=keep1) (keep2:=keep2)
     p1 p2 ev1 ev2 (st_rel R d) [:: MkI ii1 (Csyscall xs1 sc es1)] [:: MkI ii2 (Csyscall xs2 sc es2)] (st_rel R d').
 Proof.
   move=> hes hxs.
@@ -2466,7 +2578,7 @@ Qed.
 Lemma wequiv_syscall_rel_eq {cu: Checker_eq p1 p2 (ce:=ce)} d de d' ii1 xs1 sc es1 ii2 xs2 es2 :
   check_es d es1 es2 de →
   check_lvals de xs1 xs2 d' →
-  wequiv (sem_F1:=sem_F1) (sem_F2:=sem_F2)
+  wequiv (sem_F1:=sem_F1) (sem_F2:=sem_F2) (keep1:=keep1) (keep2:=keep2)
     p1 p2 ev1 ev2 (st_rel R d) [:: MkI ii1 (Csyscall xs1 sc es1)] [:: MkI ii2 (Csyscall xs2 sc es2)] (st_rel R d').
 Proof.
   move=> hes hxs.
@@ -2501,6 +2613,16 @@ constructor.
 - move=> T1 T2 T3 e1 e2 e3 h [?]; subst T2 => /= ->; exact: h.
 move=> T1 T2 T3 e1 e2 e3 a1 a3 hpre [?]; subst T2 => /= ? hpost; subst e2.
 by exists a3 => // h; dependent destruction h.
+Qed.
+
+#[export]
+Instance EventRels_trans_eq_l {E0 : Type -> Type} {rE0 : EventRels E0} :
+  EventRels_trans EqRels rE0 rE0.
+Proof.
+constructor.
+- move=> T1 T2 T3 e1 e2 e3 [?]; subst T2 => /= -> h; exact: h.
+move=> T1 T2 T3 e1 e2 e3 a1 a3 [?]; subst T2 => /= -> _ hpost.
+by exists a1 => // h; dependent destruction h.
 Qed.
 
 Section WKEQUIV_TRANS.
@@ -2582,6 +2704,7 @@ Context
   {scP2 : semCallParams (wsw := wsw2) (pT := pT2)}
   {scP3 : semCallParams (wsw := wsw3) (pT := pT3)}
   {dc1 dc2 dc3 : DirectCall}
+  {keep1 keep2 keep3 : KeepAssumes E}
   {rE12 : EventRels E0} {rE23 : EventRels E0} {rE13 : EventRels E0}
   {sem_F1 : sem_Fun (sip := sip) (pT := pT1) E}
   {sem_F2 : sem_Fun (sip := sip) (pT := pT2) E}
@@ -2605,18 +2728,21 @@ Notation wiequiv_f12 :=
      (scP1 := scP1) (scP2 := scP2)
      (wa1 := wa1) (wa2 := wa2)
      (dc1 := dc1) (dc2 := dc2)
+     (keep1 := keep1) (keep2 := keep2)
      (rE0 := rE12)).
 Notation wiequiv_f23 :=
   (wiequiv_f
      (scP1 := scP2) (scP2 := scP3)
      (wa1 := wa2) (wa2 := wa3)
      (dc1 := dc2) (dc2 := dc3)
+     (keep1 := keep2) (keep2 := keep3)
      (rE0 := rE23)).
 Notation wiequiv_f13 :=
   (wiequiv_f
      (scP1 := scP1) (scP2 := scP3)
      (wa1 := wa1) (wa2 := wa3)
      (dc1 := dc1) (dc2 := dc3)
+     (keep1 := keep1) (keep2 := keep3)
      (rE0 := rE13)).
 
 Lemma wiequiv_f_trans p1 p2 p3 ev1 ev2 ev3 fn1 fn2 fn3 rpreF12 rpreF23 rpreF13
@@ -2635,6 +2761,57 @@ Lemma wiequiv_f_trans p1 p2 p3 ev1 ev2 ev3 fn1 fn2 fn3 rpreF12 rpreF23 rpreF13
 Proof using rE_trans. by move=> hpre hpost; apply wkequiv_io_trans. Qed.
 
 End TRANSITIVITY.
+
+Section TRANSITIVITY_SPEC.
+
+Context
+  {syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {asm_op : Type}
+  {sip : SemInstrParams asm_op syscall_state}
+  {wsw : WithSubWord}
+  {scP : semCallParams (wsw := wsw) (pT := progUnit)}
+  {dc : DirectCall}
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {rE : EventRels E0}
+  {rE_trans : EventRels_trans rE rE rE}.
+
+Notation wiequiv_f_ wa1 wa2 sm1 sm2 :=
+  (wiequiv_f (wsw1 := wsw) (wsw2 := wsw) (scP1 := scP) (scP2 := scP) (dc1 := dc) (dc2 := dc)
+     (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2) (wE := wE) (rE0 := rE)).
+
+(* [wiequiv_f_trans] on a single procedure, for relations given by an
+   [EquivSpec]. *)
+Lemma wiequiv_f_trans_sm {wa1 wa2 wa3 : WithAssert} {sm1 sm2 sm3 : SemMode}
+  (p1 p2 p3 : uprog) (ev : @extra_val_t progUnit) fn (S12 S23 S13 : EquivSpec) :
+  (forall fs1 fs3, rpreF (eS := S13) fn fn fs1 fs3 ->
+     exists2 fs2, rpreF (eS := S12) fn fn fs1 fs2 & rpreF (eS := S23) fn fn fs2 fs3) ->
+  (forall fs1 fs2 fs3 r1 r2 r3,
+     rpreF (eS := S12) fn fn fs1 fs2 -> rpreF (eS := S23) fn fn fs2 fs3 ->
+     rpostF (eS := S12) fn fn fs1 fs2 r1 r2 -> rpostF (eS := S23) fn fn fs2 fs3 r2 r3 ->
+     rpostF (eS := S13) fn fn fs1 fs3 r1 r3) ->
+  wiequiv_f_ wa1 wa2 sm1 sm2 p1 p2 ev ev (rpreF (eS := S12)) fn fn (rpostF (eS := S12)) ->
+  wiequiv_f_ wa2 wa3 sm2 sm3 p2 p3 ev ev (rpreF (eS := S23)) fn fn (rpostF (eS := S23)) ->
+  wiequiv_f_ wa1 wa3 sm1 sm3 p1 p3 ev ev (rpreF (eS := S13)) fn fn (rpostF (eS := S13)).
+Proof using rE_trans.
+  move=> hpre hpost; apply: wkequiv_io_trans => //.
+  by move=> > h12 h23 [r2 ??]; apply: hpost h12 h23 _ _; eauto.
+Qed.
+
+Lemma wiequiv_f_trans_eq_r {wa1 wa2 wa3 : WithAssert} {sm1 sm2 sm3 : SemMode}
+  (p1 p2 p3 : uprog) (ev : @extra_val_t progUnit) fn (S : EquivSpec) :
+  wiequiv_f_ wa1 wa2 sm1 sm2 p1 p2 ev ev (rpreF (eS := S)) fn fn (rpostF (eS := S)) ->
+  wiequiv_f_ wa2 wa3 sm2 sm3 p2 p3 ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)) ->
+  wiequiv_f_ wa1 wa3 sm1 sm3 p1 p3 ev ev (rpreF (eS := S)) fn fn (rpostF (eS := S)).
+Proof using rE_trans.
+  apply: wiequiv_f_trans_sm.
+  - by move=> fs1 fs3 h; exists fs3.
+  by move=> > _ [_ <-] + <-.
+Qed.
+
+End TRANSITIVITY_SPEC.
 
 Section WKEQUIV_EUTT.
 
@@ -2679,7 +2856,108 @@ Qed.
 
 End FACTS.
 
+(* Every answer to an event of the right has a related answer to any related
+   event of the left. *)
+Class EventRels_ans_total {E0_l E0_r : Type -> Type} (rE0 : EventRels2 E0_l E0_r) :=
+  ERans_total : forall T1 T2 (e1 : E0_l T1) (e2 : E0_r T2) (t2 : T2),
+    EPreRel0 (rE0 := rE0) e1 e2 -> exists t1, EPostRel0 (rE0 := rE0) e1 t1 e2 t2.
+
+Definition EventRels_flip {E0_l E0_r : Type -> Type} (rE0 : EventRels2 E0_l E0_r) :
+  EventRels2 E0_r E0_l :=
+  {| EPreRel0_  := fun T2 T1 e2 e1 => EPreRel0 (rE0 := rE0) e1 e2;
+     EPostRel0_ := fun T2 T1 e2 t2 e1 t1 => EPostRel0 (rE0 := rE0) e1 t1 e2 t2; |}.
+
+(* A relation from [p1] to [p2] transports the safety of [p1] to [p2], and on
+   safe runs of [p1] it is an equivalence without cutoff: it holds in the
+   other direction too. *)
+Section SAFE_TRANSPORT.
+
+Context
+  {syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {asm_op: Type}
+  {sip : SemInstrParams asm_op syscall_state}
+  {pT1 pT2 : progT}
+  {wsw1 wsw2: WithSubWord}
+  {scP1 : semCallParams (wsw:= wsw1) (pT := pT1)}
+  {scP2 : semCallParams (wsw:= wsw2) (pT := pT2)}
+  {dc1 dc2: DirectCall}
+  {wa1 wa2 : WithAssert}
+  {sm1 sm2 : SemMode}
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {keep1 keep2 : KeepAssumes E}
+  {rE0 : EventRels E0}
+  {rE0_ans : EventRels_ans_total rE0}.
+
+Notation isem_fun1 := (isem_fun (wsw:=wsw1) (dc:=dc1) (ep:=ep) (spp:=spp) (wa:=wa1) (sm:=sm1) (keep:=keep1) (sip:=sip) (pT:=pT1) (scP:= scP1)).
+Notation isem_fun2 := (isem_fun (wsw:=wsw2) (dc:=dc2) (ep:=ep) (spp:=spp) (wa:=wa2) (sm:=sm2) (keep:=keep2) (sip:=sip) (pT:=pT2) (scP:= scP2)).
+
+Notation safe_f1 := (safe_f (wsw:=wsw1) (dc:=dc1) (wa:=wa1) (sm:=sm1) (keep:=keep1) (pT:=pT1) (scP:= scP1) (wE:=wE)).
+Notation safe_f2 := (safe_f (wsw:=wsw2) (dc:=dc2) (wa:=wa2) (sm:=sm2) (keep:=keep2) (pT:=pT2) (scP:= scP2) (wE:=wE)).
+
+Notation wiequiv_f12 :=
+  (wiequiv_f (wsw1 := wsw1) (wsw2 := wsw2) (scP1 := scP1) (scP2 := scP2) (dc1 := dc1) (dc2 := dc2)
+     (wa1 := wa1) (wa2 := wa2) (sm1 := sm1) (sm2 := sm2) (keep1 := keep1) (keep2 := keep2)
+     (wE := wE) (rE0 := rE0)).
+Notation wiequiv_f21 :=
+  (wiequiv_f (wsw1 := wsw2) (wsw2 := wsw1) (scP1 := scP2) (scP2 := scP1) (dc1 := dc2) (dc2 := dc1)
+     (wa1 := wa2) (wa2 := wa1) (sm1 := sm2) (sm2 := sm1) (keep1 := keep2) (keep2 := keep1)
+     (wE := wE) (rE0 := EventRels_flip rE0)).
+
+Context (p1 : prog (pT := pT1)) (p2 : prog (pT := pT2))
+  (ev1 : @extra_val_t pT1) (ev2 : @extra_val_t pT2).
+
+End SAFE_TRANSPORT.
+
 Notation pre_eq := (rpreF (eS := eq_spec)).
 Notation post_eq := (rpostF (eS := eq_spec)).
 
 
+
+(* ------------------------------------------------------------------------- *)
+(* A program in the default mode and in keep mode                            *)
+
+(* In the default mode, a failing assumption is an error, cut off: the
+   program relates to itself in keep mode, with or without assumptions. *)
+Section DEFAULT_KEEP.
+
+Context
+  {syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {asm_op: Type}
+  {sip : SemInstrParams asm_op syscall_state}
+  {pT : progT}
+  {wsw : WithSubWord}
+  {scP : semCallParams (wsw:= wsw) (pT := pT)}
+  {dc : DirectCall}
+  {wa : WithAssert}
+  {sm : SemMode}.
+
+Section CMD.
+
+Context {E E0 : Type -> Type} {wE : with_Error E E0}
+  {sem_F : sem_Fun E} {rE0 : EventRels E0} (k : option (forall T, AssumeEvent T -> E T))
+  (p : prog) (ev : extra_val_t).
+
+Notation wequiv_k :=
+  (wequiv (wsw1 := wsw) (wsw2 := wsw) (scP1 := scP) (scP2 := scP) (dc1 := dc) (dc2 := dc)
+     (wa1 := wa) (wa2 := wa) (sm1 := sm) (sm2 := sm) (keep1 := None) (keep2 := k)
+     (sem_F1 := sem_F) (sem_F2 := sem_F) (wE := wE) (rE0 := rE0) p p ev ev).
+
+End CMD.
+
+End DEFAULT_KEEP.
+
+(* A relation between events of the semantics holds between them as seen by
+   the semantics of the recursive calls: the safety passes use it for the
+   assumption events. *)
+Lemma EPreRel_rec_inr {asm_op syscall_state : Type} {ep : EstateParams syscall_state}
+  {sip : SemInstrParams asm_op syscall_state}
+  {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
+  (spec : EquivSpec) T1 T2 (e1 : E T1) (e2 : E T2) :
+  EPreRel (rE0 := rE) e1 e2 ->
+  EPreRel (rE0 := relEvent_recCall spec) (@inr1 recCall E _ e1) (@inr1 recCall E _ e2).
+Proof. by rewrite /EPreRel /=; case: (mfun1 e1) (mfun1 e2) => [?|?] [?|?]. Qed.

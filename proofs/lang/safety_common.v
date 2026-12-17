@@ -139,3 +139,23 @@ Fixpoint check_xs (okmem : bool) W xs (scs : seq safety_asserts) :=
   end.
 
 End DEFS.
+
+(* The conjuncts of an assertion: those of [Pand] and of the boolean
+   conjunction, both of which evaluate their two sides and require
+   booleans. *)
+Fixpoint conj_pexpr (e : pexpr) : seq eassert :=
+  match e with
+  | Papp2 Oand e1 e2 => conj_pexpr e1 ++ conj_pexpr e2
+  | _ => [:: Pexpr e]
+  end.
+
+Fixpoint conjuncts (a : eassert) : seq eassert :=
+  match a with
+  | Pand a1 a2 => conjuncts a1 ++ conjuncts a2
+  | Pexpr e => conj_pexpr e
+  | _ => [:: a]
+  end.
+
+(* The conjunction of [a :: as_]. *)
+Fixpoint mk_and (a : eassert) (as_ : seq eassert) : eassert :=
+  if as_ is a' :: as_ then Pand a (mk_and a' as_) else a.
