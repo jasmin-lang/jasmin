@@ -152,6 +152,16 @@ all: move: htr1 htr2 htr3 => /truncate_val_typeE [a -> ->] /truncate_val_typeE [
 all: by rewrite to_arrK /=; eexists.
 Qed.
 
+Lemma safety_cond_holds_truncate tin vs vs' c :
+  mapM2 ErrType truncate_val tin vs = ok vs' ->
+  safety_cond_wt tin c ->
+  safety_cond_holds vs' c = safety_cond_holds vs c.
+Proof.
+move=> htr /eqP hwt; have := sem_safety_cond_truncate htr hwt.
+rewrite /safety_cond_holds; case: (sem_safety_cond vs c) => [v | e] //=; last by move=> ->.
+by move=> [v'' -> /truncate_val_typeE [b -> ->]].
+Qed.
+
 Lemma safety_assert_holds_truncate tin vs vs' c :
   mapM2 ErrType truncate_val tin vs = ok vs' ->
   safety_assert_wt tin c ->

@@ -184,9 +184,8 @@ Definition explicit_init_assgn ii (lv : lval) (ty : atype) (e : pexpr) : cmd :=
   end.
 
 (* The mask of a scalar output of an instruction: for a boolean, the
-   initialisation condition of the instruction descriptor, an expression
-   ([i_init_expr]) rendered on the argument expressions; an output of another
-   type is always defined. *)
+   initialisation condition of the instruction descriptor, rendered on the
+   argument expressions; an output of another type is always defined. *)
 Definition out_mask (es : pexprs) (ty : atype) (c : safety_cond) : pexpr :=
   if ty is abool then sc_to_e eint_of_word es c
   else Pbool true.

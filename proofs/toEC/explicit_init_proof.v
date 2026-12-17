@@ -1063,15 +1063,14 @@ move=> hes hex.
 have hsz : size es = size (map eval_atype (tin (get_instr_desc o))).
 - by rewrite size_map -(exec_sopn_size hex) (size_mapM hes).
 have hwt := instr_desc_init_wt (get_instr_desc o).
-have hexpr := i_init_expr (get_instr_desc o).
-move: hwt hexpr => /(_ _pd _msf_size) hwt /(_ _pd _msf_size) hexpr.
-move: (exec_sopn_init_exact hex) hwt hexpr; clear hex.
+move: hwt => /(_ _pd _msf_size) hwt.
+move: (exec_sopn_init_exact hex) hwt; clear hex.
 elim: (tout _) (i_init _) vs2 => [ | ty tys ih] [ | c cs] [ | v vs'] //= hF; inversion hF; subst.
-move=> /andP [hc hcs] /andP [hce hces]; constructor; last by apply: ih.
+move=> /andP [hc hcs]; constructor; last by apply: ih.
 move=> b; rewrite H2 /out_mask; case: (ty) => [ | | ws len | ws] /=; last 3 first.
 1-3: by move=> [].
 have hb : safety_cond_below (size es) c by rewrite hsz; exact: (safety_cond_type_below (eqP hc)).
-by move=> /(sem_pexpr_sc_to_e hes hce hb); rewrite /safety_cond_holds => ->.
+by move=> /(sem_pexpr_sc_to_e hes hb); rewrite /safety_cond_holds => ->.
 Qed.
 Lemma mask_cmd_out ii lv ce :
   all is_mask_assgn (explicit_init_out mask ii lv ce) /\
