@@ -1,0 +1,12 @@
+#[sct="secret → ()"]
+export fn array_init_stale(reg u64 sec) {
+  stack u64[1] b;
+  #[keep] b[0] = sec;
+  stack u64[1] a;
+  #[keep] a = #copy(b);
+  ArrayInit(a);
+  _ = #init_msf(); // would type `a` as public if it's not secret
+  reg u64 i = 0;
+  while (i < 1) { a[i] = 0; i += 1; }
+  if (a[0] == 42) {}
+}

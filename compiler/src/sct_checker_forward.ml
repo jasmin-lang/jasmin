@@ -626,7 +626,9 @@ let content_ty = function
 
 let rec ty_expr env venv loc (e:expr) : vty =
   match e with
-  | Pconst _ | Pbool _ | Parr_init _ -> Env.dpublic env
+  | Pconst _ | Pbool _ -> Env.dpublic env
+
+  | Parr_init _ -> Env.dsecret env
 
   | Pvar x -> Env.gget venv x
 
