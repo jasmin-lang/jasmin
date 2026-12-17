@@ -1,3 +1,6 @@
+File array-init.jazz:
+Failed as expected array_init_stale: "fail/array-init.jazz", line 11 (2-20):
+                                     speculative constant type checker: a[0] ==64u (64u) 42 has type #secret but should be at most #public
 File basic.jazz:
 Failed as expected missing_update_in_loop: "fail/basic.jazz", line 95 (2) to line 97 (3):
                                            speculative constant type checker: msf is Exact {
