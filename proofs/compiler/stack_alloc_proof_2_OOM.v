@@ -4024,16 +4024,6 @@ Definition alloc_stack_ok_cond m ws sz ioff sz' : bool :=
   else sz + sz' + wsize_size ws - 1 <=? available (* loose bound, exact behavior is under-specified *)
   ].
 
-Print initialize_funcall.
-Print init_state.
-Locate init_state.
-Print Instances semCallParams.
-Print sCP_stack.
-Print init_stk_state.
-Locate init_stk_state.
-Print Typeclasses.
-
-
 (* HERE not used: used in the strong lemma, where it is proved using
    Memory.stack_alloc_complete, in the definition of the
    'init-state' (stack_alloc_proof_2.v, line ca 3980). *)
@@ -4072,14 +4062,47 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
   set saoP := alloc_ok_size_cond m2 hfd2.  
   destruct saoP eqn: w_sao; last first.
   
-  { left. 
+  { left.
+    subst saoP.
+    unfold alloc_ok_size_cond, allocatable_stack_bool in w_sao.
+    unfold initialize_funcall.
+    destruct (mapM2 ErrType dc_truncate_val [seq eval_atype i | i <- f_tyin fd2]
+                (fvals {| fscs := scs1; fmem := m2; fvals := vargs2 |}))
+      eqn: w_mp; simpl; eauto.
+    unfold init_stk_state.
+    rewrite Let_Let.
+    unfold alloc_stack; simpl.
+ (*   destruct Memory.M eqn: w_M ; simpl. *)
+    destruct (Memory.M.(alloc_stack) m2 (sf_align (f_extra fd2))
+                         (sf_stk_sz (f_extra fd2))
+                         (sf_stk_ioff (f_extra fd2))
+                         (sf_stk_extra_sz (f_extra fd2)))
+      as [m2' | e] eqn: w_astk; simpl.
+    { apply Memory.alloc_stackP in w_astk.
+      destruct w_astk.
+      have: False.
+     (*  Check @alloc_stack_spec. *)
+      { admit. }
+      intuition.
+    }  
+    
+    { destruct Memory.M; simpl in *. rewrite w_astk. simpl; eauto. }
     (* NEW: need to make initializa_funcall fail for alloc_stack = error *)
-    admit.
   }
 
   { right.
     have hok_full : alloc_ok_FULL P' fn m2.
-    { admit. }
+    { unfold alloc_ok_FULL. 
+      subst saoP.
+      unfold alloc_ok_size_cond, allocatable_stack_bool in w_sao.
+      unfold alloc_ok in hok.
+      intros fd0 hfd0.
+      rewrite hfd0 in hfd2.
+      inversion hfd2; subst.
+      specialize (hok fd2 hfd0).
+      split; eauto.
+      unfold allocatable_stack. by lia.
+    }
     
     move: halloc; rewrite /alloc_fd /alloc_fd_aux /=.
     t_xrbindP=> fd2' stack hlayout [[locals1 rmap1] vnew1] hlocal_map.
