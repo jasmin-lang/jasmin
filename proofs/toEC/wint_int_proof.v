@@ -266,12 +266,12 @@ Lemma sc_divmodP si sg sz e1 e2 (w1 w2 : word sz) :
   sem_pexpr (wdb := true) gd si e2 = ok (Vint (int_of_word sg w2)) ->
   sem_eassert gd si
     (aands (map (sc_to_eassert (fun _ _ e => e) [:: e1; e2]) (sc_divmod sg sz 0 1))) = ok true ->
-  [/\ all (safety_cond_holds [:: Vword w1; Vword w2]) (sc_divmod sg sz 0 1),
+  [/\ all (safety_assert_holds [:: Vword w1; Vword w2]) (sc_divmod sg sz 0 1),
       int_of_word sg w2 <> 0%Z &
       sg = Signed -> ~(wsigned w1 = wmin_signed sz /\ wsigned w2 = (-1)%Z)].
 Proof.
 case: sg => /= /sem_pexpr_totalE he1 /sem_pexpr_totalE he2; rewrite ?he1 he2 /= => -[];
-  rewrite /safety_cond_holds /= !truncate_word_u /= !andbT.
+  rewrite /safety_assert_holds /= !truncate_word_u /= !andbT.
 + move=> /andP [hn0 hn1].
   have := int_of_word_eqb Unsigned w2 0; have := int_of_word_eqb Signed w2 0.
   rewrite /= wsigned0 wunsigned0 => hs hu.
@@ -317,7 +317,7 @@ Opaque esubtype.
     move=> hsc; rewrite /sem_sop2 /= {1}/sem_sop2_typed mk_sem_op2E check_safe_ok //= !truncate_word_u /= => -[<-];
     case: (sg) he1 he2 hsc => /= he1 he2; rewrite (sem_pexpr_totalE he1) (sem_pexpr_totalE he2) /= => -[hr];
     (rewrite (sem_sop2_typed_safeE (v1 := Vword w1) (v2 := Vword w2)) /= ?truncate_word_u //;
-      last by rewrite /safety_cond_holds /= !truncate_word_u /= hr);
+      last by rewrite /safety_assert_holds /= !truncate_word_u /= hr);
     (eexists; first reflexivity);
     rewrite /=; (rewrite -(int_of_word_wrepr (sg:=Signed) hr) ||
                  rewrite -(int_of_word_wrepr (sg:=Unsigned) hr));
@@ -360,7 +360,7 @@ Opaque esubtype.
     have h0 : (0 <=? wunsigned w2)%Z = true by apply/Z.leb_le.
     case: (sg) he1 he2 hsc => /= he1 he2; rewrite (sem_pexpr_totalE he1) (sem_pexpr_totalE he2) /= => -[hr];
     (rewrite (sem_sop2_typed_safeE (v1 := Vword w1) (v2 := Vword w2)) /= ?truncate_word_u //;
-      last by rewrite /safety_cond_holds /= !truncate_word_u /= hr);
+      last by rewrite /safety_assert_holds /= !truncate_word_u /= hr);
     (eexists; first reflexivity);
     (rewrite -(int_of_word_wrepr (sg:=Signed) hr) ||
      rewrite -(int_of_word_wrepr (sg:=Unsigned) hr));
@@ -434,7 +434,7 @@ Proof using hwf_m.
       have hr : signed in_uint_range in_sint_range sg sz i.
       + by move: hsc; case: (sg) => /=; rewrite (sem_pexpr_totalE hei) /= => -[].
       rewrite /sem_sop1 /= (sem_sop1_typed_safeE (v1 := Vint i)) //=; last first.
-      + by case: (sg) hr => /= hr; rewrite /safety_cond_holds /= andbT.
+      + by case: (sg) hr => /= hr; rewrite /safety_assert_holds /= andbT.
       by eexists; first reflexivity; rewrite /= int_of_word_wrepr.
     + move=> _ /(hrec _ _ _ heqs hei1) [v' he ?]; subst v.
       rewrite he /sign_of_expr /= hse /sem_sop1 /=.
@@ -494,13 +494,13 @@ Proof using hwf_m.
     case: sg hei2 hsc => /= hei2.
     + rewrite (sem_pexpr_totalE hei2) /= => -[h].
       rewrite (sem_sop1_typed_safeE (v1 := Vword w)) /= ?truncate_word_u //;
-        last by rewrite /safety_cond_holds /= truncate_word_u /= h.
+        last by rewrite /safety_assert_holds /= truncate_word_u /= h.
       eexists; first reflexivity.
       rewrite /= wsigned_opp //.
       by move=> heq; move: h; rewrite heq Z.eqb_refl.
     rewrite (sem_pexpr_totalE hei2) /= => -[/Z.eqb_eq h].
     rewrite (sem_sop1_typed_safeE (v1 := Vword w)) /= ?truncate_word_u //;
-      last by rewrite /safety_cond_holds /= truncate_word_u /= h.
+      last by rewrite /safety_assert_holds /= truncate_word_u /= h.
     eexists; first reflexivity.
     have -> : w = 0%R by rewrite -(wrepr_unsigned w) h wrepr0.
     by rewrite /= opp_wordE GRing.oppr0 wunsigned0.

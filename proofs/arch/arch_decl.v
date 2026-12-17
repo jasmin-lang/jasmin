@@ -570,7 +570,7 @@ Record instr_desc_t := {
    initialisation conditions, one per output. *)
 Definition id_semi {sm : SemMode} (d : instr_desc_t) :
     sem_lprod d.(id_tin) (exec (sem_ltuple d.(id_tout))) :=
-  mk_semi d.(id_safe) d.(id_err) d.(id_init) d.(id_semi_total).
+  mk_semi (map ICond d.(id_safe)) d.(id_err) d.(id_init) d.(id_semi_total).
 
 (* -------------------------------------------------------------------- *)
 (* Architecture operand declaration. *)

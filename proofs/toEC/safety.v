@@ -55,9 +55,9 @@ Definition sc_gvar (x:gvar) : safety_asserts :=
 (* Translation of the conditions of the semantics                             *)
 
 (* The safety conditions of an operator, and those of an array or memory
-   access, are asserted through the generic translation of [safety_cond]s, with
+   access, are asserted through the generic translation of [safety_assert]s, with
    the word-to-integer coercion of the source language. *)
-Definition safety_cond_to_e (vs : pexprs) (c : safety_cond) : eassert :=
+Definition safety_assert_to_e (vs : pexprs) (c : safety_assert) : eassert :=
   sc_to_eassert eint_of_word vs c.
 
 (* ------------------------------------------------------------------------- *)
@@ -69,8 +69,8 @@ Definition assert_false : safety_asserts := [:: Pexpr (Pbool false)].
    itself checks ([safety_cond.v]): they are written on the values of the
    arguments of the access and asserted on the argument expressions.  The error
    attached to each condition plays no role here. *)
-Definition sc_access (vs : pexprs) (scs : seq (safety_cond * error)) : safety_asserts :=
-  map (safety_cond_to_e vs) (unzip1 scs).
+Definition sc_access (vs : pexprs) (scs : seq (safety_assert * error)) : safety_asserts :=
+  map (safety_assert_to_e vs) (unzip1 scs).
 
 (* The arguments of an array access, in the order of [sc_get]: the array, then
    the index. A global array is fully initialised, which [sc_prog] checks with
@@ -107,17 +107,17 @@ Definition sc_arr_set_sub (x:var_i) aa sz len e : safety_asserts :=
    condition on the arguments: it stays the assertion [Pis_mem_init].  Only the
    alignment of the pointer comes from the conditions of the semantics. *)
 Definition sc_mem al sz e : safety_asserts :=
-  safety_cond_to_e [:: e] (sc_mem_aligned al sz 0)
+  safety_assert_to_e [:: e] (sc_mem_aligned al sz 0)
     :: [:: Pis_mem_init e (Pconst (wsize_size sz))].
 
 (* ------------------------------------------------------------------------- *)
 (* Operators                                                                  *)
 
 Definition sc_op1 (o : sop1) (e : pexpr) : safety_asserts :=
-  map (safety_cond_to_e [:: e]) (op1_safe o).
+  map (safety_assert_to_e [:: e]) (op1_safe o).
 
 Definition sc_op2 (o : sop2) (e1 e2 : pexpr) : safety_asserts :=
-  map (safety_cond_to_e [:: e1; e2]) (op2_safe o).
+  map (safety_assert_to_e [:: e1; e2]) (op2_safe o).
 
 (* ------------------------------------------------------------------------- *)
 (* Expressions                                                                *)
@@ -174,7 +174,7 @@ Definition sc_lvals (lvs:lvals) : safety_asserts :=
 (* Operators of instructions                                                  *)
 
 Definition get_sopn_safe_conds (es: pexprs) (o: sopn) : safety_asserts :=
-  map (safety_cond_to_e es) (get_instr_desc o).(i_safe).
+  map (safety_assert_to_e es) (get_instr_desc o).(i_safe).
 
 (* [exec_sopn] fails with [ErrType] when its arguments are ill-typed; this is
    not a safety condition, but the assertion is emitted so that the instrumented

@@ -37,13 +37,13 @@ Lemma mk_cond_aux (tin tout : seq ltype) (ts : seq ctype) (vs0 : values)
   all (safety_cond_wt (ts ++ map eval_ltype tin)) init ->
   all (safety_cond_wt (ts ++ map eval_ltype tin)) safe ->
   sem_prod_eq (map eval_ltype tin) semi
-    (mk_semi_aux (fun vs t => Let _ := check_safe vs safe err in
+    (mk_semi_aux (fun vs t => Let _ := check_safe vs (map ICond safe) err in
         ok (filter_tuple (map eval_ltype tout) (map (safety_cond_holds vs) init) t))
        vs0 (map eval_ltype tin) f) ->
   sem_prod_eq (map eval_ltype (tin ++ lbool :: tout))
     (mk_semi_cond semi)
     (mk_semi_aux (fun vs t =>
-        Let _ := check_safe vs (map (sc_guarded (size ts + size tin)) safe) err in
+        Let _ := check_safe vs (map ICond (map (sc_guarded (size ts + size tin)) safe)) err in
         ok (filter_tuple (map eval_ltype tout)
               (map (safety_cond_holds vs) (map (sc_guarded (size ts + size tin)) init)) t))
        vs0 (map eval_ltype (tin ++ lbool :: tout)) (mk_semi_cond_t f)).
@@ -51,12 +51,14 @@ Proof.
   elim: tin ts vs0 semi f.
   + move=> ts vs0 semi f hall hsz hwt hswt heq.
     move: hwt hswt; rewrite cats0 addn0 => hwt hswt.
-    have heq' : semi = (Let _ := check_safe vs0 safe err in
-                        ok (filter_tuple (map eval_ltype tout) (map (safety_cond_holds vs0) init) f)) := heq.
+    have heq' : semi = (Let _ := check_safe vs0 (map ICond safe) err in
+                        ok (filter_tuple (map eval_ltype tout)
+                              (map (safety_cond_holds vs0) init) f)) := heq.
     have hchk : forall (b : bool) vs2,
-        check_safe (rcons vs0 (Vbool b) ++ vs2) (map (sc_guarded (size ts)) safe) err
-        = if b then check_safe vs0 safe err else ok tt.
-    + move=> b vs2; rewrite /check_safe (safety_cond_holds_all_guarded b vs2 hall hswt).
+        check_safe (rcons vs0 (Vbool b) ++ vs2) (map ICond (map (sc_guarded (size ts)) safe)) err
+        = if b then check_safe vs0 (map ICond safe) err else ok tt.
+    + move=> b vs2.
+      rewrite /check_safe !(all_map ICond) (safety_cond_holds_all_guarded b vs2 hall hswt).
       by case: b.
     rewrite /mk_semi_cond /mk_semi_cond_t !add_arguments_nil.
     move=> b; simpl sem_prod_app; simpl mk_semi_aux.
@@ -178,7 +180,7 @@ Proof.
   rewrite /semi /semi_to_atype_t /=.
   move: (computational_eq _) (computational_eq _) (computational_eq _) (computational_eq _) => e1 e2 e3 e4.
   rewrite <- e1, <- e2, <- e3, <- e4; clear e1 e2 e3 e4.
-  rewrite /truncate_args -map_comp -(eq_map atype_of_ltypeP) /= /sopn_tout /=.
+  rewrite /truncate_args -(map_comp eval_atype) -(eq_map atype_of_ltypeP) /= /sopn_tout /=.
   move=> htr _ -> <- res hres <- /=.
   rewrite -(sem_prod_eq_app_sopn _ (mk_cond_semi_eq (arm_single_cycle mn) (mn_desc tflags mn))).
   rewrite -/(id_semi (mn_desc fflags mn)) in hres.

@@ -10,9 +10,8 @@ Import Utf8.
    identity, its arguments being already integers; the safety pass applies
    [Oint_of_word].
 
-   A variable beyond the arguments, or a predicate [IOpN_safety] below an
-   operator, which the expression language cannot express, gives the assertion
-   [false]: asserting it is sound. *)
+   A variable beyond the arguments gives the assertion [false]: asserting it
+   is sound. *)
 
 Section TO_E.
 
@@ -33,30 +32,16 @@ Fixpoint sc_to_e (es : pexprs) (c : safety_cond) : pexpr :=
   | IVar k => nth (Pbool false) es k
   | IOp1 o c => sc_op1_to_e o c (sc_to_e es c)
   | IOp2 o c1 c2 => Papp2 o (sc_to_e es c1) (sc_to_e es c2)
-  (* The predicates of the safety conditions are not expressions: they are
-     assertions ([PappN_safety]), so there is nothing to translate here. *)
-  | IOpN_safety _ _ _ _ => Pbool false
   end.
 
-(* The conditions [sc_to_e] translates into an expression: those without the
-   predicates [IOpN_safety]. *)
-Fixpoint safety_cond_expr (c : safety_cond) : bool :=
-  match c with
-  | IBool _ | IConst _ | IVar _ => true
-  | IOp1 _ c => safety_cond_expr c
-  | IOp2 _ c1 c2 => safety_cond_expr c1 && safety_cond_expr c2
-  | IOpN_safety _ _ _ _ => false
-  end.
-
-(* A predicate [IOpN_safety] at the top is the assertion [PappN_safety]. *)
-Definition sc_to_eassert (es : pexprs) (c : safety_cond) : eassert :=
-  if safety_cond_below (size es) c then
+(* A boolean expression is an assertion [Pexpr], a predicate [IOpN_safety] is
+   the assertion [PappN_safety]. *)
+Definition sc_to_eassert (es : pexprs) (c : safety_assert) : eassert :=
+  if safety_assert_below (size es) c then
     match c with
+    | ICond c => Pexpr (sc_to_e es c)
     | IOpN_safety o c1 c2 c3 =>
-      if [&& safety_cond_expr c1, safety_cond_expr c2 & safety_cond_expr c3]
-      then PappN_safety o [:: sc_to_e es c1; sc_to_e es c2; sc_to_e es c3]
-      else Pexpr (Pbool false)
-    | _ => Pexpr (if safety_cond_expr c then sc_to_e es c else Pbool false)
+      PappN_safety o [:: sc_to_e es c1; sc_to_e es c2; sc_to_e es c3]
     end
   else Pexpr (Pbool false).
 

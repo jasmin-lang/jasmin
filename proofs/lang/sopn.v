@@ -51,7 +51,7 @@ Record instruction_desc := mkInstruction {
      See field id_valid in arch/arch_decl.v
   *)
   i_valid  : bool;
-  i_safe   : seq safety_cond;
+  i_safe   : seq safety_assert;
   (* The error raised when one of the safety conditions does not hold. *)
   i_err    : error;
   (* One initialisation condition per output: the output is defined exactly
@@ -66,7 +66,7 @@ Record instruction_desc := mkInstruction {
   (* Extra properties ensuring that previous information are consistent:
      the safety and initialisation conditions are well typed, there is one
      initialisation condition per output, and the error is not a type error *)
-  i_wf         : [&& all (safety_cond_wt (map eval_atype tin)) i_safe,
+  i_wf         : [&& all (safety_assert_wt (map eval_atype tin)) i_safe,
                      all (safety_cond_wt (map eval_atype tin)) i_init,
                      ssrnat.eqn (size i_init) (size tout) & ~~ is_ErrType i_err];
     (* the semantics is monotone with respect to [value_uincl] *)
@@ -258,7 +258,7 @@ rewrite /app_sopn_v /= => -[] {vs vs'} // v1 v2 + +
   /of_value_uincl_te -/(_ (carr (arr_size ws p))) /= hu.
 move=> l l'; case => //=; rewrite /= /check_safe /=.
 + t_xrbindP => t a /hu [a' -> ha].
-  rewrite /= !andbT !(safety_cond_holds_all_init (vs := [:: Varr _]) (k := 0) erefl).
+  rewrite /= !andbT !(safety_assert_holds_all_init (vs := [:: Varr _]) (k := 0) erefl).
   case: ifP => // hall _ <- <-.
   have hall' : all (fun i => is_ok (WArray.get Unaligned AAscale ws a' i)) (ziota 0 p).
   + apply: sub_all hall => i.
@@ -272,11 +272,11 @@ Qed.
 (* Reading the array is the only condition, and the output is always
    defined. *)
 Lemma copy_wf ws p :
-  [&& all (safety_cond_wt (map eval_atype [:: aarr ws p])) [:: sc_all_init ws p 0],
+  [&& all (safety_assert_wt (map eval_atype [:: aarr ws p])) [:: sc_all_init ws p 0],
       all (safety_cond_wt (map eval_atype [:: aarr ws p])) [:: IBool true],
       ssrnat.eqn (size [:: IBool true]) (size [:: aarr ws p])
     & ~~ is_ErrType ErrAddrUndef].
-Proof. by rewrite /= andbT safety_cond_wt_all_init. Qed.
+Proof. by rewrite /= andbT safety_assert_wt_all_init. Qed.
 
 Definition Ocopy_instr ws p :=
   {| str      := pp_sz "copy" ws;
@@ -538,7 +538,7 @@ Proof.
   rewrite /app_sopn_v /= => -[] {vs vs'} // v1 v2 + + /of_value_uincl_te -/(_ (carr n)) /= hu.
   move=> [ | v1' [ | ]]; [ by t_xrbindP | | by t_xrbindP].
   move=> _ /List_Forall2_inv_l -[v2' [_ [-> [/of_value_uincl_te -/(_ cty_msf) /= hu' /List_Forall2_inv_l ->]]]].
-  rewrite /= /safety_cond_holds /=.
+  rewrite /= /safety_assert_holds /=.
   t_xrbindP => /= t a /hu [t' -> ha] w' /hu' -> <- <- /=.
   by exists [::Varr t'] => //; constructor.
 Qed.
@@ -565,11 +565,13 @@ Definition SLHprotect_ptr_instr ws n :=
 
 Lemma protect_ptr_fail_semu n vs vs' v:
   values_uincl vs vs' ->
-  app_sopn_v (@mk_semi _ [:: carr n; cty_msf ] [:: carr n] [:: sc_is_zero msf_size 1] ErrSemUndef
-                [:: IBool true ] (fun (t : WArray.array n) (_ : wmsf) => t)) vs = ok v ->
+  app_sopn_v (@mk_semi _ [:: carr n; cty_msf ] [:: carr n] [:: ICond (sc_is_zero msf_size 1)]
+                ErrSemUndef [:: IBool true ]
+                (fun (t : WArray.array n) (_ : wmsf) => t)) vs = ok v ->
   exists2 v' : values,
-    app_sopn_v (@mk_semi _ [:: carr n; cty_msf ] [:: carr n] [:: sc_is_zero msf_size 1] ErrSemUndef
-                  [:: IBool true ] (fun (t : WArray.array n) (_ : wmsf) => t)) vs' = ok v'
+    app_sopn_v (@mk_semi _ [:: carr n; cty_msf ] [:: carr n] [:: ICond (sc_is_zero msf_size 1)]
+                  ErrSemUndef [:: IBool true ]
+                  (fun (t : WArray.array n) (_ : wmsf) => t)) vs' = ok v'
     & values_uincl v v'.
 Proof.
   rewrite /app_sopn_v /= => -[] {vs vs'} // v1 v2 + + /of_value_uincl_te -/(_ (carr n)) /= hu.
@@ -577,18 +579,20 @@ Proof.
   move=> _ /List_Forall2_inv_l -[v2' [_ [-> [/of_value_uincl_te -/(_ cty_msf) /= hu' /List_Forall2_inv_l ->]]]].
   rewrite /= /check_safe /=.
   t_xrbindP => /= t a /hu [t' -> ha] w' /hu' ->.
-  rewrite /= !andbT !(safety_cond_holds_is_zero (vs := [:: Varr _; Vword _]) (k := 1) erefl).
+  rewrite /= !andbT !safety_assert_holdsE
+    !(safety_cond_holds_is_zero (vs := [:: Varr _; Vword _]) (k := 1) erefl).
   by case: eqP => //= _ _ <- <-; exists [:: Varr t'] => //; constructor.
 Qed.
 
 (* The only safety condition is that the MSF is zero, and the output is
    always defined. *)
 Lemma protect_ptr_fail_wf ws n :
-  [&& all (safety_cond_wt (map eval_atype [:: aarr ws n; ty_msf])) [:: sc_is_zero msf_size 1],
+  [&& all (safety_assert_wt (map eval_atype [:: aarr ws n; ty_msf]))
+        [:: ICond (sc_is_zero msf_size 1)],
       all (safety_cond_wt (map eval_atype [:: aarr ws n; ty_msf])) [:: IBool true],
       ssrnat.eqn (size [:: IBool true]) (size [:: aarr ws n])
     & ~~ is_ErrType ErrSemUndef].
-Proof. by rewrite /= !andbT safety_cond_wt_is_zero. Qed.
+Proof. by rewrite /= !andbT safety_assert_wtE safety_cond_wt_is_zero. Qed.
 
 Definition SLHprotect_ptr_fail_str := "protect_ptr_fail"%string.
 Definition SLHprotect_ptr_fail_instr ws n :=
@@ -600,7 +604,7 @@ Definition SLHprotect_ptr_fail_instr ws n :=
      i_out    := [:: E 2 ]; (* this info is irrelevant *)
      conflicts:=[::];
      i_semi_total := fun (t : WArray.array len) (_ : wmsf) => t;
-     i_safe   := [:: sc_is_zero msf_size 1];
+     i_safe   := [:: ICond (sc_is_zero msf_size 1)];
      i_err    := ErrSemUndef;
      i_init   := [:: IBool true ];
      i_valid  := true;

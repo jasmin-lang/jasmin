@@ -5,7 +5,7 @@
    semantics, a list of conditions on its arguments and the error it raises
    when one of them fails; [mk_semi] assembles them.  Two things are specific
    to the instructions: an instruction has several outputs, some of which may
-   be left undefined (one condition of [seq safety_cond] per output says when
+   be left undefined (one condition of [seq safety_assert] per output says when
    an output is defined).
 
    Only the definitions and the lemmas the descriptors require are here; what
@@ -86,7 +86,7 @@ Definition is_ErrType (e : error) : bool := if e is ErrType then true else false
 (* The semantics of an instruction: the safety conditions are checked on the
    arguments, then the total semantics is filtered by the initialisation
    conditions, one per output. *)
-Definition mk_semi {sm : SemMode} (tin tout : seq ctype) (safe : seq safety_cond) (err : error)
+Definition mk_semi {sm : SemMode} (tin tout : seq ctype) (safe : seq safety_assert) (err : error)
     (init : seq safety_cond)
     (f : sem_prod tin (sem_tuple_t tout)) : sem_prod tin (exec (sem_tuple tout)) :=
   mk_semi_aux
@@ -100,7 +100,7 @@ Arguments mk_semi {sm !tin tout} safe err init f / : assert.
 
 (* A condition guarded by the boolean argument that follows the arguments it
    reads is well typed. *)
-Lemma safety_cond_wt_guarded tin tin' c :
+Lemma safety_cond_wt_guarded tin tin' (c : safety_cond) :
   safety_cond_wt tin c -> safety_cond_wt (tin ++ cbool :: tin') (sc_guarded (size tin) c).
 Proof.
 rewrite /safety_cond_wt /sc_guarded /sc_or /sc_not /=
