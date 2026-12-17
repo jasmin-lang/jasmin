@@ -499,6 +499,10 @@ Lemma get_var_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} vm
   get_var (sm := sm1) vm x = get_var (sm := sm2) vm x.
 Proof. by move=> h; rewrite /get_var (Vm.getE (sm := sm1)) (Vm.getE (sm := sm2)) h. Qed.
 
+(* In the total mode a variable always reads a defined value. *)
+Lemma get_total_defined vm x : is_defined (Vm.get (sm := total) vm x).
+Proof. by rewrite Vm.getE /=; case: ifP => [_ | /negbFE //]; case: eval_atype. Qed.
+
 Lemma get_gvar_is_totalE {sm1 sm2 : SemMode} {wdb : enforce_defined_variables} vm x :
   is_total_eq sm1 sm2 ->
   get_gvar (sm := sm1) gd vm x = get_gvar (sm := sm2) gd vm x.
@@ -652,3 +656,60 @@ by rewrite (sem_pexpr_is_totalE (sm2 := total)).
 Qed.
 
 End MODES.
+
+Section NOSUBWORD.
+
+#[local] Existing Instance nosubword.
+
+(* Without subwords, a variable reads in the total mode a defined value of
+   exactly its type. *)
+Lemma get_var_total_ok vm (x : var) :
+  exists2 v, get_var (sm := total) (wdb := true) vm x = ok v &
+    type_of_val v = eval_atype (vtype x) /\ is_defined v.
+Proof.
+have hd := get_total_defined vm x.
+exists (Vm.get (sm := total) vm x); first by rewrite /get_var hd.
+split => //.
+have := Vm.getP (sm := total) vm x.
+rewrite /compat_val hd.
+by move=> /eqP.
+Qed.
+
+End NOSUBWORD.
+
+
+(* Every byte of the word [-1] is [0xFF]. *)
+Lemma wread8_m1 ws k :
+  (0 <= k < wsize_size ws)%Z -> LE.wread8 (wrepr ws (-1)) k = wrepr U8 (-1).
+Proof.
+move=> hk.
+have hall : all (eq_op^~ (wrepr U8 (-1))) (LE.encode (wrepr ws (-1))).
+- by case: ws {hk}; vm_compute.
+rewrite /LE.wread8; apply/eqP; apply: (all_nthP 0%R hall).
+rewrite LE.size_encode; apply/ssrnat.ltP; lia.
+Qed.
+
+(* ------------------------------------------------------------------------- *)
+(* The writes, and the initialisation of what they write                     *)
+
+Section WRITES.
+
+Context
+  {wsw : WithSubWord}
+  {asm_op syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {sip : SemInstrParams asm_op syscall_state}
+  {gd : glob_decls}.
+
+Local Open Scope Z_scope.
+
+Lemma get_total_eq_ex vm vm' X z :
+  vm =[\X] vm' -> ~ Sv.In z X -> Vm.get (sm := total) vm z = Vm.get (sm := total) vm' z.
+Proof. by move=> h hz; apply: (Vm.get_eq_mode erefl); apply: h. Qed.
+
+Lemma with_vm_evm (s1 s2 : estate) : escs s1 = escs s2 -> emem s1 = emem s2 -> with_vm s1 (evm s2) = s2.
+Proof. by case: s1 s2 => ??? [] ??? /= -> ->. Qed.
+
+End WRITES.
+

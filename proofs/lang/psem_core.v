@@ -586,7 +586,7 @@ Proof.
   by apply on_arr_varP; t_xrbindP => *; apply: write_var_memP; eauto.
 Qed.
 
-Lemma write_var_scsP (wdb: enforce_defined_variables) x v s1 s2 :
+Lemma write_var_scsP (wdb : enforce_defined_variables) x v s1 s2 :
   write_var x v s1 = ok s2 → escs s1 = escs s2.
 Proof. by apply: rbindP=> ?? [] <-. Qed.
 
@@ -1500,10 +1500,10 @@ Qed.
 
 End Expr.
 
-Lemma eq_gvarP (wdb: enforce_defined_variables) gd vm x x' : eq_gvar x x' → get_gvar gd vm x = get_gvar gd vm x'.
+Lemma eq_gvarP {sm : SemMode} (wdb : enforce_defined_variables) gd vm x x' : eq_gvar x x' → get_gvar gd vm x = get_gvar gd vm x'.
 Proof. by rewrite /eq_gvar /get_gvar /is_lvar => /andP [] /eqP -> /eqP ->. Qed.
 
-Lemma eq_exprP_pair (wdb: enforce_defined_variables) gd s :
+Lemma eq_exprP_pair {sm : SemMode} (wdb : enforce_defined_variables) gd s :
   (∀ e e', eq_expr e e' → sem_pexpr gd s e = sem_pexpr gd s e') ∧
   (∀ es es', all2 eq_expr es es' → sem_pexprs gd s es = sem_pexprs gd s es').
 Proof.
@@ -1521,14 +1521,14 @@ Proof.
   by move=> > /andP[]/andP[]/andP[] /eqP -> /He -> /He1 -> /He2 ->.
 Qed.
 
-Lemma eq_exprP (wdb: enforce_defined_variables) gd s e1 e2 : eq_expr e1 e2 -> sem_pexpr gd s e1 = sem_pexpr gd s e2.
+Lemma eq_exprP {sm : SemMode} (wdb : enforce_defined_variables) gd s e1 e2 : eq_expr e1 e2 -> sem_pexpr gd s e1 = sem_pexpr gd s e2.
 Proof. exact: (proj1 (eq_exprP_pair wdb gd s)). Qed.
 
-Lemma eq_exprsP (wdb: enforce_defined_variables) gd m es1 es2:
+Lemma eq_exprsP {sm : SemMode} (wdb : enforce_defined_variables) gd m es1 es2:
   all2 eq_expr es1 es2 → sem_pexprs gd m es1 = sem_pexprs gd m es2.
 Proof. exact: (proj2 (eq_exprP_pair wdb gd m)). Qed.
 
-Lemma eq_lvalP (wdb: enforce_defined_variables) gd m lv lv' v :
+Lemma eq_lvalP (wdb : enforce_defined_variables) gd m lv lv' v :
   eq_lval lv lv' ->
   write_lval gd lv v m = write_lval gd lv' v m.
 Proof.

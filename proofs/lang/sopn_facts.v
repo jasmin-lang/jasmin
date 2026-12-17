@@ -8,8 +8,8 @@
 (* ** Imports and settings *)
 From mathcomp Require Import ssreflect ssrfun ssrbool seq eqtype ssralg.
 From mathcomp Require Import word_ssrZ.
-Require Import sopn.
-Import Utf8.
+Require Import pseudo_operator slh_ops safety_cond_facts sopn_semi sopn_semi_facts values sopn psem_defs.
+Import Utf8 Lia.
 
 Local Open Scope seq_scope.
 
@@ -100,4 +100,59 @@ by case: all.
 Qed.
 
 (* -------------------------------------------------------------------- *)
+(* ** The [total_init] semantics                                         *)
+
+Section EXEC_SOPN.
+
+Context {asm_op syscall_state : Type} {ep : EstateParams syscall_state} {asmop : asmOp asm_op}.
+
+(* An instruction in the [total_init] mode computes what it computes in the
+   [total] mode, where every undefined output takes its default value: its
+   total semantics gives [undefined_flag], that is [false], to a boolean
+   output it leaves undefined ([i_init_dflt]). *)
+Lemma exec_sopn_total_initE o vs :
+  exec_sopn (sm := total_init) o vs =
+  Let vs2 := exec_sopn (sm := total) o vs in ok (map value_dflt vs2).
+Proof.
+rewrite /exec_sopn /sopn_sem; case: assert => //= _.
+rewrite /sopn_sem_ /semi (mk_semi_total_initE _ _ _ (i_init_dflt (get_instr_desc o))).
+by case: app_sopn => //= t; rewrite list_ltuple_dflt.
+Qed.
+
+End EXEC_SOPN.
+
+(* -------------------------------------------------------------------- *)
 (* ** Protection of a pointer                                            *)
+
+(* -------------------------------------------------------------------- *)
+(* ** The outputs of an instruction                                      *)
+
+Section OUTPUTS.
+
+Context {asm_op syscall_state : Type} {ep : EstateParams syscall_state} {asmop : asmOp asm_op}.
+
+Lemma oto_val_DB t (x : sem_ot t) : DB (wdb := true) (oto_val x).
+Proof. by case: t x => //= -[]. Qed.
+
+(* Only a boolean output may be undefined. *)
+Lemma list_ltuple_DB ts (t : sem_tuple ts) : all (DB (wdb := true)) (list_ltuple t).
+Proof.
+elim: ts t => [ | t1 ts ih] //= t.
+case: ts ih t => [ | t2 ts] ih t /=; first by rewrite oto_val_DB.
+by rewrite oto_val_DB; apply: ih.
+Qed.
+
+Lemma exec_sopn_DB {sm : SemMode} o vs vs2 : exec_sopn (sm := sm) o vs = ok vs2 -> all (DB (wdb := true)) vs2.
+Proof. by rewrite /exec_sopn; t_xrbindP => _ _ t _ <-; apply: list_ltuple_DB. Qed.
+
+Lemma exec_swapE {sm : SemMode} ws len vs vs' :
+  exec_sopn (sm := sm) (Opseudo_op (Oswap (aarr ws len))) vs = ok vs' ->
+  exists (a1 a2 : WArray.array (arr_size ws len)), vs = [:: Varr a1; Varr a2] /\ vs' = [:: Varr a2; Varr a1].
+Proof.
+rewrite /exec_sopn /sopn_sem /=; t_xrbindP => t.
+case: vs => [ | v1 [ | v2 [ | ? ?]]] /=; try by t_xrbindP.
+t_xrbindP => a1 /to_arrI -> a2 /to_arrI -> _.
+by move=> <- <-; exists a1, a2.
+Qed.
+
+End OUTPUTS.
