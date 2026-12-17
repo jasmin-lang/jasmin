@@ -2010,6 +2010,7 @@ Hypothesis Halloc_fd : forall fn fd,
 
 (* HERE *)
 (* RAnone -> export function (TODO: rename RAexport?) *)
+
 (*
 allocatable_stack =
 λ (pd : PointerData) (m : mem) (z : Z), 
@@ -2029,14 +2030,11 @@ Record wf_sao rsp m sao := {
   wf_sao_align    : is_align rsp sao.(sao_align);
 }.
 
-(* HERE: NEW (not so useful, though); NOTE: we also need to weaken
-   stk_alloc_oracle_t, by optionizing sao_max_size.  
-  Print stk_alloc_oracle_t. *)
+(* HERE: NEW. NOTE: we also need to weaken stk_alloc_oracle_t, by
+   optionizing sao_max_size. *)
 Definition wk_wf_sao (rsp: word Uptr) (sao: stk_alloc_oracle_t) : bool
   := is_align rsp sao.(sao_align).
 
-
-(* HERE *)
 Lemma stack_stable_wf_sao rsp m1 m2 sao :
   stack_stable m1 m2 ->
   wf_sao rsp m1 sao ->
@@ -2046,8 +2044,6 @@ Proof.
   rewrite /enough_size /allocatable_stack.
   by rewrite -(ss_top_stack hss) -(ss_limit hss).
 Qed.
-
-(* Locate allocatable_stack. *)
 
 
 Section SYNTACTIC_INVARIANTS.
@@ -2546,49 +2542,19 @@ Definition sf_total_stack e :=
     e.(sf_stk_max) + wsize_size e.(sf_align) - 1
   else e.(sf_stk_max).
 
-(*
-Print top_stack.
-Print is_RAnone.
-Print allocatable_stack.
-Locate allocatable_stack.
-Locate top_stack.
-Locate stack_stable.
-Print sf_total_stack.
-*)
-
 (* HERE: BASIC CHANGE. allocatable_stack needs to go. it requires that
    the frame allocation determiend by (sf_total_stack fd.(f_extra)) is
    within the bounds of m2 *)
 Definition alloc_ok (SP: sprog) fn m2 :=
   forall fd: _fundef extra_fun_t, get_fundef (p_funcs SP) fn = Some fd ->
- (* True /\ *)          
  (* allocatable_stack m2 (sf_total_stack fd.(f_extra)) /\ *)
   (~ is_RAnone fd.(f_extra).(sf_return_address) -> is_align (top_stack m2) fd.(f_extra).(sf_align)).
 
+(* strong version *)
 Definition alloc_ok_FULL (SP: sprog) fn m2 :=
   forall fd, get_fundef (p_funcs SP) fn = Some fd ->
   allocatable_stack m2 (sf_total_stack fd.(f_extra)) /\ 
   (~ is_RAnone fd.(f_extra).(sf_return_address) -> is_align (top_stack m2) fd.(f_extra).(sf_align)).
-
-(*
-Print alloc_ok.
-Print get_fundef.
-Print _fundef.
-Check @sf_total_stack.
-Print stk_fun_extra.
-Print extra_fun_t.
-Print sprog.
-Print prog.
-
-Lemma xxx (SP: sprog) fn m2 : alloc_ok_FULL SP fn m2.
-  intros.
-  unfold alloc_ok_FULL.
-  unfold allocatable_stack.
-  unfold sf_total_stack.
-  intros.
-  destruct fd eqn: w_fd. simpl.
-  Print f_extra.
-*)  
 
 (* [glob_size] and [rip] were section variables in stack_alloc_proof_1.v, they
    are section variables in this file too. Can we put everything in the same
@@ -3649,14 +3615,13 @@ Definition st_sa_pre table rmap vme s s' :=
 Definition st_sa_post table1 table2 rmap2 vme s s' :=
   exists2 vme', st_sa_pre table2 rmap2 vme' s s' & vme =[vars table1] vme'.
 
-(* Print wequiv_rec. Print wequiv. Print wkequiv. *)
 
-(* HERE: uses xrutt. IMPORTANT NOTE: we require that the compiler pass
-   gives an ok. does that implicitly requires that no OOM is raised?
-   not really. when we compile recursive functions, the OOM is going
-   to be raised at run-time. however, given a safe i, c2 now is no
-   more required to be safe from OOM. this means: xrutt here may hold
-   by right cutoff. nonetheless: this run-time error can only raise at
+(* HERE: uses xrutt. NOTE: we require that the compiler pass gives an
+   ok. does that implicitly requires that no OOM is raised?  not
+   really. when we compile recursive functions, the OOM is going to be
+   raised at run-time. however, given a safe i, c2 now is no more
+   required to be safe from OOM. this means: xrutt here may hold by
+   right cutoff. nonetheless: this run-time error can only raise at
    allocation time, so at the moment a function call is
    initialized. *)
 Let Pi i1 :=
@@ -3910,28 +3875,17 @@ Proof using P'_globs hshparams hsaparams is_move_opP Halloc_fd hwf_pmap hwf_Slot
               ∀ sr : sub_region, bsr = Some (true, sr) → sub_region_cleared rmap1 vme sr)
            [seq i.1 | i <- es] vargs1].
   have [fd2 halloc hfd2] := Halloc_fd hfd1.
-(* HERE: good thing not to need this lemma! *)  
+(* HERE: deopped this lemma: *)  
 (*  have hmax := alloc_fd_max_size_ge0 halloc. *)
   move: halloc hfd2; rewrite /alloc_fd.
   t_xrbindP=> {}fd2 _ <- hfd2.
   have halloc_ok: alloc_ok P' fn (emem s2).
   + rewrite /alloc_ok hfd2 => _ [<-] /=.      
-    (*  have hsao := stack_stable_wf_sao hstable hwf_sao. *)
-  (*  split; auto. *)
-  (*  + rewrite /allocatable_stack /sf_total_stack /=.
-      case: is_RAnone ra_none => [//|_].
-      move: hsao.(wf_sao_size); rewrite /enough_size /allocatable_stack.
-      by lia. *)
     move=> _.
     unfold wk_wf_sao in wk_hwf_sao; simpl in *.
     move : wk_hwf_sao.
     have /vs_top_stack -> := hvs.
     by apply is_align_m.
-(*    eapply wk_wf_sao.
-    have := hsao.(wf_sao_align).
-    have /vs_top_stack -> := hvs.
-    by apply is_align_m.
-*)
 
   apply wequiv_call_core_wa with sa_pre sa_post Rv => //.
   + move => _ _ vargs1 [-> ->] hvargs1.
@@ -4055,31 +4009,7 @@ Qed.
 End CMD.
 
 
-(**** EVEN MORE, FROM HERE (wiequiv_f) *************************)
-
-(*
-Lemma wk_alloc_stack_complete m ws sz ioff sz' :
-    let: old_size:= wunsigned (stack_root m) - wunsigned (memory_model.top_stack m) in
-    let: max_size := wunsigned (stack_root m) - wunsigned (stack_limit m) in
-    let: available := max_size - old_size in
-    [&& 0 <=? ioff, ioff <=? sz, 0 <=? sz' &
-    if is_align (memory_model.top_stack m) ws
-    then round_ws ws (sz + sz') <=? available (* tight bound *)
-    else sz + sz' + wsize_size ws - 1 <=? available (* loose bound, exact behavior is under-specified *)
-    ] →
-    ∃ m', alloc_stack m ws sz ioff sz' = ok m'.
-*)
-(*
-wequiv_fun_ind
-     : ∀ (sem_F1 sem_F2 : funname → sem_Fun (Sum.sum1 recCall E)) 
-         (p1 p2 : prog) (ev1 ev2 : extra_val_t) (spec : EquivSpec),
-         (∀ fn1 fn2 : funname,
-            wequiv_fun_body_hyp_rec sem_F1 sem_F2 p1 p2 ev1 ev2 spec rpreF fn1
-              fn2 rpostF)
-         → ∀ fn1 fn2 : funname,
-             wkequiv_io (rpreF fn1 fn2) (isem_fun_def p1 ev1 fn1)
-               (isem_fun_def p2 ev2 fn2) (rpostF fn1 fn2)
-*)
+(**** MORE FROM HERE (wiequiv_f) *************************)
 
 Definition alloc_stack_ok_cond m ws sz ioff sz' : bool := 
   let: old_size := wunsigned (stack_root m) - wunsigned (top_stack m) in
@@ -4090,7 +4020,6 @@ Definition alloc_stack_ok_cond m ws sz ioff sz' : bool :=
   then round_ws ws (sz + sz') <=? available (* tight bound *)
   else sz + sz' + wsize_size ws - 1 <=? available (* loose bound, exact behavior is under-specified *)
   ].
-
 
 Definition alloc_stack_core fn m2 : exec mem :=
       alloc_stack m2 (sao_align (local_alloc fn))
@@ -4103,18 +4032,6 @@ Definition alloc_stack_is_ok fn m2 : Prop :=
         (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
         (sao_extra_size (local_alloc fn)) = ok m2'.
 
-(*
-Parameter wk_alloc_stack_complete : forall m ws sz ioff sz',
-(*  let: old_size := wunsigned (stack_root m) - wunsigned (top_stack m) in
-  let: max_size := wunsigned (stack_root m) - wunsigned (stack_limit m) in
-  let: available := max_size - old_size in
-  [&& 0 <=? ioff, ioff <=? sz, 0 <=? sz' &
-  if is_align (top_stack m) ws
-  then round_ws ws (sz + sz') <=? available (* tight bound *)
-  else sz + sz' + wsize_size ws - 1 <=? available (* loose bound, exact behavior is under-specified *)
-  ] → *)
-  exists m', alloc_stack m ws sz ioff sz' = ok m'.
-*)
 
 Lemma it_check_cP fn : wiequiv_f P P' tt rip (rpreF (eS:=sa_spec)) fn fn (rpostF (eS:=sa_spec)).
 Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP Halloc_fd rip_rsp_neq.
@@ -4126,266 +4043,269 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
   set saoP := alloc_stack_core fn m2.
   destruct saoP as  [m2' | e0 ] eqn: halloc_stk; last first.
   { left. exists e0.
+    (* NEW: need to make initializa_funcall fail for alloc_stack = error *)
     unfold alloc_stack_core in *.
-    admit. 
+    unfold initialize_funcall, init_state, sCP_stack, init_stk_state.
+    unfold alloc_stack in *.
+    subst saoP; simpl in *.
+
+    destruct (mapM2 _ _ _) as [ll0 | e1 ]; simpl.
+    
+    { rewrite Let_Let; simpl.
+      destruct Memory.M; simpl in *.
+
+      have XX: alloc_stack m2
+         (sf_align
+          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
+             fd2))
+         (sf_stk_sz
+          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
+             fd2))
+         (sf_stk_ioff
+          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
+             fd2))
+         (sf_stk_extra_sz
+          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
+             fd2)) =
+               alloc_stack m2 (sao_align (local_alloc fn))
+               (sao_size (local_alloc fn))
+               (sao_ioff (local_alloc fn)) (sao_extra_size (local_alloc fn)).
+      { specialize (Halloc_fd hfd).
+        destruct Halloc_fd as [fd3 HH].
+        rewrite hfd2 in H.
+        inversion H; subst. clear H.
+        simpl in *.
+
+        (* HERE: anything missing? *)
+        admit.
+      }  
+
+      rewrite XX.
+      rewrite halloc_stk; simpl; auto.
+    }
+  
+    { (* HERE: should abstract over error messages *)
+      admit. }
   }
+
   { right.
 
-  move: halloc; rewrite /alloc_fd /alloc_fd_aux /=.
-  t_xrbindP=> fd2' stack hlayout [[locals1 rmap1] vnew1] hlocal_map.
-  t_xrbindP=> -[[[vnew2 locals2] rmap2] alloc_params] hparams.
-  t_xrbindP=> /ZleP hextra /ZleP hmax.
-  move=> [[table3 rmap3] c] halloc.
-  t_xrbindP=> res hcresults ??; subst fd2 fd2' => /=.
-  rewrite /initialize_funcall => s1; t_xrbindP => /=.
-  move=> vargs1' hvargs1' _ [<-] hs1.
+    move: halloc; rewrite /alloc_fd /alloc_fd_aux /=.
+    t_xrbindP=> fd2' stack hlayout [[locals1 rmap1] vnew1] hlocal_map.
+    t_xrbindP=> -[[[vnew2 locals2] rmap2] alloc_params] hparams.
+    t_xrbindP=> /ZleP hextra /ZleP hmax.
+    move=> [[table3 rmap3] c] halloc.
+    t_xrbindP=> res hcresults ??; subst fd2 fd2' => /=.
+    rewrite /initialize_funcall => s1; t_xrbindP => /=.
+    move=> vargs1' hvargs1' _ [<-] hs1.
 
-  (* truncate_val of args *)
-  have [vargs2' [hvargs2' heqinmem_args']] :=
-    mapM2_truncate_val_value_eq_or_in_mem hvargs1' heqinmem_args.
-  have hargs' := mapM2_truncate_val_wf_args hvargs1' hvargs2' hargs.
-  have heqinmem_args1 := mapM2_dc_truncate_value_uincl hvargs1'.
-  have hptreq := mapM2_truncate_val_ptr_eq heqinmem_args hvargs2'.
+    (* truncate_val of args *)
+    have [vargs2' [hvargs2' heqinmem_args']] :=
+      mapM2_truncate_val_value_eq_or_in_mem hvargs1' heqinmem_args.
+    have hargs' := mapM2_truncate_val_wf_args hvargs1' hvargs2' hargs.
+    have heqinmem_args1 := mapM2_dc_truncate_value_uincl hvargs1'.
+    have hptreq := mapM2_truncate_val_ptr_eq heqinmem_args hvargs2'.
 
-  (* init_state *)
-(*
-  have [m2' halloc_stk]: exists m2',
-    alloc_stack m2 (sao_align (local_alloc fn)) (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
-                   (sao_extra_size (local_alloc fn)) = ok m2'.
-  { apply Memory.alloc_stack_complete.
-    have [h1 h2 _] := init_stack_layoutP hlayout.
-    apply /and4P; split.
-    1-3: by apply/ZleP.
-    move: hok; rewrite /alloc_ok => /(_ _ hfd2) /=; rewrite /allocatable_stack /sf_total_stack /= => -[hallocatable hal].
-    move: hmax; rewrite /sao_frame_size.
-    case: is_RAnone hal hallocatable => [_|-> //] hallocatable hmax; last by apply /ZleP; lia. 
-   (*
-    case: is_RAnone hal hallocatable => [_|-> //] hallocatable hmax.
-    admit. apply /ZleP.
-    *)
-    case: is_align; last by apply /ZleP; lia.
-    apply /ZleP.
-    have := round_ws_range (sao_align (local_alloc fn))
-              (sao_size (local_alloc fn) + sao_extra_size (local_alloc fn)).
-    by lia.
-  }
-*)
-
-  subst saoP; simpl in *.
-  unfold alloc_stack_core in *.
+    subst saoP; simpl in *.
+    unfold alloc_stack_core in *.
 
   (* HERE: hass: alloc_stack_spec; it relies on halloc_stk. alloc_stk
-  in itself is not critical, but alloc_stack_spec is. Check
-  ass_above_limit.*)  
-  have hass := Memory.alloc_stackP halloc_stk.
+  in itself is not critical, but alloc_stack_spec is. *)  
+    have hass := Memory.alloc_stackP halloc_stk.
 
-  simpl in *.
-  (* HERE: problem in fex: stk_fun_extra (with sf_stk_max) *)
-  set fex := {| sf_align := _ |} in hfd2.
-  set rsp := top_stack m2'.
+    simpl in *.
+    (* HERE: problem in fex: stk_fun_extra (with sf_stk_max) *)
+    set fex := {| sf_align := _ |} in hfd2.
+    set rsp := top_stack m2'.
   
-  set vrsp' := {| vtype := spointer; vname := P'.(p_extra).(sp_rsp); |}.
-  set vrip' := {| vtype := spointer; vname := P'.(p_extra).(sp_rip); |}.
+    set vrsp' := {| vtype := spointer; vname := P'.(p_extra).(sp_rsp); |}.
+    set vrip' := {| vtype := spointer; vname := P'.(p_extra).(sp_rip); |}.
 
   (* HERE: hinit relies on halloc_stk. halloc_stk set alloc_stack to a
   value. more generally, init_stk_state relies on alloc_stack. this is
   not problematic in itself. But then alloc_stackP allows us to derive
   alloc_stack_spec, which is too strong. Indeed, init_stk_state
   depends on stk_fun_extra.  *)  
-  have hinit:
-    init_stk_state fex (p_extra P') rip
+    have hinit:
+      init_stk_state fex (p_extra P') rip
                    {| escs := scs1; emem := m2; evm := Vm.init |} =
-    ok {| escs := scs1;
-          emem := m2';
-          evm := Vm.init
-          .[ vrsp' <- Vword rsp]
-          .[ vrip' <- Vword rip];
-       |}.
-(* Print init_stk_state.
-   Print sf_stk_extra_sz.
-*)
-  { + by rewrite /init_stk_state halloc_stk
-           /= write_var_eq_type //= write_var_eq_type. }
+      ok {| escs := scs1;
+            emem := m2';
+            evm := Vm.init
+            .[ vrsp' <- Vword rsp]
+            .[ vrip' <- Vword rip];
+         |}.
+    { + by rewrite /init_stk_state halloc_stk
+             /= write_var_eq_type //= write_var_eq_type. }
   
-  have hover := ass_no_overflow hass.
-  (* HERE: double check - this seems to be simply about alignment. *)  
-  have hargs'' := alloc_stack_spec_wf_args hargs' hass.
-  have heqinmem_args'' :=
-    alloc_stack_spec_value_eq_or_in_mem heqinmem_args' hass.
-  have hext' := alloc_stack_spec_extend_mem hext hass.
+    have hover := ass_no_overflow hass.
+    have hargs'' := alloc_stack_spec_wf_args hargs' hass.
+    have heqinmem_args'' :=
+      alloc_stack_spec_value_eq_or_in_mem heqinmem_args' hass.
+    have hext' := alloc_stack_spec_extend_mem hext hass.
 
-  have hdisj_glob_locals:
-    disjoint_zrange rip glob_size rsp (sao_size (local_alloc fn)).
-  { move=> hlt1 hlt2.
-    apply disjoint_zrange_sym.
-    apply disjoint_zrange_U8 => //.
-    move=> k hk.
-    have hb: between rip glob_size (rip + wrepr _ k)%R U8.
-    + apply: between_byte hk => //.
-      by apply zbetween_refl.
+    have hdisj_glob_locals:
+      disjoint_zrange rip glob_size rsp (sao_size (local_alloc fn)).
+    { move=> hlt1 hlt2.
+      apply disjoint_zrange_sym.
+      apply disjoint_zrange_U8 => //.
+      move=> k hk.
+      have hb: between rip glob_size (rip + wrepr _ k)%R U8.
+      + apply: between_byte hk => //.
+        by apply zbetween_refl.
     (* TODO: use disjoint_zrange in ass_fresh? *)
-    have /hass.(ass_fresh) hfresh: validw m2 Aligned (rip + wrepr _ k)%R U8.
-    + apply hext.(em_valid).
-      by rewrite hb orbT.
-    apply disjoint_zrange_sym.
-    split=> //.
-    by apply: (no_overflow_incl hb).
-  }  
-  have hdisj_locals_params:
-    Forall3 (fun opi varg1 varg2 => forall pi, opi = Some pi ->
-      forall (p:pointer), varg2 = Vword p ->
-      disjoint_zrange rsp (local_alloc fn).(sao_size) p (size_val varg1))
-    (sao_params (local_alloc fn)) vargs1' vargs2'.
-  { apply (nth_Forall3 None (Vbool true) (Vbool true)).
-    + by have [? _] := Forall3_size heqinmem_args'.
-    + by have [_ ?] := Forall3_size heqinmem_args'.
-    move=> i hi pi hpi p hp hlt hpos.
-    move: (hargs' i); rewrite /wf_arg.
-    rewrite (nth_map None) // hpi /=.
-    rewrite hp => -[_ [[<-] hargp]].
-    apply disjoint_zrange_U8 => //.
-    + by apply hargp.(wap_no_overflow).
-    move=> k hk.
-    have hb: between p (size_val (nth (Vbool true) vargs1' i))
-               (p + wrepr _ k) U8.
-    + apply: between_byte hk.
+      have /hass.(ass_fresh) hfresh: validw m2 Aligned (rip + wrepr _ k)%R U8.
+      + apply hext.(em_valid).
+        by rewrite hb orbT.
+      apply disjoint_zrange_sym.
+      split=> //.
+      by apply: (no_overflow_incl hb).
+    }  
+    have hdisj_locals_params:
+      Forall3 (fun opi varg1 varg2 => forall pi, opi = Some pi ->
+        forall (p:pointer), varg2 = Vword p ->
+        disjoint_zrange rsp (local_alloc fn).(sao_size) p (size_val varg1))
+      (sao_params (local_alloc fn)) vargs1' vargs2'.
+    { apply (nth_Forall3 None (Vbool true) (Vbool true)).
+      + by have [? _] := Forall3_size heqinmem_args'.
+      + by have [_ ?] := Forall3_size heqinmem_args'.
+      move=> i hi pi hpi p hp hlt hpos.
+      move: (hargs' i); rewrite /wf_arg.
+      rewrite (nth_map None) // hpi /=.
+      rewrite hp => -[_ [[<-] hargp]].
+      apply disjoint_zrange_U8 => //.
       + by apply hargp.(wap_no_overflow).
-      by apply zbetween_refl.
-    have hfresh := hass.(ass_fresh) (hargp.(wap_valid) hb).
-    apply disjoint_zrange_sym.
-    split=> //.
-    by apply: no_overflow_incl hb hargp.(wap_no_overflow).
-  }
+      move=> k hk.
+      have hb: between p (size_val (nth (Vbool true) vargs1' i))
+                (p + wrepr _ k) U8.
+      + apply: between_byte hk.
+        + by apply hargp.(wap_no_overflow).
+        by apply zbetween_refl.
+      have hfresh := hass.(ass_fresh) (hargp.(wap_valid) hb).
+      apply disjoint_zrange_sym.
+      split=> //.
+      by apply: no_overflow_incl hb hargp.(wap_no_overflow).
+    }
 
-  have hsub := write_vars_subtype (init_params_aarr hparams) hs1. (* 'backported' from write_vars of args *)
-  set vxlen := (fresh_reg _ _ _) in halloc.
+    have hsub := write_vars_subtype (init_params_aarr hparams) hs1.
+    (* 'backported' from write_vars of args *)
+    set vxlen := (fresh_reg _ _ _) in halloc.
 
   (* HERE: valid_state does not seem problematic. wf_pmap (used by
      init_params_wf_pmap) is harder to read, but probably not
      problematic.  Check @init_stk_state_valid_state. *) 
-  have /= hvs := init_stk_state_valid_state hlayout hover
-    scs1 hargs' hsub hlocal_map hparams hext hass refl_equal rip_rsp_neq.
-  have hpmap := init_params_wf_pmap hlayout rsp vargs1' vargs2'
-                  hlocal_map hparams.
-  have hslots := Hwf_Slots hlayout hover hdisj_glob_locals hext.(em_align)
-    hass.(ass_align_stk) hargs' hsub hparams hdisj_locals_params.
-  (* Print wf_pmap. *)
-  (* Check @valid_state_init_params. *)
-  (* HERE: s2 is the output state. it is valid (hvs') BUT only in a
-  weak sense *)
-  have [s2 hs2 hvs'] := valid_state_init_params hlayout heqinmem_args''
+    have /= hvs := init_stk_state_valid_state hlayout hover
+      scs1 hargs' hsub hlocal_map hparams hext hass refl_equal rip_rsp_neq.
+    have hpmap := init_params_wf_pmap hlayout rsp vargs1' vargs2'
+                    hlocal_map hparams.
+    have hslots := Hwf_Slots hlayout hover hdisj_glob_locals hext.(em_align)
+      hass.(ass_align_stk) hargs' hsub hparams hdisj_locals_params.
+    have [s2 hs2 hvs'] := valid_state_init_params hlayout heqinmem_args''
                           hlocal_map hparams hvs hs1.
-  have hext'': extend_mem (emem s1) (emem s2) rip global_data.
-  { have /= <- := write_vars_memP hs1.
-    by have /= <- := write_vars_memP hs2.
-  }
+    have hext'': extend_mem (emem s1) (emem s2) rip global_data.
+    { have /= <- := write_vars_memP hs1.
+      by have /= <- := write_vars_memP hs2.
+    }
 
   (* HERE: now basically trivial; only depends on alignment *)
-  have hsao: is_align rsp (local_alloc fn).(sao_align).
-  { by apply hass.(ass_align_stk). }
+    have hsao: is_align rsp (local_alloc fn).(sao_align).
+    { by apply hass.(ass_align_stk). }
   
-  exists s2; first by rewrite hvargs2' /= hinit.
-  move: hvs'.
-  set pmap := (X in valid_state X).
-  set rsp1 := (X in valid_state _ _ X).
-  set Slots1 := (X in valid_state _ _ _ _ X).
-  set Addr1 := (X in valid_state _ _ _ _ _ X).
-  set Writ1 := (X in valid_state _ _ _ _ _ _ X).
-  set Alig1 := (X in valid_state _ _ _ _ _ _ _ X).
+    exists s2; first by rewrite hvargs2' /= hinit.
+    move: hvs'.
+    set pmap := (X in valid_state X).
+    set rsp1 := (X in valid_state _ _ X).
+    set Slots1 := (X in valid_state _ _ _ _ X).
+    set Addr1 := (X in valid_state _ _ _ _ _ X).
+    set Writ1 := (X in valid_state _ _ _ _ _ _ X).
+    set Alig1 := (X in valid_state _ _ _ _ _ _ _ X).
   
-  exists (st_sa_pre pmap rsp1 Slots1 Addr1 Writ1 Alig1 
-           m2 (emem s2) (emem s1) (emem s2) empty_table rmap2 Vm.init).
-  exists (st_sa_post pmap rsp1 Slots1 Addr1 Writ1 Alig1 
-            m2 (emem s2) (emem s1) (emem s2) empty_table table3 rmap3 Vm.init).
-  (* unfold st_sa_pre.
-     Print extend_mem. *)
-  (* Print valid_state. seems ok. *)
-  (* unfold st_sa_post, st_sa_pre. *)
+    exists (st_sa_pre pmap rsp1 Slots1 Addr1 Writ1 Alig1 
+             m2 (emem s2) (emem s1) (emem s2) empty_table rmap2 Vm.init).
+    exists (st_sa_post pmap rsp1 Slots1 Addr1 Writ1 Alig1 
+             m2 (emem s2) (emem s1) (emem s2) empty_table table3 rmap3 Vm.init).
   
-  split => //.
+    split => //.
   
-  { (* HERE: we come to wequiv, that is to xrutt; we should be able to
-     distinguish the OOM case, but here it does not matter, because we
-     have weakened it_check_cP_aux *)
-    unfold wequiv, wkequiv, wkequiv_io. 
+    { (* HERE: we come to wequiv, that is to xrutt; we should be able to
+     distinguish the OOM case. *)
+      unfold wequiv, wkequiv, wkequiv_io. 
     (* execution of the body. HERE: need to weaken it_check_cP_aux. 
-      NOTICE: this eliminates xrutt  *)
-    apply: it_check_cP_aux => //.
-    + exact hsao. 
-    + exact halloc.
+      NOTICE: this eliminates xrutt.  *)
+      apply: it_check_cP_aux => //.
+      + exact hsao. 
+      + exact halloc.
       (* depends on wf_table_vars, which does not seem problematic *)
-      by apply: valid_state_wf_table_vars hvs'.
-  }
+        by apply: valid_state_wf_table_vars hvs'.
+    }
   
   (* HERE: notice that s2 is only weakly valid. that is: hass is
-     weaker (ass_above_limit may not hold). in principle, we should
-     discharge easily in case of OOM, and this should be done by using
-     st_sa_pre. *)
-  unfold wrequiv, wrequiv_io. unfold st_sa_post, st_sa_pre.
-  move=> s1' s2' fr1 [vme] [hvs''' hstable hext''' hvalw hvalw'] _.
+     weaker (ass_above_limit may not hold).  *)
+    unfold wrequiv, wrequiv_io. unfold st_sa_post, st_sa_pre.
+    move=> s1' s2' fr1 [vme] [hvs''' hstable hext''' hvalw hvalw'] _.
 
-  rewrite /finalize_funcall; t_xrbindP =>
-            vres1 hvres1 vres1' hvres1' <- {fr1} /=.
+    rewrite /finalize_funcall; t_xrbindP =>
+              vres1 hvres1 vres1' hvres1' <- {fr1} /=.
   (* get_var of results *)
-  have harr: List.Forall2 (fun osr (x : var_i) => osr <> None -> is_arr_var x) (map fst alloc_params) (f_params fd).
-  + by apply: (Forall2_trans _ (init_params_alloc_params_not_None hparams) (init_params_aarr hparams)); auto.
-  have hsub' := write_vars_subtype harr hs1.
-  have haddr := init_params_alloc_params rsp hargs'' heqinmem_args'' hparams vme.
-  have [vres2 [hvres2 hresults heqinmem_res]] :=
-    check_resultsP hpmap hvs''' hsub' haddr hcresults hvres1.
-  rewrite hvres2 /=.
+    have harr: List.Forall2 (fun osr (x : var_i) => osr <> None -> is_arr_var x) (map fst alloc_params) (f_params fd).
+    + by apply: (Forall2_trans _ (init_params_alloc_params_not_None hparams) (init_params_aarr hparams)); auto.
+    have hsub' := write_vars_subtype harr hs1.
+    have haddr := init_params_alloc_params rsp hargs'' heqinmem_args'' hparams vme.
+    have [vres2 [hvres2 hresults heqinmem_res]] :=
+      check_resultsP hpmap hvs''' hsub' haddr hcresults hvres1.
+    rewrite hvres2 /=.
   (* truncate_val of results *)
-  have [vres2' [hvres2' heqinmem_res']] :=
-    mapM2_truncate_val_value_eq_or_in_mem hvres1' heqinmem_res.
-  have hresults' := mapM2_truncate_val_wf_results hvres1' hvres2' heqinmem_res hresults.
-  have hnnone: List.Forall (fun oi => forall i, oi = Some i -> nth None (sao_params (local_alloc fn)) i <> None)
+    have [vres2' [hvres2' heqinmem_res']] :=
+      mapM2_truncate_val_value_eq_or_in_mem hvres1' heqinmem_res.
+    have hresults' := mapM2_truncate_val_wf_results hvres1' hvres2' heqinmem_res hresults.
+    have hnnone: List.Forall (fun oi => forall i, oi = Some i -> nth None (sao_params (local_alloc fn)) i <> None)
                            (sao_return (local_alloc fn)).
-  { apply: List.Forall_impl (check_results_alloc_params_not_None hcresults).
-    move=> oi hnnone i ?; subst oi.
-    move: hnnone => /(_ _ refl_equal).
-    case hsr: nth => [sr|//] _.
-    apply (Forall2_nth (init_params_alloc_params_not_None hparams) None None (nth_not_default hsr ltac:(discriminate))).
-    by rewrite hsr.
-  }  
-  have [/esym hsize _] := Forall3_size heqinmem_args.
-  have hresults'' :=
-    value_uincl_wf_results hsize heqinmem_args1 hptreq hnnone hresults'.
-  rewrite hvres2' /=.
+    { apply: List.Forall_impl (check_results_alloc_params_not_None hcresults).
+      move=> oi hnnone i ?; subst oi.
+      move: hnnone => /(_ _ refl_equal).
+      case hsr: nth => [sr|//] _.
+      apply (Forall2_nth (init_params_alloc_params_not_None hparams) None None (nth_not_default hsr ltac:(discriminate))).
+      by rewrite hsr.
+    }  
+    have [/esym hsize _] := Forall3_size heqinmem_args.
+    have hresults'' :=
+      value_uincl_wf_results hsize heqinmem_args1 hptreq hnnone hresults'.
+    rewrite hvres2' /=.
   (* finalize *)
-  have hfss := Memory.free_stackP (emem s2').  
-  have hvalideq1: validw m1 =3 validw (emem s1').
-  + by have /= -> := write_vars_memP hs1.
-  have hvalideq2: validw m2 =3 validw (free_stack (emem s2')).
-  + apply: (alloc_free_validw_stable hass _ _ hfss);
-    by have /= -> := write_vars_memP hs2.
-  have heqinmem_res'' :=
-    free_stack_spec_value_eq_or_in_mem hargs hvalideq2 hfss hnnone hresults'' heqinmem_res'.
-  eexists; first reflexivity.
-  split => //=.
-  + by case: hvs'''.
-  + apply (free_stack_spec_extend_mem hext''' hfss).
-    move=> p.
-    rewrite -hvalideq1 -hvalideq2.
-    by apply hext.(em_valid).
-  + rewrite /mem_unchanged_params.
-    move=> p hvalid1 hvalid2 hdisjp.
-    rewrite -hfss.(fss_read_old8) -?hvalideq2 //.
-    have /vs_unchanged := hvs'''; apply => //.
-    + by rewrite -hvalideq1.
-    apply (disjoint_from_writable_params_all_slots hlayout hover hargs'' hsub hparams).
-    + by apply (value_uincl_disjoint_from_writable_params heqinmem_args1 hptreq hdisjp).
+    have hfss := Memory.free_stackP (emem s2').  
+    have hvalideq1: validw m1 =3 validw (emem s1').
+    + by have /= -> := write_vars_memP hs1.
+    have hvalideq2: validw m2 =3 validw (free_stack (emem s2')).
+    + apply: (alloc_free_validw_stable hass _ _ hfss);
+      by have /= -> := write_vars_memP hs2.
+    have heqinmem_res'' :=
+      free_stack_spec_value_eq_or_in_mem hargs hvalideq2 hfss hnnone hresults'' heqinmem_res'.
+    eexists; first reflexivity.
+    split => //=.
+    + by case: hvs'''.
+    + apply (free_stack_spec_extend_mem hext''' hfss).
+      move=> p.
+      rewrite -hvalideq1 -hvalideq2.
+      by apply hext.(em_valid).
+    + rewrite /mem_unchanged_params.
+      move=> p hvalid1 hvalid2 hdisjp.
+      rewrite -hfss.(fss_read_old8) -?hvalideq2 //.
+      have /vs_unchanged := hvs'''; apply => //.
+      + by rewrite -hvalideq1.
+      apply (disjoint_from_writable_params_all_slots hlayout hover hargs'' hsub hparams).
+      + by apply (value_uincl_disjoint_from_writable_params heqinmem_args1 hptreq hdisjp).
     (* HERE: ass_fresh. does not seem problematic *)  
-    have ? := hass.(ass_fresh) hvalid1.
-    split.
-    + by apply hover.
-    + apply is_align_no_overflow.
-      by apply is_align8. 
-    by apply or_comm.
-  rewrite /finalize_stk_mem.
-  apply: (alloc_free_stack_stable hass _ hfss).
-  apply: stack_stable_trans hstable.
-  rewrite (@write_vars_lvals _ _ _ _ _ [::]) in hs2.
-  apply: write_lvals_stack_stable hs2.
+      have ? := hass.(ass_fresh) hvalid1.
+      split.
+      + by apply hover.
+      + apply is_align_no_overflow.
+        by apply is_align8. 
+      by apply or_comm.
+    rewrite /finalize_stk_mem.
+    apply: (alloc_free_stack_stable hass _ hfss).
+    apply: stack_stable_trans hstable.
+    rewrite (@write_vars_lvals _ _ _ _ _ [::]) in hs2.
+    apply: write_lvals_stack_stable hs2.
   }
 Admitted.
 
@@ -4471,10 +4391,6 @@ Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
 
 Context (oracle_ok: stk_alloc_oracle_t -> bool).
 
-
-(* Print wiequiv_f. Print wkequiv_io. -> uses xrutt *)
-
-(* HERE: in the end, the distinction should come from here *)
 Theorem it_alloc_progP nrip nrsp data oracle_g oracle (P: uprog) (SP: sprog) fn :
   alloc_prog shparams saparams is_move_op fresh_var_ident pp_sr nrip nrsp data oracle_g oracle P = ok SP ->
   forall ev rip,
@@ -4487,7 +4403,7 @@ Theorem it_alloc_progP nrip nrsp data oracle_g oracle (P: uprog) (SP: sprog) fn 
                   (map (oapp pp_align U8) (oracle fn).(sao_params))
                   (fvals fs1) (fvals fs2)
         , Forall3 (value_eq_or_in_mem (fmem fs2)) (oracle fn).(sao_params) (fvals fs1) (fvals fs2)
-          & (* HERE: here you probably want the REAL alloc_ok *)
+          & (* HERE: this is weak now *)
             alloc_ok SP fn (fmem fs2) ])
      fn fn
     (fun fn _ fs1 fs2 fr1 fr2 =>
