@@ -38,7 +38,7 @@ Proof using rE_trans fresh_var_ident Hp.
   have h1 : wiequiv_f p1 p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
   + eapply (wiequiv_f_trans rpreF_trans_eq_eq_eq).
     2: eapply toec_for_l; exact hp1.
-    2: apply toec_while_l.
+    2: by apply: toec_while_l.
     by move=> > ?? [?->->].
   have h2 : wiequiv_f p2 p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
   + eapply (wiequiv_f_trans rpreF_trans_eq_eq_eq).

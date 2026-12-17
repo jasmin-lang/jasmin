@@ -471,6 +471,9 @@ End FUN_BODY_HYP.
 Section HOARE_CORE.
 
 Context {E E0: Type -> Type}  {sem_F : sem_Fun E} {wE: with_Error E E0} {iE0 : InvEvent E0} {iEr : InvErr}.
+Context {keep : KeepAssumes E}.
+(* For the rules that hold in the default mode only. *)
+Context {hd : IsDefaultMode keep}.
 
 Context (p : prog) (ev: extra_val_t).
 
@@ -583,13 +586,13 @@ Lemma hoare_assert (P Q : Pred_c) Qerr ii a :
   rhoare P (fun s => sem_assert (p_globs p) s a) PredT Qerr ->
   (forall s, P s -> sem_assert (p_globs p) s a = ok tt -> Q s) ->
   hoare P [:: MkI ii (Cassert a)] Q.
-Proof.
+Proof using hd.
   move=> herr he ha ; rewrite /hoare /isem_cmd_ /=.
   apply khoare_bind with Q; last by apply khoare_ret.
   apply  khoare_ioP.
   move => s0 hpre.
   apply khoare_read with (R:= (fun _ => P s0 /\ sem_assert (p_globs p) s0 a = ok tt)).
-  + rewrite /isem_assert.
+  + rewrite /isem_assert (is_default_mode (keep:=keep)).
     apply khoare_iresult with (Qerr).
     + move => s e h; subst.
       exact: (herr _ _ hpre).
@@ -602,6 +605,73 @@ Proof.
     apply khoare_ret.
     move => s heq;subst.
     by apply: ha.
+Qed.
+
+(* An assertion that raises an error, i.e. not an assumption of the keep mode. *)
+Lemma hoare_assert_label (P Q : Pred_c) Qerr ii a :
+  (isSome keep -> ~~ is_assume_label a.1) ->
+  (forall s e, P s -> Qerr e -> rInvErr s e) ->
+  rhoare P (fun s => sem_assert (p_globs p) s a) PredT Qerr ->
+  (forall s, P s -> sem_assert (p_globs p) s a = ok tt -> Q s) ->
+  hoare P [:: MkI ii (Cassert a)] Q.
+Proof.
+  move=> hl herr he ha ; rewrite /hoare /isem_cmd_ /=.
+  apply khoare_bind with Q; last by apply khoare_ret.
+  move=> s hP; rewrite isem_assert_iresult //.
+  have := he s hP; case heq: sem_assert => [[] | e] /= hQ.
+  + by rewrite bind_ret_l; apply lutt_Ret; apply: ha.
+  rewrite bind_throw; apply lutt_Vis => //=.
+  rewrite /preInv /= /subevent /= /resum /= /fromErr mid12.
+  exact: herr hP hQ.
+Qed.
+
+(* In keep mode, an assumption: its failure raises the event [Assume]. *)
+Lemma hoare_assume (P Q : Pred_c) Qerr ii a inj :
+  keep = Some inj -> is_assume_label a.1 ->
+  (forall s e, P s -> Qerr e -> ~~ is_assume_err e -> rInvErr s e) ->
+  (forall s l, P s -> Qerr (ErrAssert l) -> is_assume_label l -> preInv (inj _ (Assume l))) ->
+  rhoare P (fun s => sem_assert (p_globs p) s a) PredT Qerr ->
+  (forall s, P s -> sem_assert (p_globs p) s a = ok tt -> Q s) ->
+  hoare P [:: MkI ii (Cassert a)] Q.
+Proof.
+  move=> hk hl herr hass he ha; rewrite /hoare /isem_cmd_ /=.
+  apply khoare_bind with Q; last by apply khoare_ret.
+  move=> s hP; rewrite /isem_assert hk hl /isem_assume.
+  have := he s hP; case heq: sem_assert => [[] | e] /= hQ.
+  + by rewrite bind_ret_l; apply lutt_Ret; apply: ha.
+  have hthrow : ~~ is_assume_err e -> lutt preInv postInv Q (ITree.bind (throw (X:=unit) e) (fun=> Ret s)).
+  + move=> hn; rewrite bind_throw; apply lutt_Vis => //=.
+    rewrite /preInv /= /subevent /= /resum /= /fromErr mid12.
+    exact: herr hP hQ hn.
+  case: e heq hQ hthrow => [||||||| l] heq hQ hthrow /=; try by apply hthrow.
+  case: ifP => hl'; last by apply hthrow => /=; rewrite hl'.
+  rewrite bind_iassume /iassume; apply lutt_Vis => //.
+  exact: hass hP hQ hl'.
+Qed.
+
+(* In any mode, when every failure is allowed. *)
+Lemma hoare_assert_any (P Q : Pred_c) ii a :
+  (forall s e, P s -> rInvErr s e) ->
+  (forall s inj l, keep = Some inj -> P s -> preInv (inj _ (Assume l))) ->
+  (forall s, P s -> sem_assert (p_globs p) s a = ok tt -> Q s) ->
+  hoare P [:: MkI ii (Cassert a)] Q.
+Proof.
+  move=> herr hass ha.
+  have [[inj hk] | hk] : (exists inj, keep = Some inj) \/ keep = None.
+  + by case: keep; eauto.
+  + case hl: (is_assume_label a.1).
+    + apply: (hoare_assume (Qerr := PredT) _ hk) => //.
+      + by move=> s e hP _ _; apply herr.
+      + by move=> s l hP _ _; apply: hass hk hP.
+      exact: rhoare_true.
+    apply: (hoare_assert_label (Qerr := PredT)) => //.
+    + by rewrite hl.
+    + by move=> s e hP _; apply herr.
+    exact: rhoare_true.
+  apply: (hoare_assert_label (Qerr := PredT)) => //.
+  + by rewrite hk.
+  + by move=> s e hP _; apply herr.
+  exact: rhoare_true.
 Qed.
 
 Lemma hoare_if_full P Q Qerr ii e c c' :
@@ -855,6 +925,7 @@ End HOARE_CORE.
 Section TRIVIAL.
 
 Context {E E0: Type -> Type}  {sem_F : sem_Fun E} {wE: with_Error E E0}.
+Context {keep : KeepAssumes E}.
 
 Context (p : prog) (ev: extra_val_t).
 
@@ -880,6 +951,7 @@ Notation ihoare   := (hoare (sem_F := sem_fun_full)).
 Section HOARE_FUN.
 
 Context {E E0: Type -> Type} {wE: with_Error E E0} {iE0 : InvEvent E0} {iEr : InvErr}.
+Context {keep : KeepAssumes E}.
 
 Context (p : prog) (ev: extra_val_t) (spec : HoareSpec).
 
@@ -945,6 +1017,9 @@ Notation whoare_f := (hoare_f_ii (iEr := invErrT)).
 Section WHOARE_CORE.
 
 Context {E E0: Type -> Type}  {sem_F : sem_Fun E} {wE: with_Error E E0} {iE0 : InvEvent E0}.
+Context {keep : KeepAssumes E}.
+(* For the rules that hold in the default mode only. *)
+Context {hd : IsDefaultMode keep}.
 
 Context (p : prog) (ev: extra_val_t).
 
@@ -975,7 +1050,7 @@ Lemma whoare_assert (P Q : Pred_c) ii a :
   rhoare P (fun s => sem_assert (p_globs p) s a) PredT PredT ->
   (forall s, P s -> sem_assert (p_globs p) s a = ok tt -> Q s) ->
   whoare p ev P [:: MkI ii (Cassert a)] Q.
-Proof. by apply hoare_assert. Qed.
+Proof using hd. by apply hoare_assert. Qed.
 
 Lemma whoare_if_full P Q ii e c c' :
   rhoare P (sem_cond (p_globs p) e) (fun _ => True) PredT ->
@@ -1044,6 +1119,7 @@ Notation iwhoare   := (hoare (sem_F := sem_fun_full) (iEr := invErrT)).
 Section WHOARE_FUN.
 
 Context {E E0: Type -> Type} {wE: with_Error E E0} {iE0 : InvEvent E0}.
+Context {keep : KeepAssumes E}.
 
 Context (p : prog) (ev: extra_val_t) (spec : HoareSpec).
 
@@ -1110,6 +1186,7 @@ Context
   {dc : DirectCall}.
 
 Context {E E0: Type -> Type} {sem_F : sem_Fun E} {wE: with_Error E E0}.
+Context {keep : KeepAssumes E}.
 
 Context (p : prog) (ev : extra_val_t).
 
@@ -1155,7 +1232,8 @@ Proof.
     move=> v _; apply wrhoareP => s s' <-.
     by rewrite write_Ii write_i_syscall => /vrvsP /=.
   + move => a ii s0.
-    apply whoare_assert; try auto using rhoare_true.
+    apply hoare_assert_any => //.
+    + by move=> > _ _; rewrite /preInv; case: mfun1.
     move=> ? -> ? //=.
   + move=> e c1 c2 hc1 hc2 ii s0.
     apply whoare_if; first by auto using rhoare_true.

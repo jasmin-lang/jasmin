@@ -253,9 +253,20 @@ Arguments map_errP {_ _ _ _ _ _}.
 
 Definition assertion_label := string.
 
+(* The labels of the assertions a pass turns into assumptions: one label per
+   pass. The source program never uses them. *)
+Definition contracts_lbl : assertion_label := "contracts_to_asserts"%string.
+Definition assume_labels : seq assertion_label := [:: contracts_lbl].
+Definition is_assume_label (l : assertion_label) : bool :=
+  has (String.eqb l) assume_labels.
+
 Variant error :=
  | ErrOob | ErrAddrUndef | ErrAddrInvalid | ErrStack | ErrType | ErrArith | ErrSemUndef
  | ErrAssert of assertion_label.
+
+(* The error raised by a failing assumption. *)
+Definition is_assume_err (e : error) : bool :=
+  if e is ErrAssert l then is_assume_label l else false.
 
 Definition exec t := result error t.
 
