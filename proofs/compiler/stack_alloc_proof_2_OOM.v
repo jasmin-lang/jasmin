@@ -4043,7 +4043,7 @@ Definition alloc_stack_is_ok fn m2 : Prop :=
         (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
         (sao_extra_size (local_alloc fn)) = ok m2'.
 
-(* HERE: used as discriminating condition on stack frame allocation.
+(* HERE not used: discriminating condition on stack frame allocation.
    this comes from what is the 'init_state' computation in the strong
    lemma. Notice: alloc_stack is used in init_stk_state, and this is
    used to define init_state in the semCallParams instance
@@ -4053,69 +4053,40 @@ Definition alloc_stack_core fn m2 : exec mem :=
         (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
         (sao_extra_size (local_alloc fn)).
 
+Definition allocatable_stack_bool : ∀ {pd : PointerData}, mem → Z → bool :=
+  λ (pd : PointerData) (m : mem) (z : Z), Z.leb 0 z &&
+     Z.leb z (wunsigned (top_stack m) - wunsigned (stack_limit m)).
+
+(* HERE: used as discriminating condition on stack frame allocation. *)
+Definition alloc_ok_size_cond (SP: sprog) fn m2 (fd: _fundef extra_fun_t)
+  (hfd: get_fundef (p_funcs SP) fn = Some fd) : bool :=
+   allocatable_stack_bool m2 (sf_total_stack fd.(f_extra)).
+
 Lemma it_check_cP fn : wiequiv_f P P' tt rip (rpreF (eS:=sa_spec)) fn fn (rpostF (eS:=sa_spec)).
 Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP Halloc_fd rip_rsp_neq.
   apply wequiv_fun_indB => {} fn _ [scs1 m1 vargs1] [_ m2 vargs2] [<- /= <-]
                             hext hargs heqinmem_args hok fd hfd.  
   have [fd2 halloc hfd2] := Halloc_fd hfd.
   exists fd2 => //.
-
-  set saoP := alloc_stack_core fn m2.
-  destruct saoP as  [m2' | e0 ] eqn: halloc_stk; last first.
-  { left. exists e0.
-    (* NEW: need to make initializa_funcall fail for alloc_stack = error *)
-    unfold alloc_stack_core in *.
-    unfold initialize_funcall, init_state, sCP_stack, init_stk_state.
-    unfold alloc_stack in *.
-    subst saoP; simpl in *.
-
-    destruct (mapM2 _ _ _) as [ll0 | e1 ]; simpl.
-    
-    { rewrite Let_Let; simpl.      
-      destruct Memory.M; simpl in *.
-
-      have XX: alloc_stack m2
-         (sf_align
-          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
-             fd2))
-         (sf_stk_sz
-          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
-             fd2))
-         (sf_stk_ioff
-          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
-             fd2))
-         (sf_stk_extra_sz
-          (@f_extra asm_op (@_asmop asm_op syscall_state sip) stk_fun_extra
-             fd2)) =
-               alloc_stack m2 (sao_align (local_alloc fn))
-               (sao_size (local_alloc fn))
-               (sao_ioff (local_alloc fn)) (sao_extra_size (local_alloc fn)).
-      { specialize (Halloc_fd hfd).
-        destruct Halloc_fd as [fd3 HH].
-        rewrite hfd2 in H.
-        inversion H; subst. clear H.
-        simpl in *.
-
-        (* HERE: anything missing? *)
-        admit.
-      }  
-
-      rewrite XX.
-      rewrite halloc_stk; simpl; auto.
-    }
   
-    { (* HERE: should abstract over error messages *)
-      admit. }
+  set saoP := alloc_ok_size_cond m2 hfd2.  
+  destruct saoP eqn: w_sao; last first.
+  
+  { left. 
+    (* NEW: need to make initializa_funcall fail for alloc_stack = error *)
+    admit.
   }
 
   { right.
-
+    have hok_full : alloc_ok_FULL P' fn m2.
+    { admit. }
+    
     move: halloc; rewrite /alloc_fd /alloc_fd_aux /=.
     t_xrbindP=> fd2' stack hlayout [[locals1 rmap1] vnew1] hlocal_map.
     t_xrbindP=> -[[[vnew2 locals2] rmap2] alloc_params] hparams.
     t_xrbindP=> /ZleP hextra /ZleP hmax.
     move=> [[table3 rmap3] c] halloc.
-    t_xrbindP=> res hcresults ??; subst fd2 fd2' => /=.
+    t_xrbindP=> res hcresults ??; subst fd2' => /=.
     rewrite /initialize_funcall => s1; t_xrbindP => /=.
     move=> vargs1' hvargs1' _ [<-] hs1.
 
@@ -4126,18 +4097,33 @@ Proof using no_overflow_glob_size hmap P'_globs hshparams hsaparams is_move_opP 
     have heqinmem_args1 := mapM2_dc_truncate_value_uincl hvargs1'.
     have hptreq := mapM2_truncate_val_ptr_eq heqinmem_args hvargs2'.
 
+    (* init_state *)
+    subst fd2; simpl in *.
+    have [m2' halloc_stk]: exists m2',  
+       alloc_stack m2 (sao_align (local_alloc fn)) (sao_size (local_alloc fn)) (sao_ioff (local_alloc fn))
+                   (sao_extra_size (local_alloc fn)) = ok m2'.
+    { apply Memory.alloc_stack_complete.
+      have [h1 h2 _] := init_stack_layoutP hlayout.
+      apply /and4P; split.
+      1-3: by apply/ZleP.
+      move: hok_full. rewrite /alloc_ok_FULL => /(_ _ hfd2) /=; rewrite /allocatable_stack.
+      rewrite /sf_total_stack /= => -[hallocatable hal].
+      move: hmax; rewrite /sao_frame_size.
+      case: is_RAnone hal hallocatable => [_|-> //] hallocatable hmax; last by apply /ZleP; lia.
+      case: is_align; last by apply /ZleP; lia.
+      apply /ZleP.
+      have := round_ws_range (sao_align (local_alloc fn)) (sao_size (local_alloc fn) + sao_extra_size (local_alloc fn)).
+      by lia.
+    }
     subst saoP; simpl in *.
-    unfold alloc_stack_core in *.
-
+    clear w_sao.
   (* HERE: hass: alloc_stack_spec; it relies on halloc_stk. alloc_stk
   in itself is not critical, but alloc_stack_spec is. *)  
     have hass := Memory.alloc_stackP halloc_stk.
-
-    simpl in *.
+    
     (* HERE: problem in fex: stk_fun_extra (with sf_stk_max) *)
     set fex := {| sf_align := _ |} in hfd2.
-    set rsp := top_stack m2'.
-  
+    set rsp := top_stack m2'.  
     set vrsp' := {| vtype := spointer; vname := P'.(p_extra).(sp_rsp); |}.
     set vrip' := {| vtype := spointer; vname := P'.(p_extra).(sp_rip); |}.
 
