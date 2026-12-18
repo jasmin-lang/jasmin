@@ -20,7 +20,9 @@ Context
 #[local] Existing Instance nosubword.
 #[local] Existing Instance indirect_c.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {E E0: Type -> Type} {wE : with_Error E E0} 
+  {sD : Declassify_subevent E0} {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Context (p : prog) (ev : extra_val_t).
 
@@ -40,10 +42,32 @@ Fixpoint cast_rels (tys : seq atype) (vs' vs : values) : Prop :=
 Lemma cast_rels_refl tys vs : cast_rels tys vs vs.
 Proof. by elim: tys vs => [|ty tys ih] [|v vs] //=. Qed.
 
+(* The declassified value is the first argument of the operator. *)
+Lemma cast_rels_nth ty tys vs1 vs2 :
+  cast_rels (ty :: tys) vs1 vs2 ->
+  cast_rel ty (nth (Vbool true) vs1 0) (nth (Vbool true) vs2 0).
+Proof. by case: vs1 vs2 => [|v1 vs1] [|v2 vs2] //= []. Qed.
+
 Lemma cast_rel_truncate_val ty v' v :
   cast_rel ty v' v ->
   truncate_val (eval_atype ty) v' = truncate_val (eval_atype ty) v.
 Proof. by rewrite /truncate_val => ->. Qed.
+
+(* Two values of the same type are both arrays, both words, or both scalars;
+   on an array, [of_val] is the identity, so full definedness transfers. *)
+Lemma cast_rel_is_fully_defined ty v1 v2 x :
+  cast_rel ty v1 v2 ->
+  of_val (eval_atype ty) v1 = ok x ->
+  is_fully_defined v1 -> is_fully_defined v2.
+Proof.
+rewrite /= => heq hv1.
+have hv2 : of_val (eval_atype ty) v2 = ok x by rewrite -heq.
+move: hv1 hv2; case: (eval_atype ty) x => [||n|ws] x.
++ by move=> _ /to_boolI ->.
++ by move=> _ /to_intI ->.
++ by move=> /to_arrI -> /to_arrI ->.
+by move=> _ /to_wordI [? [? [-> _]]].
+Qed.
 
 Lemma cast_rels_truncate_vals tys vs' vs :
   cast_rels tys vs' vs ->
@@ -327,7 +351,7 @@ Let Pc (c : cmd) :=
     (toec_cast_c (toec_cast_i (fun_tyin_of p)) c) c eq.
 
 Lemma toec_cast_cP : ∀ c, Pc c.
-Proof.
+Proof using rE_decl_eq.
   apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) => //.
   all: subst Pi_r Pi Pc => /=.
   - by apply wequiv_nil.
@@ -343,6 +367,19 @@ Proof.
   - move=> xs tg o es ii.
     apply wequiv_opn with (cast_rels (sopn_tin o)) eq.
     + exact: toec_cast_esP.
+    + case: is_OdeclassifyP => [[ty|len]|//] /=.
+      + move=> vs1 vs2 /(cast_rels_nth (tys := [::])) hc.
+        move=> s t e _; t_xrbindP => hdef v htr dv hdv <-.
+        move: htr; rewrite /truncate_val; t_xrbindP => x hx ?; subst v.
+        have hdef2 := cast_rel_is_fully_defined hc hx hdef.
+        move: hc; rewrite /= hx => hc; rewrite hdef2 /= -hc /= hdv /=.
+        eexists; first reflexivity.
+        exact: preRelDeclassify_refl.
+      move=> vs1 vs2 /(cast_rels_nth (ty := aword Uptr) (tys := [::])) hc.
+      move=> s t e <-; t_xrbindP => p0 hp0 b hb <-.
+      move: hc; rewrite /= hp0 => <- /=; rewrite hb /=.
+      eexists; first reflexivity.
+      exact: preRelDeclassify_refl.
     + move=> _ _ _.
       by apply/wrequiv_eq_fun/cast_rels_exec_sopn.
     move=> vs _ <-.
@@ -388,7 +425,7 @@ Qed.
 
 Lemma toec_cast_f fn :
   wiequiv_f p' p ev ev (rpreF (eS := cast_spec)) fn fn (rpostF (eS := cast_spec)).
-Proof.
+Proof using rE_decl_eq.
   apply wequiv_fun_ind_wa => {}fn _ fs1 fs2 [<- hfs] fd'.
   rewrite get_map_prog.
   case hfd: get_fundef => [fd | //] [<-].
@@ -407,7 +444,7 @@ Qed.
 
 Lemma toec_cast_l fn :
   wiequiv_f p' p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof.
+Proof using rE_decl_eq.
   have := toec_cast_f (fn := fn).
   apply: wkequiv_io_weaken => //.
   move=> fs _ [_ <-].

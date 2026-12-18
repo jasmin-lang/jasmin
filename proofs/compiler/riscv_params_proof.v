@@ -365,7 +365,8 @@ Proof.
   split=> /=.
   + exact: (lower_addressing_prog_invariants (pT:=progStack)).
   + exact: (lower_addressing_fd_invariants (pT:=progStack)).
-  by move=> > /(it_lower_addressing_progP (pT := progStack)).
+  move=> ??????????? h.
+  exact: (it_lower_addressing_progP (pT := progStack) h).
 Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -609,7 +610,7 @@ End ASM_GEN.
 (* Speculative execution. *)
 
 Lemma riscv_hshp: slh_lowering_proof.h_sh_params (ap_shp riscv_params).
-Proof. by constructor; move=> ???? []. Qed.
+Proof. by constructor => [???? [] | ]. Qed.
 
 
 (* ------------------------------------------------------------------------ *)

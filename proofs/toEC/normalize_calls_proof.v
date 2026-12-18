@@ -1,6 +1,6 @@
 From ITree Require Import ITree ITreeFacts.
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype ssrnat seq.
-Require Import compiler_util psem psem_facts.
+Require Import compiler_util psem psem_facts sopn_facts.
 Require Import normalize_calls.
 
 Set SsrOldRewriteGoalsOrder.  (* change Set to Unset when porting the file, then remove the line when requiring MathComp >= 2.6 *)
@@ -410,7 +410,19 @@ Proof.
   by t_xrbindP => _; t_xrbindP => -[[acc2 xs2] post2] /nc_dests_basic hb [_ <-].
 Qed.
 
-Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+(* A declassify writes nothing, hence its destinations are left as they are. *)
+Lemma normalize_dests_declassify fii ii X tg lvs o d xs post :
+  is_Odeclassify o = Some d ->
+  normalize_dests fresh_var_ident arrays_by_size fii X ii tg lvs (sopn_tout o) = ok (xs, post) ->
+  xs = lvs /\ post = [::].
+Proof.
+  move=> /sopn_tout_declassify ->; rewrite /normalize_dests.
+  by case: lvs => [ | lv lvs] [<- <-].
+Qed.
+
+Context {E E0 : Type -> Type} {wE : with_Error E E0}
+  {sD : Declassify_subevent E0} {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Lemma nc_call X ii xs1 xs2 f es c1 (Q : rel_c) :
   all basic_i c1 ->
@@ -469,7 +481,7 @@ Let Pc (c : cmd) :=
   wequiv_rec p' p ev ev nc_spec (st_eq_on X) c' c (st_eq_on X).
 
 Lemma normalize_calls_body : forall c, Pc c.
-Proof using Hp.
+Proof using Hp rE_decl_eq.
   apply (cmd_rect (Pr := Pi_r) (Pi := Pi)).
   + done.
   + by move=> fii X c' _ [<-]; apply wequiv_nil.
@@ -485,15 +497,20 @@ Proof using Hp.
     all: by split; try done; rewrite /read_es /read_rvs /=; SvD.fsetdec. }
   { move=> xs tg o es ii fii X c' hsub /=.
     rewrite vars_I_opn in hsub.
-    case: ifP => _; last first.
-    + move=> [<-]; apply wequiv_opn_rel_eq with checker_st_eq_on X => //.
+    (* the instruction, with its destinations untouched *)
+    have hopn : wequiv_rec p' p ev ev nc_spec (st_eq_on X)
+      [:: MkI ii (Copn xs tg o es)] [:: MkI ii (Copn xs tg o es)] (st_eq_on X).
+    + apply wequiv_opn_rel_eq with checker_st_eq_on X => //.
       + by split => //; SvD.fsetdec.
       by split; move: hsub; rewrite /vars_lvals; SvD.fsetdec.
+    case: ifP => _; last by move=> [<-].
     rewrite /normalize_dests_i; t_xrbindP => -[xs' post] hnd [<-].
+    case hd: (is_Odeclassify o) => [d|].
+    + by have [-> ->] := normalize_dests_declassify hd hnd.
     have hsubl : Sv.Subset (vars_lvals xs) X by SvD.fsetdec.
-    apply wequiv_basic_esem; first by rewrite /= (normalize_dests_basic hnd).
+    apply wequiv_basic_esem; first by rewrite /= hd (normalize_dests_basic hnd).
     move=> t s U' hts; have [h1 h2 h3] := hts.
-    rewrite esem_cons /= /sem_sopn; t_xrbindP => TF vs ves hves hvs hW hpost.
+    rewrite esem_cons /= hd /= /sem_sopn; t_xrbindP => TF vs ves hves hvs hW hpost.
     have hves' : sem_pexprs (wdb := true) (p_globs p) s es = ok ves.
     + rewrite -eq_globs -hves; symmetry; apply: eq_on_sem_pexprs => //.
       by apply: eq_onI h3; SvD.fsetdec.
@@ -561,7 +578,7 @@ Lemma normalize_calls_finalize fn fd fd' fs :
   normalize_calls_fd fresh_var_ident arrays_by_size p fd = ok fd' ->
   wrequiv (st_eq_on (vars_fd fd)) (finalize_funcall fd') (finalize_funcall fd)
     (rpostF (eS := nc_spec) fn fn fs fs).
-Proof using spp.
+Proof using spp sD rE_decl_eq rE E0.
   move=> hget hfd; rewrite /finalize_funcall.
   case: (normalize_calls_fd_inv hfd) => _ _ _ _ <- <- <- t s fr [h1 h2 h3].
   t_xrbindP => vs hvs vs' htr <-.
@@ -576,7 +593,7 @@ Qed.
 
 Lemma normalize_calls_nc fn :
   wiequiv_f p' p ev ev (rpreF (eS := nc_spec)) fn fn (rpostF (eS := nc_spec)).
-Proof using Hp.
+Proof using Hp rE_decl_eq.
   apply wequiv_fun_ind_wa => {}fn fn' fsi fs [<- <-] fd' H.
   move: (normalize_calls_get_fundef fn); case hget: get_fundef => [fd|]; last by rewrite H.
   move=> [fd'_ Hfd Hfn]; move: Hfn; rewrite H => -[?]; subst fd'_.
@@ -596,7 +613,7 @@ Qed.
 
 Lemma normalize_calls_l fn :
   wiequiv_f p' p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof using Hp.
+Proof using Hp rE_decl_eq.
   move=> fs1 fs2 hpre; have := normalize_calls_nc hpre.
   apply xrutt_facts.xrutt_weaken => //.
   by move=> > [].

@@ -161,7 +161,8 @@ module RiscVTarget: AsmTarget
         [Instr ("call", [ Asm_utils.pp_syscall op ])]
 
     | Declassify_val (lty, a) ->
-        declassify_val (fun _lty a -> Option.default "" (pp_asm_arg a)) lty a
+        let pp_arg a = Option.default "" (pp_asm_arg a) in
+        declassify_val (pp_declassify_arg arch pp_arg) lty a
 
     | Declassify_mem (len, a) ->
         declassify_mem arch len a

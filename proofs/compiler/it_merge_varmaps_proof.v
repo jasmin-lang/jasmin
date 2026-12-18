@@ -302,17 +302,24 @@ Definition PostF {T1 T2} (d1 : recCall T1) (t1: T1) (d2 : recCallK T2) (t2: T2) 
     end
   end t1 t2.
 
-#[local] Instance relEvent_recCall {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0} :
-    EventRels2 (Sum.sum1 recCall E0) (Sum.sum1 recCallK E0) :=
+#[local] Instance relEvent_recCall {E0_l E0_r : Type -> Type} {rE0 : EventRels2 E0_l E0_r} :
+    EventRels2 (Sum.sum1 recCall E0_l) (Sum.sum1 recCallK E0_r) :=
   {| EPreRel0_  := sum_prerelF (@PreF) EPreRel0
    ; EPostRel0_ := sum_postrelF (@PostF) EPostRel0
   |}.
+
+#[local] Instance declassifyEvent_ind2_recCall {E0_l E0_r : Type -> Type}
+  {sD_l : Declassify_subevent E0_l} {sD_r : Declassify_subevent E0_r}
+  {rE0 : EventRels2 E0_l E0_r} {rE_decl_eq : EventRels_decl_eq2 rE0} :
+  EventRels_decl_eq2 (relEvent_recCall (rE0 := rE0)).
+Proof. constructor=> dv; rewrite /EPreRel0_ /= /resum /=; exact: rE_decl_eq_pre. Qed.
 
 Section CMD.
 
 Context {E_l E0_l : Type -> Type} {wE_l: with_Error E_l E0_l}
         {E_r E0_r : Type -> Type} {wE_r: with_Error E_r E0_r}
-        {rE0 : EventRels2 E0_l E0_r}.
+        {sD_l : Declassify_subevent E0_l} {sD_r : Declassify_subevent E0_r}
+        {rE0 : EventRels2 E0_l E0_r} {rE_decl_eq : EventRels_decl_eq2 rE0}.
 
 Context (sem_F1 : sem_Fun (pT:= progStack) E_l)
         (sem_F2 : sem_FunK E_r).
@@ -409,6 +416,23 @@ Proof.
   have [v' -> /= uv']:= check_eP hce hsim hv.
   have [vs' -> /= uvs'] := hrec _ hces _ hvs.
   by eexists; first reflexivity; constructor.
+Qed.
+
+(* Both programs reveal the same value: the memories are equal and the
+   arguments are related by [values_uincl]. *)
+Lemma check_es_trigger_opn ii I es d s t :
+  check_es ii I es = ok tt ->
+  match_estate I s t ->
+  xrutt.xrutt (errcutoff (is_error wE_l)) nocutoff EPreRel EPostRel relT
+    (trigger_opn (wE := wE_l) p s d es) (trigger_opn (wE := wE_r) p t d es).
+Proof using rE_decl_eq.
+  move=> hes hsim; apply xrutt_facts.xrutt_bind with values_uincl.
+  + by apply xrutt_iresult => vs; apply: check_esP hes hsim.
+  move=> vs vs2 hvs; apply xrutt_facts.xrutt_bind with eq.
+  + apply xrutt_iresult => e /(event_of_opn_values_uincl hvs).
+    by rewrite (mvm_mem hsim) => ->; exists e.
+  move=> e _ <-; case: e => dv; apply: xrutt_facts.xrutt_trigger => //.
+  rewrite /EPreRel !mid12; exact: rE_decl_eq_pre.
 Qed.
 
 Lemma check_lvP_match_estate ii I x O s1 s2 t1 v v': check_lv ii I x = ok O ->
@@ -572,7 +596,7 @@ Lemma SvSubset_and s1 s2 s : Sv.Subset (Sv.union s1 s2) s -> Sv.Subset s1 s /\ S
 Proof. move=> h; split; clear -h; SvD.fsetdec. Qed.
 
 Lemma merge_varmaps_cmdP c : Pc c.
-Proof using ok_p hcall mvp_not_written.
+Proof using ok_p hcall mvp_not_written rE_decl_eq.
   apply (cmd_rect (Pr:=Pi_r) (Pi:=Pi) (Pc:=Pc)) => // {c}.
   (* instr_r -> instr *)
   + move=> i ii hi I O hsub /= hck s1 t1 hinv1.
@@ -619,6 +643,10 @@ Proof using ok_p hcall mvp_not_written.
   (* opn *)
   + move=> xs t o es ii I O.
     rewrite /write_i /= => hsub; t_xrbindP => he hx s1 t1 hinv1.
+    apply xrutt_facts.xrutt_bind with relT.
+    + case: is_Odeclassify => [d|]; last exact: xrutt.xrutt_Ret.
+      exact: check_es_trigger_opn he (mvi_match hinv1).
+    move=> _ _ _.
     apply xrutt_iresult => s2; rewrite /sem_sopn.
     t_xrbindP => ws vs ok_v ok_ws ok_s2.
     have [w -> /= vw] := check_esP he (mvi_match hinv1) ok_v.
@@ -821,7 +849,8 @@ Qed.
 
 End CMD.
 
-Context {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context {E E0 : Type -> Type} {wE: with_Error E E0} {sD : Declassify_subevent E0}
+        {rE0 : EventRels E0} {rE_decl_eq : EventRels_decl_eq rE0}.
 
 Lemma merge_varmaps_funP fn1 fn2 :
   wkequiv_io
@@ -829,7 +858,7 @@ Lemma merge_varmaps_funP fn1 fn2 :
     (sem_fun (sem_Fun := sem_fun_full) p global_data dummy_instr_info fn1)
     (it_sems_one_varmap.isem_fun var_tmps p fn2)
     (postF fn1 fn2).
-Proof using ok_p.
+Proof using ok_p rE_decl_eq.
   move=> fs1 t1 hpre /=.
   rewrite /isem_fun /isem_fun_def /it_sems_one_varmap.isem_fun /it_sems_one_varmap.isem_fun_def.
   have {}hpre : PreF (RecCall dummy_instr_info fn1 fs1) (RecCallK fn2 t1) by done.
@@ -982,7 +1011,7 @@ Proof using ok_p.
       by case: Sv_memP => // h [[] ]; clear -h; SvD.fsetdec.
     rewrite (alloc_stack_top_stack ok_m').
     exact: do_align_is_align.
-  have := merge_varmaps_cmdP hfun (m0:=emem s0') (sz:=sf_align (f_extra fd)) hdisj_w hsub checked_body.
+  have := [elaborate merge_varmaps_cmdP hfun (m0:=emem s0') (sz:=sf_align (f_extra fd)) hdisj_w hsub checked_body].
   move=> /(_ s1 (Sv.empty, t1') hpre).
   set post := (post in xrutt.xrutt _ _ _ _ post _ _) => hbody.
   apply (xrutt_facts.xrutt_bind (RR:=post)).
@@ -1127,7 +1156,7 @@ Lemma merge_varmaps_export_callP fn:
               values_uincl res res'
           | None => false
           end]).
-Proof using ok_p.
+Proof using ok_p rE_decl_eq.
   case => fd ok_fd Export fs t; rewrite ok_fd /= => -[] hscs hmem /= [args'] [ hrsp hvgd hargs huargs].
   rewrite /isem_exportcall.
   case: (checkP ok_p ok_fd)=> _ok_wrf.
@@ -1197,7 +1226,7 @@ Lemma merge_varmaps_export_call_checkP fn:
     (isem_fun p global_data fn)
     (it_sems_one_varmap.isem_exportcall_check var_tmps p global_data fn)
     (ovm_post fn).
-Proof using ok_p.
+Proof using ok_p rE_decl_eq.
   move=> /merge_varmaps_export_callP => h fs s /h.
   have -> // : isem_exportcall var_tmps p global_data fn s ≈ isem_exportcall_check var_tmps p global_data fn s.
   rewrite /isem_exportcall /isem_exportcall_check.

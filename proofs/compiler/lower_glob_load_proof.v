@@ -141,6 +141,7 @@ Qed.
 
 Lemma Hopn_aux rip (tmp : var_i) (s1 s2 : estate) t o xs es ii vm1 X :
   sem_sopn (p_globs p) o s1 xs es = ok s2 ->
+  ~~ is_Odeclassify o ->
   vtype tmp = aword Uptr ->
   ~ Sv.In tmp X -> Sv.Subset (read_I (MkI ii (Copn xs t o es))) X ->
   evm s1 =[X] vm1 ->
@@ -149,7 +150,7 @@ Lemma Hopn_aux rip (tmp : var_i) (s1 s2 : estate) t o xs es ii vm1 X :
     = ok (with_vm s2 vm2) &
     evm s2 =[X] vm2.
 Proof using dc glob_addr_opP ok_p'.
-  rewrite !read_writeE => ok_s2 tmp_ty tmp_nin hsub eq_vm1 /=.
+  rewrite !read_writeE => ok_s2 hdecl tmp_ty tmp_nin hsub eq_vm1 /=.
   have [vm2 hsem eq_vm2] :
      exists2 vm2 : Vm.t,
        sem_sopn (p_globs p) o (with_vm s1 vm1) xs es = ok (with_vm s2 vm2)
@@ -161,7 +162,7 @@ Proof using dc glob_addr_opP ok_p'.
     + by move=> z;rewrite read_esE => hz;apply eq_vm1; clear -hsub hz; SvD.fsetdec.
     by rewrite hes /= hex /= hw2.
   rewrite eq_globs in hsem.
-  case hlow: lower_glob_load => [c | ]; last by exists vm2 => //=; rewrite LetK.
+  case hlow: lower_glob_load => [c | ]; last by exists vm2 => //=; rewrite hdecl LetK.
   have [|vm3 hsem3 eq_vm3] := @lower_glob_loadP rip tmp _ _ _ _ _ _ ii _ _ hlow hsem tmp_ty tmp_nin.
   + by clear -hsub; SvD.fsetdec.
   exists vm3; first by rewrite hsem3 with_vm_idem.
@@ -170,7 +171,12 @@ Qed.
 
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 #[ local ]
 Lemma checker_st_eq_onP_ : Checker_eq p p' checker_st_eq_on.
@@ -179,7 +185,7 @@ Proof using ok_p'. apply checker_st_eq_onP; apply eq_globs. Qed.
 
 Lemma it_lower_glob_load_progP fn:
   wiequiv_f p p' ev ev (rpreF (eS:=eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using glob_addr_opP ok_p'.
+Proof using glob_addr_opP ok_p' rE_decl_eq.
   apply wequiv_fun_ind => {}fn _ fs _ [<-] <- fd hget.
   move: ok_p'; rewrite /lower_glob_load_prog.
   set rip := {| vtype := _; vname := _ |}.
@@ -224,9 +230,15 @@ Proof using glob_addr_opP ok_p'.
     split => //; first by clear; SvD.fsetdec.
     by rewrite /read_rvs /= read_rvE; clear -hsub; SvD.fsetdec.
   + move=> xs tg o es ii hsub.
-    apply (wequiv_opn_esem (sip:=sip)) => s t s' /st_relP [-> /= heq] hopn.
-    have [vm2 h ?] := @Hopn_aux rip tmp _ _ _ _ _ _ _ _ _ hopn htytmp tmp_nin hsub heq.
-    by exists (with_vm s' vm2).
+    case hdecl: (is_Odeclassify o) hsub => [d|] hsub; last first.
+    + apply (wequiv_opn_esem (sip:=sip)) => [|s t s' /st_relP [-> /= heq] hopn]; first by rewrite hdecl.
+      have [|vm2 h ?] := @Hopn_aux rip tmp _ _ _ _ _ _ _ _ _ hopn _ htytmp tmp_nin hsub heq.
+      + by rewrite hdecl.
+      by exists (with_vm s' vm2).
+    case: o hdecl hsub => // o _; rewrite !read_writeE => hsub.
+    apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_on X => //.
+    + by split => //; clear -hsub; SvD.fsetdec.
+    by split => //; clear -hsub; SvD.fsetdec.
   + move=> xs sc es ii; rewrite !read_writeE => hsub.
     by apply (wequiv_syscall_rel_eq (sip:=sip)) with checker_st_eq_on X => //=; split=> //; clear -hsub; SvD.fsetdec.
   (* Assertions are not allowed: both sides fail. *)

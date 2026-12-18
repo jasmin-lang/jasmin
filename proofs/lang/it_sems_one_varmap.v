@@ -181,7 +181,7 @@ Context (var_tmp : Sv.t).
 
 Section SEM_I.
 
-Context {E E0} {wE : with_Error E E0} {sem_F : sem_FunK E}.
+Context {E E0} {wE : with_Error E E0} {sD : Declassify_subevent E0} {sem_F : sem_FunK E}.
 
 Let vrsp (p:sprog) : var := vid p.(p_extra).(sp_rsp).
 Let vgd (p:sprog) : var := vid p.(p_extra).(sp_rip).
@@ -247,7 +247,9 @@ with isem_ir (p : sprog) (i : instr_r) (s : estate) : itree E (Sv.t * estate) :=
   match i with
   | Cassgn x tg ty e => iresult (add_fv (vrv x) (sem_assgn p x tg ty e s))
 
-  | Copn xs tg o es => iresult (add_fv (vrvs xs) (sem_sopn (p_globs p) o s xs es))
+  | Copn xs tg o es =>
+    (if is_Odeclassify o is Some d then trigger_opn p s d es else Ret tt);;
+    iresult (add_fv (vrvs xs) (sem_sopn (p_globs p) o s xs es))
 
   | Csyscall xs o es =>
     let fv := Sv.union syscall_kill (vrvs (to_lvals (syscall_sig o).(scs_vout))) in
@@ -300,7 +302,7 @@ End SEM_I.
 (* semantics of instructions parametrized by recCall events *)
 
 Section REC.
-Context {E E0} {wE : with_Error E E0}.
+Context {E E0} {wE : with_Error E E0} {sD : Declassify_subevent E0}.
 
 Definition isem_ir_rec (p : sprog) (i : instr_r) (s : estate)
   : itree (recCallK +' E) (Sv.t * estate) :=
@@ -359,6 +361,11 @@ Proof.
     have F_iresult : forall T (r : exec T), interp F (iresult r) ≈ iresult r.
     + move=> T1 [v | err] /=; first by rewrite interp_ret; reflexivity.
       rewrite F_throw; reflexivity.
+    have F_trigger_opn : forall s0 d es, interp F (trigger_opn p s0 d es) ≈ trigger_opn p s0 d es.
+    + move=> s0 d es; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
+      move=> vs; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
+      move=> e; rewrite /trigger_declassify interp_vis bind_trigger; apply: eqit_Vis => ?.
+      by rewrite interp_ret; exact: tau_eutt.
     case: get_fundef => [fd | ] /=; last by rewrite !bind_throw F_throw; reflexivity.
     rewrite !bind_ret_l !interp_bind !F_iresult; apply eqit_bind; first reflexivity.
     move=> []; rewrite !interp_bind !F_iresult; apply eqit_bind; first reflexivity.
@@ -381,7 +388,11 @@ Proof.
       move=> ?; rewrite interp_ret; reflexivity.
     + move=> ?; rewrite interp_ret; reflexivity.
     + move=> i c hi hc s; rewrite !interp_bind hi; setoid_rewrite hc; reflexivity.
-    1-3: by move=> *; apply F_iresult.
+    + by move=> *; apply F_iresult.
+    + move=> xs _ o es s; rewrite interp_bind; apply eqit_bind; last by move=> ?; apply F_iresult.
+      case: is_Odeclassify => [d|]; first exact: F_trigger_opn.
+      rewrite interp_ret; reflexivity.
+    + by move=> *; apply F_iresult.
     + by move=> *; apply F_throw.
     + move=> e c1 c2 hc1 hc2 s; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
       by move=> []; [apply hc1 | apply hc2].
@@ -412,6 +423,11 @@ Proof.
   have F_iresult : forall T (r : exec T), interp F (iresult r) ≈ iresult r.
   + move=> T1 [v | err] /=; first by rewrite interp_ret; reflexivity.
     rewrite F_throw; reflexivity.
+  have F_trigger_opn : forall s0 d es, interp F (trigger_opn p s0 d es) ≈ trigger_opn p s0 d es.
+  + move=> s0 d es; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
+    move=> vs; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
+    move=> e; rewrite /trigger_declassify interp_vis bind_trigger; apply: eqit_Vis => ?.
+    by rewrite interp_ret; exact: tau_eutt.
   case: get_fundef => [fd | ] /=; last by rewrite !bind_throw F_throw; reflexivity.
   rewrite !bind_ret_l !interp_bind !F_iresult; apply eqit_bind; first reflexivity.
   move=> []; rewrite !interp_bind !F_iresult; apply eqit_bind; first reflexivity.
@@ -434,7 +450,11 @@ Proof.
     move=> ?; rewrite interp_ret; reflexivity.
   + move=> ?; rewrite interp_ret; reflexivity.
   + move=> i c hi hc s; rewrite !interp_bind hi; setoid_rewrite hc; reflexivity.
-  1-3: by move=> *; apply F_iresult.
+  + by move=> *; apply F_iresult.
+  + move=> xs _ o es s; rewrite interp_bind; apply eqit_bind; last by move=> ?; apply F_iresult.
+    case: is_Odeclassify => [d|]; first exact: F_trigger_opn.
+    rewrite interp_ret; reflexivity.
+  + by move=> *; apply F_iresult.
   + by move=> *; apply F_throw.
   + move=> e c1 c2 hc1 hc2 s; rewrite interp_bind F_iresult; apply eqit_bind; first reflexivity.
     by move=> []; [apply hc1 | apply hc2].

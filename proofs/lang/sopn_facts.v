@@ -100,4 +100,25 @@ by case: all.
 Qed.
 
 (* -------------------------------------------------------------------- *)
+(* ** Declassify                                                         *)
+
+Section DECLASSIFY.
+
+Context
+  {asm_op : Type}
+  {pd : PointerData}
+  {msfsz : MSFsize}
+  {asmop : asmOp asm_op}.
+
+(* A declassify reads the value it declassifies and writes nothing. *)
+Lemma sopn_tout_declassify o d : is_Odeclassify o = Some d -> sopn_tout o = [::].
+Proof. by case: o d => [[]||] >. Qed.
+
+Lemma is_spill_op_is_Odeclassify o a :
+  is_Odeclassify o = Some a -> is_spill_op o = None.
+Proof. by case: o => [[]||]. Qed.
+
+End DECLASSIFY.
+
+(* -------------------------------------------------------------------- *)
 (* ** Protection of a pointer                                            *)

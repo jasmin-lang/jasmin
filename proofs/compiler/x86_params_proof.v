@@ -313,7 +313,7 @@ Proof.
   split=> /=.
   + by move=> _ ? _ [<-].
   + move=> _ ? _ [<-] _ fd ->; by exists fd.
-  move=> ???? _ ? _ ?? [<-]; exact: (wiequiv_f_eq (scP := sCP_stack)).
+  move=> ?????? _ ? _ ?? [<-]; exact: (wiequiv_f_eq (scP := sCP_stack)).
 Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -956,9 +956,18 @@ Proof.
   by rewrite /se_protect_large_sem -cmp_nle_lt hws /= wpbroadcast0 worC wor0.
 Qed.
 
+Lemma x86_shp_lower_nodeclassify lvs slho es lvs' op' es' :
+  shp_lower x86_shparams lvs slho es = Some (lvs', op', es') ->
+  ~~ is_Odeclassify op'.
+Proof.
+  case: slho => [||| ws ||] //=; last case: (if _ then _ else _) => ??.
+  all: by move=> [_ <- _].
+Qed.
+
 Definition x86_hshparams : h_sh_params (ap_shp x86_params) :=
   {|
     hshp_spec_lower := x86_spec_shp_lower;
+    hshp_lower_nodeclassify := x86_shp_lower_nodeclassify;
   |}.
 
 

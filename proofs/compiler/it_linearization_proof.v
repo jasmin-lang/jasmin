@@ -703,7 +703,8 @@ Section HLIPARAMS.
     by case: vtype hty.
   Qed.
 
-  Lemma set_up_sp_register_ok {E E0: Type -> Type} {wE: with_Error E E0}
+  Lemma set_up_sp_register_ok
+    {E E0: Type -> Type} {wE: with_Error E E0} {sD : Declassify_subevent E0}
     ii lp sp_rsp ls r tmp ts al sz P Q :
     let: vrspi := vid sp_rsp in
     let: vrsp := v_var vrspi in
@@ -733,8 +734,7 @@ Section HLIPARAMS.
     have [vm [hsem heq hgrsp hgr hf]] :=
       spec_lip_set_up_sp_register hliparams al sz (s:= to_estate ls) hget erefl htyr htytmp hne hne1 hne2.
     exists vm; split => //.
-    rewrite (sem_fopns_args_mix_ilsteps hlin) //=.
-    + rewrite hsem; reflexivity.
+    rewrite (sem_fopns_args_mix_ilsteps hlin _ _ _ _ hsem) //=; first reflexivity.
     by rewrite /set_up_sp_register size_map.
   Qed.
 
@@ -1383,6 +1383,16 @@ Section PROOF.
     by symmetry; apply (Hrm _ hb (read_validw Hread)).
   Qed.
 
+  Lemma mm_read_bytes sp m m' a len bs :
+    match_mem_gen sp m m' →
+    read_bytes m a len = ok bs →
+    read_bytes m' a len = ok bs.
+  Proof.
+    move=> M; rewrite /read_bytes /read8.
+    elim: (ziota 0 len) bs => [|i l ih] bs //=.
+    by t_xrbindP => w /(mm_read_ok M) -> ws /ih -> <-.
+  Qed.
+
   Lemma mm_write : ∀ sp m1 m1' al p s (w:word s) m2,
     match_mem_gen sp m1 m1' →
     write m1 al p w = ok m2 →
@@ -1842,7 +1852,7 @@ Section PROOF.
   Qed.
 
 
-Context {E E0: Type -> Type} {wE: with_Error E E0}.
+Context {E E0: Type -> Type} {wE: with_Error E E0} {sD : Declassify_subevent E0}.
 
 Section ILSTEPS_END.
 
@@ -1949,13 +1959,7 @@ Lemma linear_c_end_assgn : ∀ (x : lval) (tg : assgn_tag) (ty : atype) (e : pex
 Proof.
   move => x tg ty e ii lbl lbli li P Q ls [] /checked_iE [] fd ok_fd /=.
   case: classify_cassgn => [ // | ws rd rs | ws rd rs ofs | ws rd rs ofs ] _ [] <-{lbli} <-{li} D C hfn hpc.
-  all: rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
-  all: rewrite /eval_instr /=.
-  all: case: sem_rexprs => [vs /= | ?]; last by apply eqit_Vis => -[].
-  all: case: exec_sopn => [vs' /= | ?]; last by apply eqit_Vis => -[].
-  all: case: write_lexprs => [s' /= | ?]; last by apply eqit_Vis => -[].
-  all: rewrite mix_ilsteps_b0 => //=; last by rewrite hpc addn1.
-  all: by apply eqit_Ret; split => //=; rewrite hpc addn1.
+  all: exact: (fopns_args_mix_ilsteps_end (lc := [:: _]) C hfn hpc).
 Qed.
 
 Lemma linear_c_end_opn : ∀ (xs : lvals) (t : assgn_tag) (o : sopn) (es : pexprs), Pi_r (Copn xs t o es).
@@ -1964,13 +1968,7 @@ Proof.
   case: oseq.omap; last by move=> [? <-] *; apply linear_c_end_dfl.
   move=> lxs; case: oseq.omap; last by move=> [? <-] *; apply linear_c_end_dfl.
   move=> les [<- <-] D C hfn hpc.
-  rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
-  rewrite /eval_instr /=.
-  case: sem_rexprs => [vs /= | ?]; last by apply eqit_Vis => -[].
-  case: exec_sopn => [vs' /= | ?]; last by apply eqit_Vis => -[].
-  case: write_lexprs => [s' /= | ?]; last by apply eqit_Vis => -[].
-  rewrite mix_ilsteps_b0 => //=; last by rewrite hpc addn1.
-  by apply eqit_Ret; split => //=; rewrite hpc addn1.
+  exact: (fopns_args_mix_ilsteps_end (lc := [:: (lxs, o, les)]) C hfn hpc).
 Qed.
 
 Lemma linear_c_end_syscall : ∀ (xs : lvals) (o : syscall_t) (es : pexprs), Pi_r (Csyscall xs o es).
@@ -2623,18 +2621,12 @@ Lemma pre_i_call xs f es ii lbl lbli li P Q ls :
       let after := [seq li_of_fopn_args ii i | i <- after_ops] in
       li = before ++ [:: licall, lilabel & after] /\
       mix_ilsteps p' (pc_between_c fn P li) ls ≈
-       ls1 <- match sem_fopns_args (to_estate ls) before_ops with
-         | ok _ s' => Ret (of_estate s' fn (size P + size before))
-         | Error err => Exception.throw err
-         end;;
+       ls1 <- mix_ilsteps p' (pc_between_c fn P before) ls;;
        match eval_instr p' licall ls1 with
        | ok _ ls2 =>
          (ls3 <- trigger_inl1 (mix_to_small_steps.Call f ls2);;
          if check_call ls1 ls3 then
-           match sem_fopns_args (to_estate ls3) after_ops with
-           | ok _ s' => Ret (of_estate s' fn (size P + size li))
-           | Error err => Exception.throw err
-           end
+           mix_ilsteps p' (pc_between_c fn (P ++ before ++ [:: licall; lilabel]) after) ls3
          else Exception.throw ErrSemUndef)%itree
        | Error e => Exception.throw e
        end].
@@ -2654,10 +2646,8 @@ Proof.
   exists fd, fd'; rewrite hranone; split => //; split => //.
   rewrite (mix_ilsteps_split_c p' (P' := P) (Q':= before)) //; last by simpl_size; lia.
   rewrite -catA in C.
-  rewrite (sem_fopns_args_mix_ilsteps C) //; last by rewrite size_map.
   apply eqit_bind' with (post P before).
-  + case: (sem_fopns_args (to_estate ls) before_ops) => [s' | err]; first by apply eqit_Ret.
-    by apply eqit_Vis => -[].
+  + exact: (fopns_args_mix_ilsteps_end C hfn hpc).
   move=> ls1 _ [<- hfn1 hpc1].
   rewrite catA in C; rewrite (step_mix_ilsteps C) //=; [| by rewrite size_cat | simpl_size;lia].
   case: (eval_instr p' licall ls1) => [ls2 | err]; last by apply eqit_Vis => -[].
@@ -2665,29 +2655,44 @@ Proof.
   move=> ls3 _ <-.
   case: ifP; last by move=> _; apply eqit_Vis => -[].
   move=> /andP [/eqP hfn3 /eqP hpc3].
-  rewrite (mix_ilsteps_split_c p' (P' := P ++ before ++ [::licall;lilabel]) (Q':= after)) //; [| simpl_size;lia ..].
   have {}C : is_linear_of fn ((P ++ before ++ [:: licall; lilabel]) ++ after ++ Q).
   + by move: C; rewrite -!catA /=.
-  rewrite (sem_fopns_args_mix_ilsteps C) //; first last.
-  + simpl_size; rewrite !size_map; lia.
-  + rewrite hpc3 hpc1; simpl_size; lia.
-  + by rewrite hfn3.
-  rewrite -/after_ops. case: sem_fopns_args => [s' | err]; last by rewrite bind_throw; reflexivity.
-  rewrite bind_ret_l mix_ilsteps_b0 //=; last by simpl_size; lia.
-  apply eqit_Ret; f_equal; simpl_size; lia.
+  rewrite -/(pc_between_c fn P _).
+  rewrite (mix_ilsteps_split_c p' (P' := P ++ before ++ [::licall;lilabel]) (Q':= after)) //; [| simpl_size;lia ..].
+  rewrite -[X in eqit _ _ _ _ X]bind_ret_r.
+  apply eqit_bind' with (post (P ++ before ++ [:: licall; lilabel]) after).
+  + apply: (fopns_args_mix_ilsteps_end C); first by rewrite hfn3.
+    by rewrite hpc3 hpc1; simpl_size; lia.
+  move=> ls4 _ [<- hfn4 hpc4].
+  rewrite mix_ilsteps_b0 //; first by apply eqit_Ret.
+  by rewrite hpc4; simpl_size; lia.
 Qed.
 
 Lemma linear_c_end_call : ∀ (xs : lvals) (f : funname) (es : pexprs), Pi_r (Ccall xs f es).
 Proof.
   move=> xs f es ii lbl lbli li P Q ls pre hfn hpc.
-  have [fd [fd' [_ _ _ _ _ _ _ [_ ->] ]]] := pre_i_call pre hfn hpc.
-  apply eqit_bind' with eq; first reflexivity.
-  move=> ls1 _ <-.
+  have [fd [fd' [_ _ _ _ _ _ _]]] := pre_i_call pre hfn hpc.
+  move=> /= [hli ->].
+  case: pre => _ _ _; rewrite {li}hli.
+  set before := map _ (allocate_stack_frame' false _ _ _).
+  set after := map _ (allocate_stack_frame' true _ _ _).
+  set licall := {| li_i := Lcall _ _ |}.
+  set lilabel := {| li_i := Llabel _ _ |} => C.
+  apply eqit_bind' with (post P before).
+  + by rewrite -catA in C; apply: (fopns_args_mix_ilsteps_end C hfn hpc).
+  move=> ls1 _ [<- hfn1 hpc1].
   case: eval_instr => [ls2 | err]; last by apply eqit_Vis => -[].
   apply eqit_bind' with eq; first reflexivity.
-  move=> ls3 _ <-; case: ifP => _; last by apply eqit_Vis => -[].
-  case: sem_fopns_args => [s' | err]; last by apply eqit_Vis => -[].
-  by apply eqit_Ret.
+  move=> ls3 _ <-; case: ifP; last by move=> _; apply eqit_Vis => -[].
+  move=> /andP [/eqP hfn3 /eqP hpc3].
+  have -> :
+    size P + size (before ++ [:: licall, lilabel & after])
+    = size (P ++ before ++ [:: licall; lilabel]) + size after.
+  + by simpl_size; lia.
+  have {}C : is_linear_of fn ((P ++ before ++ [:: licall; lilabel]) ++ after ++ Q).
+  + by move: C; rewrite -!catA /=.
+  apply: (fopns_args_mix_ilsteps_end C); first by rewrite hfn3.
+  by rewrite hpc3 hpc1; simpl_size; lia.
 Qed.
 
 Lemma linear_c_end c : Pc c.
@@ -2774,7 +2779,7 @@ End ILSTEPS_END.
 
   (* ----------------------------------------------------------------------- *)
 
-  Context {rE0 : EventRels E0}.
+  Context {rE0 : EventRels E0} {rE_decl_eq : EventRels_decl_eq rE0}.
 
   (* Assuming [fn] takes [(scs1, m1, vm1)] to [(scs2, m2, vm2)],
      we need to prove that its compilation has the same behavior, and
@@ -2876,7 +2881,7 @@ End ILSTEPS_END.
       end
     end t1 t2.
 
-  #[local] Instance relEvent_recCall {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0} :
+  #[local] Instance relEvent_recCall {E0 : Type -> Type} {rE0 : EventRels E0} :
       EventRels2 (Sum.sum1 recCallK E0) (Sum.sum1 CallE E0) :=
     {| EPreRel0_  := sum_prerelF (@PreF) EPreRel0
      ; EPostRel0_ := sum_postrelF (@PostF) EPostRel0
@@ -3086,7 +3091,8 @@ End ILSTEPS_END.
       have := spec_lmove hliparams ok_ws tyrd.
       move => /(_ p' ii ls1 rs).
       rewrite /get_gvar /= in hget; rewrite hget /= (truncate_word_le _ (cmp_le_trans hws1 hws2)).
-      move => /(_ _ erefl) ->.
+      move => /(_ _ erefl) heval.
+      rewrite (eval_instr_is_Ldeclassify heval) heval.
       rewrite mix_ilsteps_b0 => //=; last by rewrite hpc addn1.
       apply xrutt.xrutt_Ret; split => //=.
       + by rewrite -(write_var_memP hw).
@@ -3118,8 +3124,11 @@ End ILSTEPS_END.
       + exact: (cmp_le_trans hws1).
       move: hread.
       rewrite (wadd_zero_extend _ _ hws') (zero_extend_idem _ hws') (zero_extend_wrepr _ hws') => /(mm_read_ok M1) hread.
-      move => /(_ _ _ _ _ _ _ hread) ->; last first.
+      move => /(_ _ _ _ _ _ _ hread) heval.
+      have htr : truncate_word Uptr w2 = ok (zero_extend Uptr (zero_extend ws1 w2)).
       + by rewrite truncate_word_le // zero_extend_idem.
+      have {htr}heval := heval p' ii htr.
+      rewrite (eval_instr_is_Ldeclassify heval) heval.
       rewrite mix_ilsteps_b0 => //=; last by rewrite hpc addn1.
       apply xrutt.xrutt_Ret; split => //=.
       + by rewrite -(write_var_memP hw).
@@ -3158,7 +3167,8 @@ End ILSTEPS_END.
     have ? : (Uptr ≤ ws3)%CMP by exact: cmp_le_trans hws3.
     have ? : (Uptr ≤ ws4)%CMP by exact: cmp_le_trans hws4.
     rewrite zero_extend_idem // /= truncate_word_le //.
-    move => /(_ _ erefl) ->.
+    move => /(_ p' erefl) heval.
+    rewrite (eval_instr_is_Ldeclassify heval) heval.
     rewrite mix_ilsteps_b0 => //=; last by rewrite hpc addn1.
     apply xrutt.xrutt_Ret; split => //=.
     - by rewrite size_cat hpc addn1.
@@ -3201,39 +3211,72 @@ End ILSTEPS_END.
     by move => s [] // v vs s'; t_xrbindP => ? /(lexpr_of_lvalP ok_d) /= -> /rec.
   Qed.
 
+  (* The target reveals the same value as the source: its arguments are larger
+     for [value_uincl] and its memory agrees with the source on the bytes that
+     the source can read. *)
   Lemma Hopn : ∀ (xs : lvals) (t : assgn_tag) (o : sopn) (es : pexprs), Pi_r (Copn xs t o es).
-  Proof using linear_ok enough_space.
+  Proof using linear_ok enough_space rE_decl_eq.
     move=> xs tag o es ii lbl lbli P li Q [/checked_iE [fd ok_fd] /=].
     t_xrbindP => /check_rexprsP [] qs -> chk_es /check_lexprsP[] ds -> chk_xs [??]; subst lbl li.
     move=> D C s1 ls1 [M1 SC1 X1 hpc hfn hsp1 S1 MAX1].
     rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
-    rewrite -(bind_ret_r (iresult _)); apply xrutt_bind_iresult_left => /= ks2.
-    rewrite /sem_sopn p_globs_nil; t_xrbindP => s2 vxs ves hes hex ok_s2 ?; subst ks2.
-    rewrite /eval_instr /=.
-    have [ vs' /(match_mem_gen_sem_pexprs M1) /chk_es ok_vs' vs_vs' ] := sem_pexprs_uincl X1 hes.
-    have [ rs' ok_rs' rs_rs' ] := vuincl_exec_opn vs_vs' hex.
-    have [ vm2 /(match_mem_gen_write_lvals M1) [ m2 ok_s2' M2 ] ok_vm2 ] := write_lvals_uincl X1 rs_rs' ok_s2.
-    have {} ok_s2'' := chk_xs _ _ _ ok_s2'.
-    rewrite SC1 in ok_vs', ok_s2', ok_s2''; rewrite ok_vs' /= ok_rs'/= ok_s2'' /=.
-    rewrite mix_ilsteps_b0 => //=; last by rewrite hpc addn1.
-    apply xrutt.xrutt_Ret; split => //=.
-    + simpl_size; lia.
-    + exact: vrvsP ok_s2'.
-    + exact: write_lvals_validw ok_s2.
-    + exact: preserved_metadata_write_lvals rs_rs' ok_s2 ok_s2' SC1 X1 M1.
-    move=> pr hnv hnpr.
-    apply (write_lvals_mem_unchanged rs_rs' ok_s2 ok_s2' SC1 X1 M1).
-    apply /negP => /S1 /orP [//|].
-    move=> hpr; apply hnpr.
-    apply: pointer_range_incl_l hpr.
-    have h: (wunsigned sp0 - max0 <= wunsigned (top_stack (emem s1)))%Z.
-    + have /= := MAX1 _ ok_fd.
-      move: (checked_prog ok_fd) => /=; rewrite /check_fd.
-      t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _.
-      by lia.
-    rewrite wunsigned_sub; first by lia.
-    move: (top_stack (emem s1)) h => sp.
-    have /= := wunsigned_range sp; lia.
+    rewrite /is_Ldeclassify /=.
+    have htail ks2 :
+      rmap [eta pair (vrvs xs)] (sem_sopn (p_globs p) o s1 xs es) = ok ks2 ->
+      exists2 ls2, eval_opn ds o qs ls1 = ok ls2 &
+        xrutt.xrutt (errcutoff (is_error (FIso_suml recCallK (Err:=ErrEvent))))
+          nocutoff EPreRel EPostRel
+          (post_ir (P ++ [:: {| li_ii := ii; li_i := Lopn ds o qs |}]) s1 ls1)
+          (Ret ks2) (mix_ilsteps p' (pc_between fn (size P) (size P + 1)) ls2).
+    + rewrite /sem_sopn p_globs_nil; t_xrbindP => s2 vxs ves hes hex ok_s2 ?; subst ks2.
+      rewrite /eval_opn /=.
+      have [ vs' /(match_mem_gen_sem_pexprs M1) /chk_es ok_vs' vs_vs' ] := sem_pexprs_uincl X1 hes.
+      have [ rs' ok_rs' rs_rs' ] := vuincl_exec_opn vs_vs' hex.
+      have [ vm2 /(match_mem_gen_write_lvals M1) [ m2 ok_s2' M2 ] ok_vm2 ] := write_lvals_uincl X1 rs_rs' ok_s2.
+      have {} ok_s2'' := chk_xs _ _ _ ok_s2'.
+      rewrite SC1 in ok_vs', ok_s2', ok_s2''; rewrite ok_vs' /= ok_rs'/= ok_s2'' /=.
+      eexists; first reflexivity.
+      rewrite mix_ilsteps_b0 => //=; last by rewrite hpc addn1.
+      apply xrutt.xrutt_Ret; split => //=.
+      + simpl_size; lia.
+      + exact: vrvsP ok_s2'.
+      + exact: write_lvals_validw ok_s2.
+      + exact: preserved_metadata_write_lvals rs_rs' ok_s2 ok_s2' SC1 X1 M1.
+      move=> pr hnv hnpr.
+      apply (write_lvals_mem_unchanged rs_rs' ok_s2 ok_s2' SC1 X1 M1).
+      apply /negP => /S1 /orP [//|].
+      move=> hpr; apply hnpr.
+      apply: pointer_range_incl_l hpr.
+      have h: (wunsigned sp0 - max0 <= wunsigned (top_stack (emem s1)))%Z.
+      + have /= := MAX1 _ ok_fd.
+        move: (checked_prog ok_fd) => /=; rewrite /check_fd.
+        t_xrbindP=> _ _ _ _ /and4P [_ _ _ /ZleP /= ?] _ _ _ _.
+        by lia.
+      rewrite wunsigned_sub; first by lia.
+      move: (top_stack (emem s1)) h => sp.
+      have /= := wunsigned_range sp; lia.
+    rewrite /eval_instr /=; case: is_Odeclassify => [d|] /=; last first.
+    + rewrite bind_ret_l -(bind_ret_r (iresult _)) -/(eval_opn ds o qs ls1).
+      by apply xrutt_bind_iresult_left => ks2 /htail [ls2 -> h].
+    rewrite /trigger_opn /lexec_declassify !bind_bind.
+    apply xrutt_facts.xrutt_bind with values_uincl.
+    + apply xrutt_iresult => vs; rewrite p_globs_nil => hes.
+      have [ vs' /(match_mem_gen_sem_pexprs M1) /chk_es ok_vs' vs_vs' ] := sem_pexprs_uincl X1 hes.
+      by exists vs' => //; rewrite -ok_vs' /to_estate SC1.
+    move=> vs vs' hvs; rewrite !bind_bind.
+    apply xrutt_facts.xrutt_bind with preRelDeclassify.
+    + have hev e : event_of_opn d (emem s1) vs = ok e -> event_of_opn d (lmem ls1) vs = ok e.
+      * by case: (d) => [ty|len] //=; t_xrbindP => w -> bs /(mm_read_bytes M1) /= -> <-.
+      apply xrutt_iresult => e /hev /(event_of_opn_uincl hvs) [e' he' hee'].
+      by exists e'.
+    move=> e e' hee'; rewrite bind_bind.
+    apply xrutt_facts.xrutt_bind with relT.
+    + apply: xrutt_facts.xrutt_trigger => //.
+      move: hee'; rewrite /preRelDeclassify /EPreRel /liftDeclWithErr !mid12 /=.
+      by rewrite !mid12.
+    move=> _ _ _; rewrite -(bind_ret_r (iresult (rmap _ _))).
+    apply xrutt_bind_iresult_left => ks2 /htail [ls2 -> h].
+    by rewrite /= bind_ret_l.
   Qed.
 
   Lemma vm_after_syscall_uincl vm1 vm2 :
@@ -3311,7 +3354,7 @@ End ILSTEPS_END.
   Qed.
 
   Lemma Hsyscall : ∀ (xs : lvals) (o : syscall_t) (es : pexprs), Pi_r (Csyscall xs o es).
-  Proof using hliparams linear_ok enough_space.
+  Proof using hliparams linear_ok enough_space rE_decl_eq.
     move=> xs o es ii lbl lbli P li Q [/checked_iE [fd ok_fd] /= _] [??]; subst lbli li.
     move=> D C s1 ls1 [M1 SC1 X1 hpc hfn hsp1 S1 MAX1].
     rewrite (step_mix_ilsteps C) //; last by simpl_size; lia.
@@ -3617,7 +3660,9 @@ End ILSTEPS_END.
       case: sf_return_address ok_ret_addr vrsp_ne_aux => //=.
       + by move=> v [x|] //= /andP [] _.
       by move=> ra_call ra_return z [x|] //= /and5P [_ _ + _ _].
-    rewrite hsem_before bind_ret_l.
+    have Cb := C; rewrite -catA in Cb.
+    rewrite (sem_fopns_args_mix_ilsteps Cb _ _ _ _ hsem_before) //; last by rewrite size_map.
+    rewrite bind_ret_l.
     set P' := (P ++ (before ++ [:: licall, lilabel & after]) ++ Q).
     set ra := sf_return_address (f_extra fd').
     set o := Some ((fn, lbl), P', (size P + size before).+1).
@@ -3826,7 +3871,12 @@ End ILSTEPS_END.
     + move=> _; rewrite bind_throw; apply xrutt.xrutt_CutL.
       by rewrite /core_logics.errcutoff /is_error /subevent /resum /fromErr mid12.
     move=> /andP [] hrsp /Sv.subset_spec hsubk.
-    rewrite bind_ret_l hsem_after; apply xrutt.xrutt_Ret; split => //=.
+    have Ca : is_linear_of fn ((P ++ before ++ [:: licall; lilabel]) ++ after ++ Q).
+    + by move: C; rewrite -!catA.
+    rewrite bind_ret_l (sem_fopns_args_mix_ilsteps Ca _ _ _ _ hsem_after) //; first last.
+    + by rewrite size_map.
+    + by rewrite hpc2; simpl_size; lia.
+    apply xrutt.xrutt_Ret; split => //=.
     + move: hrsp; rewrite /= /valid_RSP /set_RSP => /value_eqb_eq h x /=.
       rewrite kill_varsE; case: Sv_memP => [_ | ].
       + by apply/compat_value_uincl_undef/Vm.getP.
@@ -3839,7 +3889,7 @@ End ILSTEPS_END.
         rewrite /sv_of_list /=; clear; SvD.fsetdec.
       move=> _ H; apply (value_uincl_trans H).
       by rewrite heqvm2' //; move: hnin hneq; clear; SvD.fsetdec.
-    + by simpl_size.
+    + by simpl_size; lia.
     + move => x; rewrite /fd_tmp_call ok_fd' -StmpE => x_notin_k.
       case: (vrsp =P x) => x_neq_rsp.
       + by subst x; rewrite vm2_rsp hvm2'_b_rsp.
@@ -3857,7 +3907,7 @@ End ILSTEPS_END.
   Qed.
 
   Lemma linear_cP c : Pc c.
-  Proof using hliparams linear_ok sp0_le enough_space.
+  Proof using hliparams linear_ok sp0_le enough_space rE_decl_eq.
     by apply (cmd_rect (Pr:=Pi_r) (Pi:=Pi) (Pc:=Pc)
       HMkI Hnil Hcons Hassgn Hopn Hsyscall Hassert
       Hif Hfor Hwhile Hcall).
@@ -4258,7 +4308,7 @@ Qed.
       (isem_fun_check var_tmps p fn1)
       (mix_ilsem_fun p' fn2)
       (postF fn1 fn2).
-  Proof using hliparams var_tmps_not_magic linear_ok sp0_le enough_space.
+  Proof using hliparams var_tmps_not_magic linear_ok sp0_le enough_space rE_decl_eq.
     move=> s1 ls1 hpre /=.
     rewrite /isem_fun /isem_fun_def /mix_ilsem_fun.
     have {}hpre: PreF (RecCallK fn1 s1) (mix_to_small_steps.Call fn2 ls1) by done.
@@ -4476,9 +4526,11 @@ Qed.
         rewrite (step_mix_ilsteps ok_body) //=; last by simpl_size;lia.
         have hgetr2 : get_var (lvm ls2) (mk_var_i {| vtype := stty; vname := saved_stack|}) >>= to_word Uptr = ok (top_stack (emem s1)).
         + by rewrite  -(get_var_eq_ex _ saved_stack_not_written K2) hgetr /= truncate_word_u.
-        rewrite (@spec_lmove _ hliparams p' _ ls2
-                  (vid (sp_rsp (p_extra p))) (mk_var_i {| vtype := stty; vname := saved_stack|}) _
-                  _ (spec_lip_check_ws hliparams) (subatype_refl _) hgetr2).
+        have heval ii :=
+          @spec_lmove _ hliparams p' ii ls2
+            (vid (sp_rsp (p_extra p))) (mk_var_i {| vtype := stty; vname := saved_stack|}) _
+            _ (spec_lip_check_ws hliparams) (subatype_refl _) hgetr2.
+        rewrite (eval_instr_is_Ldeclassify (heval _)) heval.
         rewrite mix_ilsteps_b0 => //; last by rewrite /lnext_pc /= hpc2 addn1.
         rewrite bind_ret_l mix_ilsteps_0; last first.
         + by rewrite /handle_call_cond if_arg /in_fn /endpc /lnext_pc /= hfn2 eqxx ok_fd' /= hpc2 catA !size_cat /Q /= addn1 eqxx; case: ifP.
@@ -4638,9 +4690,9 @@ Qed.
         + by rewrite hgetrsp /= truncate_word_u.
         move=> vm2' hsem_push hvm2'.
         rewrite (mix_ilsteps_split_handle_call_cond (P:=cmd_set_up_sp) (lc:=cmd_push_to_save) _ ok_body); last by simpl_size; lia.
-        rewrite -hfn (sem_fopns_args_mix_ilsteps ok_body') // -/vrspi -/to_save; last first.
+        rewrite -hfn (sem_fopns_args_mix_ilsteps ok_body' _ _ _ _ hsem_push) //; last first.
         + by rewrite /cmd_push_to_save /push_to_save size_map.
-        rewrite hsem_push bind_ret_l.
+        rewrite bind_ret_l.
         set ls2 := (of_estate (with_mem _ _) _ _) => {hsem_push}.
         rewrite hfn (mix_ilsteps_split_handle_call_cond (P:=P) (lc:=lbody) _ ok_body); last by simpl_size; lia.
         have /ih{}ih : pre_c fn (f_body fd) 1 lbl P lbody Q.
@@ -4750,12 +4802,12 @@ Qed.
           by move=> y yofs hin; apply read_in_spilled; rewrite in_cons hin orbT.
         have {}ok_body' : is_linear_of fn ((P ++ lbody) ++ Q ++ [::]).
         + by rewrite cats0 -!catA -hfn.
-        rewrite (sem_fopns_args_mix_ilsteps ok_body') // -/vrspi -/to_save; last first.
-        + by rewrite /Q /pop_to_save size_map.
         have [vm5' sem_op_loads E5]:=
           spec_lip_lloads hliparams (rspi := vrspi) (s:= to_estate ls4) rsp_not_saved tmp2_not_saved hneq_vtmp2_vrsp
             vm4_get_rsp sem_loads.
-        rewrite sem_op_loads bind_ret_l.
+        rewrite (sem_fopns_args_mix_ilsteps ok_body' _ _ _ _ sem_op_loads) //; last first.
+        + by rewrite /Q /pop_to_save size_map.
+        rewrite bind_ret_l.
         rewrite mix_ilsteps_0; last first.
         + by rewrite /handle_call_cond if_arg /in_fn /endpc ok_fd' /= eqxx catA !size_cat eqxx; case: ifP.
         apply xrutt.xrutt_Ret.
@@ -5052,7 +5104,7 @@ Qed.
         exists m1s; split=> //.
         + rewrite (step_mix_ilsteps ok_body) //=.
           set x := eval_instr _ _ _.
-          have -> : x = ok (lnext_pc (lset_mem t1 m1s)).
+          have hx : x = ok (lnext_pc (lset_mem t1 m1s)).
           + apply: (spec_lstore hliparams) => //.
             * exact/(spec_lip_check_store_ws hliparams)/spec_lip_check_ws.
             * by rewrite /get_var ok_ra.
@@ -5060,7 +5112,7 @@ Qed.
             * by rewrite /get_var ok_rsp; exact: truncate_word_u.
             rewrite wrepr0 GRing.addr0.
             exact: ok_m1s.
-          rewrite mix_ilsteps_b0 //=.
+          rewrite (eval_instr_is_Ldeclassify hx) hx mix_ilsteps_b0 //=.
           + by apply eqit_Ret; rewrite -hpc -hfn; case: (t1).
           by rewrite hpc.
         + exact: (writeP_eq ok_m1s).
@@ -5193,13 +5245,14 @@ Qed.
           + rewrite catA in ok_body.
             rewrite (step_mix_ilsteps ok_body) //=; last by simpl_size;lia.
             set x := (eval_instr _ _ _).
-            have -> : x = ok (lnext_pc (lset_vm ls2 (lvm ls2).[(mk_var_i ra_return) <- Vword retptr])).
+            have hx : x = ok (lnext_pc (lset_vm ls2 (lvm ls2).[(mk_var_i ra_return) <- Vword retptr])).
             + apply: (spec_lload hliparams) => //.
               * apply: convertible_subatype; apply: convertible_sym; exact: ra_return_ty.
               * exact: spec_lip_check_ws.
               * by rewrite /get_var ok_rsp2 /= truncate_word_u; reflexivity.
               rewrite wrepr0 GRing.addr0 hreadf.
               exact: hreadi.
+            rewrite (eval_instr_is_Ldeclassify hx) hx.
             move: ok_body; rewrite /Q -[[:: _; _]]cat1s catA => ok_body.
             rewrite (step_mix_ilsteps ok_body) //=; last first.
             + by simpl_size;lia.
@@ -5335,7 +5388,8 @@ Qed.
     | _, _ => false
     end.
 
-  Context {E E0: Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+  Context {E E0: Type -> Type} {wE: with_Error E E0} {sD : Declassify_subevent E0}
+          {rE0 : EventRels E0} {rE_decl_eq : EventRels_decl_eq rE0}.
 
   Context (callee_saved_not_arr : forall x, Sv.In x callee_saved -> ~is_arr_var x).
 
@@ -5345,7 +5399,7 @@ Qed.
       (isem_exportcall_check var_tmps p gd fn)
       (mix_ilsem_exportcall p' fn)
       (lin_post fn).
-  Proof using hliparams var_tmps_not_magic linear_ok callee_saved_not_arr.
+  Proof using hliparams var_tmps_not_magic linear_ok callee_saved_not_arr rE_decl_eq.
     move=> s ls; rewrite /lin_pre /lin_post.
     rewrite /isem_exportcall_check /mix_ilsem_exportcall.
     case ok_fd: get_fundef => [fd | ] /=; last first.
@@ -5483,7 +5537,7 @@ Qed.
       (isem_exportcall_check var_tmps p gd fn)
       (ilsem_exportcall p' fn)
       (lin_post fn).
-  Proof using hliparams var_tmps_not_magic linear_ok callee_saved_not_arr.
+  Proof using hliparams var_tmps_not_magic linear_ok callee_saved_not_arr rE_decl_eq.
   have wlin := [elaborate linear_exportcall_mixP] gd fn.
   have wmix := [elaborate mix_ilsem_exportcall_ilsem_exportcall p' fn ].
   apply: (wkequiv_io_trans

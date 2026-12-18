@@ -53,7 +53,13 @@ Qed.
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  Context
+    {E E0 : Type -> Type}
+    {wE : with_Error E E0}
+    {sD : Declassify_subevent E0}
+    {rE : EventRels E0}
+    {rE_decl_eq : EventRels_decl_eq rE}
+  .
 
   Let Pi (i:instr) :=
     wequiv_rec p p' ev ev eq_spec (st_eq tt) [::i] (unroll_i i).1 (st_eq tt).
@@ -74,7 +80,7 @@ Qed.
 
   Lemma it_unroll_callP fn :
     wiequiv_f p p' ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-  Proof.
+  Proof using rE_decl_eq.
     apply wequiv_fun_ind => {}fn _ fs _ [<- <-] fd hfd.
     exists (unroll_fun (fn, fd)).1.2.
     + by apply: p'_get_fundef hfd.
@@ -88,7 +94,7 @@ Qed.
     + by apply wequiv_nil.
     + by move=> > hi hc /=; surjpairing; rewrite /= -cat1s; apply wequiv_cat with (st_eq tt).
     + by move=> ????? /=; apply wequiv_assgn_rel_eq with checker_st_eq tt.
-    + by move=> ????? /=; apply wequiv_opn_rel_eq with checker_st_eq tt.
+    + move=> ????? /=; apply wequiv_opn_rel_eq with checker_st_eq tt => //.
     + by move=> ???? /=; apply wequiv_syscall_rel_eq with checker_st_eq tt.
     + by move=> ?? /=; apply wequiv_noassert.
     + by move=> > ??? /=; surjpairing; apply wequiv_if_rel_eq with checker_st_eq tt tt tt.

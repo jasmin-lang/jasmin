@@ -1189,6 +1189,7 @@ Section PROOF.
   Qed.
 
   Lemma opn_5flags_correct vi ii s a t o cf r xs ys m sz s' :
+    ~~ is_Odeclassify o →
     disj_fvars (read_es a) →
     disj_fvars (vars_lvals [:: cf ; r ]) →
     sem_pexprs gd s a = ok xs →
@@ -1198,7 +1199,7 @@ Section PROOF.
     esem p' ev [seq MkI ii i | i <- opn_5flags fv m sz vi cf r t o a] s = ok s''
     ∧ eq_exc_fresh s' s''.
   Proof.
-    move=> da dr hx hr hs; rewrite/opn_5flags.
+    move=> hdecl da dr hx hr hs; rewrite/opn_5flags.
     case hopn: opn_5flags_cases => [x y z|] /=.
 
     + move: hopn => /opn_5flags_casesP [n ??]; subst a y.
@@ -1224,14 +1225,14 @@ Section PROOF.
       fold (sem_pexprs gd s) in hz1.
       rewrite /get_gvar get_var_eq /= cmp_le_refl orbT -/(sem_pexprs gd ℓ) //.
       rewrite (eeq_exc_sem_pexprs dz e hz1) /=.
-      move: hr.
+      move: hdecl hr.
       apply opn_no_immP.
       - rewrite /exec_sopn /sopn_sem /sopn_sem_; case.
-        + by move => ws ? /= ->.
-        by move => _ /= ->.
-      by rewrite /exec_sopn => op _ ->.
+        + by move => ws ? _ /= ->.
+        by move => _ _ /= ->.
+      by rewrite /exec_sopn => op _ -> ->.
 
-    exists s'; split => //. by rewrite LetK /sem_sopn hx /= hr.
+    exists s'; split => //. by rewrite (negbTE hdecl) LetK /sem_sopn hx /= hr.
   Qed.
 
   (* This situation comes up several times below. *)
@@ -1285,6 +1286,26 @@ Section PROOF.
     by case: ty => //= _ [->].
   Qed.
 
+  Lemma lower_cassgn_classify_declassify ty e x :
+    match lower_cassgn_classify ty e x with
+    | LowerCopn o _ | LowerInc o _ | LowerFopn _ o _ _ | LowerDiscardFlags _ o _
+    | LowerDivMod _ _ _ o _ _ =>
+      ~~ is_Odeclassify o
+    | _ => true
+    end.
+  Proof.
+    rewrite /lower_cassgn_classify.
+    repeat (
+      intros;
+      match goal with
+      | |- context[match ?x with _ => _ end] =>
+        lazymatch x with
+        | context[match _ with _ => _ end] => fail
+        | _ => case: x => //=
+        end
+      end).
+  Qed.
+
   Local Lemma Hassgn_esem ii l tag ty e s1 s2 s1' :
     let i := MkI ii (Cassgn l tag ty e) in
     sem_assgn p l tag ty e s1 = ok s2 ->
@@ -1298,9 +1319,10 @@ Section PROOF.
     have [s2' Hw' Hs2'] := eeq_exc_write_lval Hdisjl Hs1' Hw.
     rewrite /= /lower_cassgn.
     have := lower_cassgn_classifyP Hv' hty Hw'.
+    have := lower_cassgn_classify_declassify ty e l.
     case: (lower_cassgn_classify _ e l).
     (* LowerMov *)
-    + move=> b [tw hty'] [hle'] [sz'] [w] [hsz' ?]; subst v.
+    + move=> b _ [tw hty'] [hle'] [sz'] [w] [hsz' ?]; subst v.
       rewrite (wsize_of_atypeP hty').
       move: hty; rewrite hty' /truncate_val; apply: rbindP => w' /truncate_wordP [] hle -> {w'} [?]; subst v'.
       have [sz [vw [h [hsz hw]]]] := reduce_wconstP tw Hv'.
@@ -1325,15 +1347,15 @@ Section PROOF.
         + by rewrite h /= truncate_word_le.
         by rewrite -hw.
     (* LowerCopn *)
-    + move=> o e' H.
+    + move=> o e' hdecl H.
       exists s2' => //.
-      by rewrite /= /sem_sopn H /= Hw'.
+      by rewrite /= /sem_sopn hdecl H /= Hw'.
     (* LowerInc *)
-    + move=> o e' [b1 [b2 [b3 [b4 H]]]].
+    + move=> o e' hdecl [b1 [b2 [b3 [b4 H]]]].
       exists s2' => //.
-      by rewrite /= /sem_sopn H /= Hw'.
+      by rewrite /= /sem_sopn hdecl H /= Hw'.
     (* LowerLea *)
-    + move => sz [d b sc o] /= [hsz] [Hsc] [hrl] [w [? Hslea]]; subst v'; set f := Lnone_b _.
+    + move => sz [d b sc o] /= _ [hsz] [Hsc] [hrl] [w [? Hslea]]; subst v'; set f := Lnone_b _.
       set ob := oapp Plvar _ b; set oo := oapp Plvar _ o.
       have [wb [wo [Hwb Hwo Ew ]]]:
         exists (wb wo: word sz),
@@ -1381,7 +1403,7 @@ Section PROOF.
         rewrite -(zero_extend_wrepr sc hsz2) in Hw'.
         have [] := mulr_ok Hvo Hsc1 hle1 hsz2 _ Hw' Heq; first by rewrite hsz1.
         move=> hsub; t_xrbindP => vo vs hvs hvo hw.
-        case: (opn_5flags_correct ii tag (Some U32) sz _ _ hvs hvo hw).
+        case: (opn_5flags_correct (o := Ox86 o1) ii tag (Some U32) sz isT _ _ hvs hvo hw).
         + apply: disjoint_w Hdisje .
           apply: SvP.MP.subset_trans hrl.
           apply: (SvP.MP.subset_trans hsub).
@@ -1434,23 +1456,23 @@ Section PROOF.
 
     (* LowerFopn *)
     + set vi := var_info_of_lval _.
-      move=> sz o a m [] LE. t_xrbindP => ys xs hxs hys hs2.
-      case: (opn_5flags_correct ii tag m sz _ _ hxs hys hs2).
+      move=> sz o a m hdecl [] LE. t_xrbindP => ys xs hxs hys hs2.
+      case: (opn_5flags_correct ii tag m sz hdecl _ _ hxs hys hs2).
       move: LE Hdisje. apply disjoint_w.
       exact Hdisjl.
       exact: (aux_eq_exc_trans Hs2').
 
     (* LowerDiscardFlags *)
     + set vi := var_info_of_lval _.
-      move=> n o es [] hreades.
+      move=> n o es hdecl [] hreades.
       t_xrbindP=> ys xs hxs hys hs2.
       exists s2'.
       split; last exact: Hs2'.
-      rewrite /= /sem_sopn hxs {hxs} /=.
+      rewrite /= /sem_sopn hdecl hxs {hxs} /=.
       by rewrite hys {hys} /= hs2.
 
     (* LowerCond *)
-    + move=> _.
+    + move=> _ _.
       case heq: lower_condition => [i e'].
       have [s2'' [hs2'' heqex he']]:=
         lower_condition_corr ii (sym_eq heq) Hs1' Hv'.
@@ -1459,7 +1481,7 @@ Section PROOF.
       by rewrite map_cat esem_cat hs2'' /= /sem_assgn he' /= hty /= hw3.
 
     (* LowerIf *)
-    + move=> t cond e1 e2 [] Hsz64 Hdis He Hsz [sz Ht]; subst ty.
+    + move=> t cond e1 e2 _ [] Hsz64 Hdis He Hsz [sz Ht]; subst ty.
       set x := lower_condition _ _ _.
       have Hcond: x = lower_condition fv (var_info_of_lval l) cond by [].
       move: x Hcond=> [i e'] Hcond.
@@ -1494,7 +1516,7 @@ Section PROOF.
       move=> [w1 [w2 [ -> [->]]]] /=.
       by case: (b) => ?;subst => /=;rewrite Hw'.
     (* LowerDivMod *)
-    + move=> d u w s p0 p1 /= [[va [wa [hva hwa hdiv]]] _ hle1 hle2].
+    + move=> d u w s p0 p1 /= hdecl [[va [wa [hva hwa hdiv]]] _ hle1 hle2].
       set vf := {| v_var := _ |}.
       set i1 := match u with Signed => _ | _ => _ end.
       move: hdiv; set va0 := Vword (match u with Signed => _ | _ => _ end) => hdiv.
@@ -1515,14 +1537,14 @@ Section PROOF.
       have [hwa1 [s3 [hsem heqe] {hdiv}]]:= hdiv _ heq1 Hdisjl Hdisje.
       exists s3;split.
       + move: hsem1 => /= -> /=.
-        by case: d hsem; rewrite LetK /= /sem_sopn /= /get_gvar hget /= hwa1 /=; t_xrbindP => ? -> ? /= ->.
+        by case: d hsem; rewrite hdecl LetK /= /sem_sopn /= /get_gvar hget /= hwa1 /=; t_xrbindP => ? -> ? /= ->.
       apply: eeq_excT Hs2' heqe.
     (* LowerConcat *)
-    + t_xrbindP => hi lo vs ok_vs ok_v'.
+    + move=> hi lo _; t_xrbindP => vs ok_vs ok_v'.
       exists s2'; split; last exact: Hs2'.
       by rewrite /= /sem_sopn ok_vs /= ok_v' /= Hw'.
     (* LowerAssgn *)
-    move=> _.
+    move=> _ _.
     exists s2'; split=> //.
     by rewrite /= /sem_assgn Hv' /= hty /= Hw'.
   Qed.
@@ -1681,7 +1703,9 @@ Section PROOF.
     rewrite/lower_addcarry /=.
     set default := [:: Copn _ _ _ _ ].
     have hdefault : ∃ so', esem p' ev [seq MkI ii i | i <- default] si' = ok so' ∧ eq_exc_fresh so so'.
-    + by repeat econstructor; rewrite /= /sem_sopn hx /= hv /= ho.
+    + have hdecl : ~~ is_Odeclassify ((if sub then sopn_subcarry else sopn_addcarry) sz).
+      * by case: (sub).
+      by repeat econstructor; rewrite /= hdecl /sem_sopn hx /= hv /= ho.
     case: ifP => // hsz64.
     generalize (lower_addcarry_classifyP sub xs es); case: lower_addcarry_classify => //.
     move => [[[[vi op] es'] cf] r] [? [x' [y' [b [?]]]]] C; subst.
@@ -1719,7 +1743,7 @@ Section PROOF.
     }
     clear C.
     case: D => des' [ xs' [ hxs' [ v' [hv' ho'] ] ] ].
-    case: (opn_5flags_correct ii t (Some U32) sz des' dxs hxs' hv' ho') => {hv' ho'} so'.
+    case: (opn_5flags_correct (o := Ox86 (op sz)) ii t (Some U32) sz isT des' dxs hxs' hv' ho') => {hv' ho'} so'.
     intuition eauto using eeq_excT.
   Qed.
   Opaque lower_addcarry.
@@ -1727,17 +1751,18 @@ Section PROOF.
   Local Lemma Hopn_esem ii xs t o es s1 s2 s1':
     let i := MkI ii (Copn xs t o es) in
     sem_sopn gd o s1 xs es = ok s2 →
+    ~~ is_Odeclassify o →
     disj_fvars (vars_I i) ->
     eq_exc_fresh s1 s1' ->
     ∃ s2', esem p' ev (lower_i warning fv i) s1' = ok s2' /\ eq_exc_fresh s2 s2'.
   Proof.
-    apply: rbindP=> v; apply: rbindP=> x Hx Hv Hw Hdisj Hs1'.
+    apply: rbindP=> v; apply: rbindP=> x Hx Hv Hw hdecl Hdisj Hs1'.
     move: Hdisj; rewrite /disj_fvars /x86_lowering.disj_fvars vars_I_opn=> /disjoint_union [Hdisjl Hdisje].
     have Hx' := eeq_exc_sem_pexprs Hdisje Hs1' Hx; have [s2' Hw' Hs2'] := eeq_exc_write_lvals Hdisjl Hs1' Hw.
     have default : ∃ s2', esem p' ev [:: MkI ii (Copn xs t o es)] s1' = ok s2' ∧ eq_exc_fresh s2 s2'.
-    + by exists s2'; split=> //; rewrite /= /sem_sopn Hx' /= LetK Hv.
-    case: o Hv default => // -[] //;
-     (move => sz Hv default || move => Hv default).
+    + by exists s2'; split=> //; rewrite /= hdecl /sem_sopn Hx' /= LetK Hv.
+    case: o hdecl Hv default => // -[] //;
+     (move => sz _ Hv default || move => _ Hv default).
     (* Omulu *)
     + move: Hv; rewrite /exec_sopn /sopn_sem ; t_xrbindP => _ hval <- y hy.
       have := app_ww_dec hy => -[sz1] [w1 [sz2 [w2 [hsz1 [hsz2 [? [?]]]]]]] ?; subst x y v.
@@ -1823,7 +1848,12 @@ Section PROOF.
 
   Section IT.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
   #[ local ]
   Definition Pi_ (i : instr) :=
@@ -1845,7 +1875,7 @@ Section PROOF.
   (* Remark: excepted the case of Cassgn and Copn, the proof if the same than the arm one *)
   Lemma it_lower_callP fn :
     wiequiv_f p p' ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-  Proof using fvars_correct.
+  Proof using fvars_correct rE_decl_eq.
     apply wequiv_fun_ind => {}fn _ fs _ [<- <-] fd hget.
     have := fvars_fun hget.
     move=> /disjoint_union [Hdisjp /disjoint_union [Hdisjr Hdisjc]].
@@ -1871,9 +1901,15 @@ Section PROOF.
       by have [t' [??]]:= Hassgn_esem hsem hdisj heqex; exists t'.
     (* Copn *)
     + move=> lvs tag op es ii hdisj.
-      apply (wequiv_opn_esem (sip:=sip)).
-      move => s t s' heqex hsem.
-      by have [t' [??]] := Hopn_esem hsem hdisj heqex; exists t'.
+      case hdecl: (is_Odeclassify op) => [d|]; last first.
+      + apply (wequiv_opn_esem (sip:=sip)); first by rewrite hdecl.
+        move => s t s' heqex hsem.
+        have [|t' [??]] := Hopn_esem hsem _ hdisj heqex; last by exists t'.
+        by rewrite hdecl.
+      have -> : lower_i warning fv (MkI ii (Copn lvs tag op es)) = [:: MkI ii (Copn lvs tag op es)].
+      + by case: (op) hdecl => // -[].
+      move: hdisj; rewrite /disj_fvars /x86_lowering.disj_fvars vars_I_opn => /disjoint_union [hdisjx hdisje].
+      apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_ex fvars => //.
     (* Syscall *)
     + move=> xs o es ii.
       rewrite /disj_fvars  /x86_lowering.disj_fvars vars_I_syscall => /disjoint_union [hdisjx hdisje].

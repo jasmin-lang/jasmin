@@ -201,7 +201,8 @@ Section PROOF.
 Context
   {asm_op syscall_state : Type} {wa : WithAssert} {ep : EstateParams syscall_state}
   {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}
-  {LC : LoopCounter} {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  {LC : LoopCounter} {E E0: Type -> Type} {wE : with_Error E E0}
+  {sD : Declassify_subevent E0} {rE : EventRels E0} {rE_decl_eq : EventRels_decl_eq rE}.
 
 #[local] Existing Instance do_enforce_defined_variables.
 
@@ -661,7 +662,7 @@ Let Pc (c : cmd) := forall V O I c',
   wequiv_ftw (st_eq_on I) c' c (st_eq_on O).
 
 Lemma ftw_cP c : Pc c.
-Proof using Hp.
+Proof using Hp rE_decl_eq.
 move: c; apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) => //; rewrite /Pi_r /Pi /Pc.
 + by move=> V O I c' _ _ [<- <-]; apply wequiv_nil.
 + move=> i c hi hc V O I c_ hV hO; rewrite ftw_c_cons vars_c_cons in hV *.
@@ -739,7 +740,7 @@ Qed.
 
 Lemma ftw_callP fn :
   wiequiv_f p' p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof using Hp.
+Proof using Hp rE_decl_eq.
 apply wequiv_fun_ind_wa => {}fn _ fs _ [<- <-] fd' hget'.
 have [fd hget [I [hbody hfd']]] := ftw_get_fundef hget'.
 exists fd => // hpre; split; first exact: ftw_sem_pre.
@@ -763,7 +764,8 @@ End PROOF.
 Lemma for_to_while_l :
   forall {asm_op syscall_state : Type} {wa : WithAssert} {ep : EstateParams syscall_state}
     {spp : SemPexprParams} {sip : SemInstrParams asm_op syscall_state}
-    {LC : LoopCounter} {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}
+    {LC : LoopCounter} {E E0 : Type -> Type} {wE : with_Error E E0}
+    {sD : Declassify_subevent E0} {rE : EventRels E0} {rE_decl_eq : EventRels_decl_eq rE}
     (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident)
     (p p' : uprog) (ev : extra_val_t),
   for_to_while_prog (pT := progUnit) fresh_var_ident p = ok p' ->
@@ -771,6 +773,6 @@ Lemma for_to_while_l :
   wiequiv_f (wa1 := wa) (wa2 := wa)
     p' p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
 Proof.
-move=> asm_op syscall_state wa ep spp sip LC E E0 wE rE fresh_var_ident p p' ev hp fn.
-exact: (ftw_callP (rE := rE) ev hp).
+move=> asm_op syscall_state wa ep spp sip LC E E0 wE sD rE rE_decl_eq fresh_var_ident p p' ev hp fn.
+exact: (ftw_callP (rE_decl_eq := rE_decl_eq) ev hp).
 Qed.

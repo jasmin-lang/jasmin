@@ -286,7 +286,7 @@ Proof using pp'.
   rewrite heq /=; apply => // l; rewrite LUF.find_empty /path_to0; auto.
 Qed.
 
-Context {E E0: Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context {E E0: Type -> Type} {wE: with_Error E E0} {sD : Declassify_subevent E0} {rE0 : EventRels E0}.
 
 Import Monads.
 Import MonadNotation.
@@ -412,61 +412,68 @@ Proof using pp'.
   move=> hend.
   apply while.eqit_iter_n with eq => //.
   move=> {}s _ <-.
-  setoid_rewrite i_lsem_body_n; setoid_rewrite i_lsem_body.
-  rewrite /lsem_body /untilpc; case: eqP.
-  + move=> ->; exists 0; rewrite /= /lsem_body eqxx /=.
-    by apply eqit_Ret; constructor.
-  move=> /eqP/negPf hne; rewrite /step.
+  (* the two programs emit the same event and do the same step *)
+  have heq0 :
+    next_is_Ldeclassify p' s = next_is_Ldeclassify p s ->
+    step p' s = step p s ->
+    exists n,
+      eqit (sum_rel eq eq) true true
+        (while.while_body (untilpc endpc) (istep p') s)
+        (while.iter_n (while.while_body (untilpc endpc) (istep p)) n s).
+  + move=> hd hs; exists 0; rewrite /= /while.while_body /istep hd hs.
+    reflexivity.
   have := find_instrE s.
-  case hi : find_instr => [[ii i] | /=]; last first.
-  + move=> ->; exists 0.
-    rewrite /= /lsem_body /untilpc hne /step /= hi /=; reflexivity.
-  move=> [fd hget] ->.
+  case hi : find_instr => [[ii i] | /=];
+    last by move=> hi'; apply heq0; rewrite /next_is_Ldeclassify /step hi hi'.
+  move=> [fd hget] hi'.
   have huf := tunnel_plan_wf hend p_wf hget.
-  rewrite /= in huf; move: (tunnel_plan _ _ _) huf => uf huf.
+  rewrite /= in huf; move: (tunnel_plan _ _ _) huf hi' => uf huf hi'.
   move/andP: p_wf => -[_ /allInP] /= /(_ _ (get_fundef_in' hget)) /= /andP [_ hall].
-  case: i hi;
-   try by move=> > hi; exists 0; rewrite /= /lsem_body hne /step /= hi /=;
-          rewrite ?eval_instr_eq ?Let_Let /=; reflexivity.
-  + move=> [fn' r] /=; case: eqP; last first.
-    + move=> _; exists 0; rewrite /= /lsem_body hne /step /= hi /=.
-      rewrite eval_instr_eq Let_Let /=; reflexivity.
-    have := huf r; rewrite /path_to0.
-    case: (r =P LUF.find uf r).
-    + move=> <-; exists 0; rewrite /= /lsem_body hne /step /= hi /=.
-      rewrite eval_instr_eq Let_Let /=; reflexivity.
-    move=> hr [ // | hp] ? hfindi; subst fn'.
-    rewrite eval_instr_eq.
+  case: i hi hi';
+    try by move=> > hi hi'; apply heq0; rewrite /next_is_Ldeclassify /step hi hi' //= eval_instr_eq.
+  + move=> [fn' r] hi /= hi'.
+    case: eqP hi' => [? | _] hi';
+      last by apply heq0; rewrite /next_is_Ldeclassify /step hi hi' //= eval_instr_eq.
+    subst fn'; have := huf r; rewrite /path_to0.
+    case: (r =P LUF.find uf r) hi' => [<- | hr] hi';
+      first by move=> _; apply heq0; rewrite /next_is_Ldeclassify /step hi hi' //= eval_instr_eq.
+    move=> [// | hp].
+    case hne: (untilpc endpc s);
+      last by exists 0; rewrite /= /while.while_body hne; apply eqit_Ret; constructor.
     have [pc heval]: exists pc, eval_jump p (lfn s, r) s = ok (setcpc s (lfn s) pc).
     + rewrite /eval_jump hget /=.
-      have := find_instr_goto_targets hget hall hfindi.
+      have := find_instr_goto_targets hget hall hi.
       rewrite /= eqxx andbT /= => /labels_of_find [pc ->] /=; by eauto.
     have [n [s3 hsem hev]]:= hp _ _ heval.
-    exists n.+1 => /=.
-    rewrite {2}/lsem_body hne /= /step hfindi.
-    rewrite /eval_instr /li_i heval hev /=.
-    rewrite /= in hsem; rewrite hsem /=; reflexivity.
-  move=> f r hfindi /=.
+    exists n.+1.
+    rewrite (i_lsem_body (r := inl s3)) ?(i_lsem_body_n (r:=inl s3)).
+    + by apply eqit_Ret; constructor.
+    + rewrite /= /lsem_body hne /step hi /eval_instr /li_i heval /=.
+      exact: hsem.
+    by rewrite /lsem_body hne /step hi' eval_instr_eq /eval_instr /li_i hev.
+  move=> f r hi /= hi'.
   have := huf r; rewrite /path_to0.
-  case: (r =P LUF.find uf r).
-  + move=> <-; exists 0; rewrite /= /lsem_body hne /step /= hfindi /=.
-    rewrite eval_instr_eq Let_Let /=; reflexivity.
-  move=> hr [ // | hp].
-  rewrite eval_instr_eq.
+  case: (r =P LUF.find uf r) hi' => [<- | hr] hi';
+    first by move=> _; apply heq0; rewrite /next_is_Ldeclassify /step hi hi' //= eval_instr_eq.
+  move=> [// | hp].
+  case hne: (untilpc endpc s);
+    last by exists 0; rewrite /= /while.while_body hne; apply eqit_Ret; constructor.
   have [pc heval]: exists pc, eval_jump p (lfn s, r) s = ok (setcpc s (lfn s) pc).
   + rewrite /eval_jump hget /=.
-    have := find_instr_goto_targets hget hall hfindi.
+    have := find_instr_goto_targets hget hall hi.
     rewrite /= eqxx andbT /= => /labels_of_find [pc ->] /=; by eauto.
   have [n [s3 hsem hev]]:= hp _ _ heval.
-  rewrite /eval_instr /li_i.
-  case heq: (Let x := _ in values.to_bool x) => [ [] | e /=]; last first.
-  + exists 0; rewrite /= /lsem_body hne /step /= hfindi /eval_instr /li_i.
-    rewrite heq /=; reflexivity.
-  + exists 0; rewrite /= /lsem_body hne /step /= hfindi /eval_instr /li_i.
-    rewrite heq /=; reflexivity.
+  case heq:
+    (Let x := fexpr_sem.sem_fexpr (wdb := values.do_enforce_defined_variables) (lvm s) f in
+     values.to_bool x) => [ [] | e]; last first.
+  + by apply heq0; rewrite /next_is_Ldeclassify /step hi hi' //= eval_instr_eq /eval_instr /li_i heq.
+  + by apply heq0; rewrite /next_is_Ldeclassify /step hi hi' //= eval_instr_eq /eval_instr /li_i heq.
   exists n.+1.
-  rewrite hev /= {2}/lsem_body hne /step /= hfindi /eval_instr /li_i heval heq /=.
-  rewrite /= in hsem; rewrite hsem /=; reflexivity.
+  rewrite (i_lsem_body (r := inl s3)) ?(i_lsem_body_n (r:=inl s3)).
+  + by apply eqit_Ret; constructor.
+  + rewrite /= /lsem_body hne /step hi /eval_instr /li_i heq heval /=.
+    exact: hsem.
+  by rewrite /lsem_body hne /step hi' eval_instr_eq /eval_instr /li_i heq hev.
 Qed.
 
 Lemma tunnel_funcs fn s :

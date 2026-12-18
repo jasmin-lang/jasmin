@@ -14,6 +14,7 @@ Require Import
   compiler_util
   psem
   psem_facts
+  it_sems_core
   label
   lea_proof
   one_varmap it_sems_one_varmap
@@ -1349,7 +1350,7 @@ Proof.
   move=> li ai lc ac ok_ai _.
   rewrite /label_in_lcmd -cat1s pmap_cat -(cat1s ai) flatten_cat /label_in_asm pmap_cat => ->; f_equal.
   case: li ok_ai => ii [ l o es| | [] | | | | | | | ] /=; try (by t_xrbindP => *; subst).
-  case: is_declassify.
+  case: is_Odeclassify.
   + case => [aty | len] /=.
     + case: es => //= e [] //=.
       by t_xrbindP => ?? _ ? _ <- <-.
@@ -1375,7 +1376,7 @@ Lemma assemble_i_is_label (li : linstr) ai lbl :
 Proof.
   rewrite /assemble_i /linear.is_label ; case li =>  ii
    [es o xs | s [<-]| xi r | [<-]| [<-] | lk l [<-]| r [<-]| x | x l | e l] //=; t_xrbindP.
-  + case: is_declassify; t_xrbindP.
+  + case: is_Odeclassify; t_xrbindP.
     + case => [aty | len] ?.
       + by case: xs => // ? [] //=; t_xrbindP => ? _ ? _ <- <-.
       by case: xs => // -[]// e [] //=; t_xrbindP => ? _ <- <-.
@@ -1653,7 +1654,7 @@ Proof.
 Qed.
 
 Lemma asm_pos_AsmOp fd ls ii les op res c ac0 :
-  is_declassify op = None ->
+  is_Odeclassify op = None ->
   onth (lfd_body fd) (lpc ls) = Some (MkLI ii (Lopn les op res)) ->
   mapM (assemble_i agparams rip) (take (lpc ls) (lfd_body fd)) = ok ac0 ->
   assemble_sopn agparams rip ii op les res = ok c ->
@@ -1822,16 +1823,38 @@ Proof using hagparams ok_p'.
   by case: (asm_flag _ _).
 Qed.
 
-Lemma is_declassifyP op :
-  match is_declassify op with
-  | None => True
-  | Some o =>
-    op = match o with
-         | Odeclassify ty => Opseudo_op (pseudo_operator.Odeclassify ty)
-         | Odeclassify_mem len => Opseudo_op (pseudo_operator.Odeclassify_mem len)
-         end
-  end.
-Proof. by case: op => // -[]. Qed.
+(* The event of a declassify instruction is the event of the operation it is
+   compiled from. *)
+Lemma declassify_valP ii aty lty e a s xs v ev :
+  lom_eqv rip s xs ->
+  ltype_of_atype aty = Some lty ->
+  arg_of_rexpr agparams true (AK_mem Unaligned) rip ii lty e = ok a ->
+  sem_rexpr (emem s) (evm s) e = ok v ->
+  event_of_opn (inl aty) (emem s) [:: v] = ok ev ->
+  asm_declassify_event (inl (lty, a)) xs = ok ev.
+Proof using hagparams.
+  move=> eqm hlty ha hv; rewrite /event_of_opn /= /truncate_val.
+  t_xrbindP => _ v1 vt hof <- dv hdv <-.
+  have heq : eval_atype aty = eval_ltype lty by case: aty hlty {hof vt hdv} => // [|ws] [<-].
+  move: vt hof hdv; rewrite heq => vt hof hdv.
+  have hc : check_sopn_arg agparams rip ii [:: a] e (ADExplicit (AK_mem Unaligned) 0 ACR_any, lty)
+    by rewrite /check_sopn_arg /= ha /compat_imm eqxx.
+  have [v2 /=] := check_sopn_arg_sem_eval (hagp_eval_assemble_cond hagparams) eqm hc hv hof.
+  by move=> -> /= -> /=; rewrite hdv.
+Qed.
+
+Lemma declassify_memP ii len e a s xs v ev :
+  lom_eqv rip s xs ->
+  addr_of_fexpr rip ii Uptr e = ok a ->
+  sem_fexpr (evm s) e = ok v ->
+  event_of_opn (inr len) (emem s) [:: v] = ok ev ->
+  asm_declassify_event (inr (len, a)) xs = ok ev.
+Proof.
+  move=> eqm ha hv; rewrite /event_of_opn /=.
+  t_xrbindP => w /to_wordI' [ws [w1 [hle ? ->]]] bs hbs <-; subst v.
+  have := addr_of_fexprP hle eqm hv ha; rewrite zero_extend_u => ->.
+  by case: eqm => _ <- *; rewrite hbs.
+Qed.
 
 Lemma assemble_c_cat l1 l2 :
    assemble_c agparams rip (l1 ++ l2) =
@@ -1845,7 +1868,12 @@ Qed.
 
 Section ITREE.
 
-Context {E E0: Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0: Type -> Type}
+  {wE: with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 Definition wf_endpc (endpc endpc' : funname * nat) :=
    endpc.1 = endpc'.1 /\
@@ -1976,7 +2004,7 @@ Lemma imatch_state_step endpc endpc' ls xs :
     (HeterogeneousRelations.sum_rel inv inv)
     (while_body (untilpc endpc) (istep p) ls)
     (iter_n (iasmsem_body p' endpc') n xs).
-Proof using hagparams ok_p'.
+Proof using hagparams ok_p' rE_decl_eq.
   move=> hwfend [lc omap_lc] ms.
   rewrite /while_body /untilpc.
   case: eqP.
@@ -1992,7 +2020,7 @@ Proof using hagparams ok_p'.
     rewrite hsz take_size => heq; rewrite heq => <-.
     by move: hass; rewrite /assemble_fd heq; t_xrbindP => *; subst.
   move=> hnend.
-  rewrite /istep /step /find_instr.
+  rewrite /istep /next_is_Ldeclassify /step /find_instr.
   case ok_fd: get_fundef omap_lc => [fd|] //= [?]; subst lc.
   case ok_i: (oseq.onth (lfd_body _) _) => [ i | /= ]; last first.
   + exists 0.
@@ -2006,12 +2034,6 @@ Proof using hagparams ok_p'.
   + rewrite -hip (onth_split ok_i) /asm_pos /assemble_c take_cat size_take.
     case: (ltnP (lpc ls) (size (lfd_body fd))) ok_i => [hn ok_i| /onth_default -> //].
     by rewrite ltnn subnn take0 cats0 hac /= -heq onth_cat ltnn subnn.
-  exists (Nat.pred (size aci)).
-  rewrite i_asmsem_body_n.
-  case hsem: linear_sem.eval_instr  => /= [ls' | e]; last first.
-  + rewrite bind_throw; apply xrutt.xrutt_CutL.
-    by rewrite /core_logics.errcutoff /is_error /subevent /resum /fromErr mid12.
-  rewrite bind_ret_l.
   have hpc : forall pc, asm_ip xs <= pc < asm_ip xs + size aci -> (endpc' == (asm_f xs, pc)) = false.
   + move=> pc hpc.
     case: eqP => //= ?; subst endpc'.
@@ -2024,17 +2046,24 @@ Proof using hagparams ok_p'.
     move /andP: hpc => [/leP h3 /ltP h4].
     move: h1 h2 h3 h4; rewrite /addn.
     Lia.lia.
-  suff : [elaborate
-            exists2 xs', asmsem_body_n p' endpc' (size aci).-1 xs = ok (inl xs')
-                       & inv ls' xs'].
-  + move=> [xs' -> hinv'] /=.
-    by apply xrutt.xrutt_Ret; constructor.
-  rewrite /inv.
-  case: i ok_i haci hsem => /= li_ii [].
-  - move=> lvs op pes; rewrite /linear_sem.eval_instr /=.
-    case hdecl : is_declassify => [ d | ]; last first.
-    + t_xrbindP.
-      move=> honth c hopc ? args ok_args res ok_res m hw ?; subst aci ls'.
+  case hd: is_Ldeclassify => [[[[d lvs] op] pes]|]; last first.
+  + exists (Nat.pred (size aci)).
+    case hsem: linear_sem.eval_instr  => /= [ls' | e]; last first.
+    + rewrite bind_throw; apply xrutt.xrutt_CutL.
+      by rewrite /core_logics.errcutoff /is_error /subevent /resum /fromErr mid12.
+    rewrite bind_ret_l.
+    suff : [elaborate
+              exists2 xs', asmsem_body_n p' endpc' (size aci).-1 xs = ok (inl xs')
+                         & inv ls' xs'].
+    + move=> [xs' /i_asmsem_body_n -> hinv'] /=.
+      by apply xrutt.xrutt_Ret; constructor.
+    rewrite /inv.
+    case: i ok_i haci hsem {hd} => /= li_ii [].
+    - move=> lvs op pes; rewrite /linear_sem.eval_instr /=.
+      t_xrbindP => honth + hnd; move: hnd.
+      case hdecl : is_Odeclassify => [ // | ] _.
+      t_xrbindP.
+      move=> c hopc ? args ok_args res ok_res m hw ?; subst aci ls'.
       have [m' hf hloeq'] := assemble_sopnP ok_args ok_res hw hopc hloeq.
       rewrite /= ok_fd /=.
       have [???] :
@@ -2054,163 +2083,178 @@ Proof using hagparams ok_p'.
       + by apply: assemble_sopn_pos hopc.
       + rewrite -heq1; exact hpc.
       by eauto.
-    have := is_declassifyP op; rewrite hdecl => {hdecl} ?; subst op.
-    t_xrbindP => honth i hi ?; subst aci.
-    case: d hi honth => [aty | len].
-    + case: pes => // e [] //=; t_xrbindP => lty hlty a.
-      move=> h0 ? honth ??? <- ?.
-      rewrite /exec_sopn /=; t_xrbindP => ???? <- ?.
-      case: lvs honth => // honth [?] ?; subst.
-      apply (imatch_state_step1 hnth) => /=.
+    - move=> sc ok_i [?] hev; subst aci.
+      apply (imatch_state_step1 (ls' := ls') hnth) => /=.
       + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-      exists (st_update_next xs xs) => //.
-      rewrite ok_fd; eexists; first reflexivity.
-      constructor => //.
-      rewrite /asm_pos /= (onth_split honth).
-      rewrite take_cat size_take.
-      rewrite (onth_size honth) -(addn1 (lpc _)) lt_nm_n sub_nmn /= take0 assemble_c_cat.
-      by move: hip; rewrite /asm_pos /assemble_c hac /= hlty /= h0 /= size_cat /= addn1 => ->.
-    case: pes => //= -[] //= e [] //; t_xrbindP => a h0 ? honth ???? [] ???; subst.
-    rewrite /exec_sopn /=; t_xrbindP => ??????; subst.
-    case: lvs honth => // honth [?] ?; subst.
-    apply (imatch_state_step1 hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    exists (st_update_next xs xs) => //.
-    rewrite ok_fd; eexists; first reflexivity.
-    constructor => //.
-    rewrite /asm_pos /= (onth_split honth).
-    rewrite take_cat size_take.
-    rewrite (onth_size honth) -(addn1 (lpc _)) lt_nm_n sub_nmn /= take0 assemble_c_cat.
-    by move: hip; rewrite /asm_pos /assemble_c hac /= h0 /= size_cat /= addn1 => ->.
+      by have [_ ] := match_state_SysCall_eval hloeq ok_fd heqf hass hac heq hip hnth ok_i hev.
 
-  - move=> sc ok_i [?] hev; subst aci.
-    apply (imatch_state_step1 (ls' := ls') hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    by have [_ ] := match_state_SysCall_eval hloeq ok_fd heqf hass hac heq hip hnth ok_i hev.
-
-  - move=> [xlr | ] r ok_i.
-    + case heqlr: to_reg => [lr /= | //] [?]; subst aci.
-      rewrite /linear_sem.eval_instr => /=; t_xrbindP => _ l hgetpc.
-      t_xrbindP=> ptr /o2rP ptr_eq vm hset hjump.
+    - move=> [xlr | ] r ok_i.
+      + case heqlr: to_reg => [lr /= | //] [?]; subst aci.
+        rewrite /linear_sem.eval_instr => /=; t_xrbindP => _ l hgetpc.
+        t_xrbindP=> ptr /o2rP ptr_eq vm hset hjump.
+        apply (imatch_state_step1 (ls' := ls') hnth) => /=.
+        + by apply hpc; rewrite /= leqnn addn1 ltnSn.
+        rewrite /return_address_from.
+        have /= := assemble_get_label_after_pc hass ok_i _ heqf hip _ hgetpc.
+        rewrite heqlr ok_fd /= => /(_ _ erefl erefl) [] _ ->.
+        rewrite -assemble_prog_labels -heqf ptr_eq.
+        apply: eval_jumpP; last by apply hjump.
+        rewrite /st_update_next /=.
+        apply: lom_eqv_veneer_kill.
+        have : write_var xlr (Vword ptr) (to_estate ls) = ok {| escs := lscs ls; emem := lmem ls; evm := vm |}.
+        + by rewrite /write_var /= hset.
+        have {}heqlr := of_varI heqlr.
+        by move=> /(lom_eqv_write_var MSB_CLEAR hloeq) -/(_ _ heqlr).
+      move=> [?]; subst aci.
+      rewrite /linear_sem.eval_instr => /=; t_xrbindP=> _ wsp vsp hsp htow_sp l hgetpc.
+      rewrite heqf.
+      t_xrbindP=> ptr /o2rP ptr_eq m1 hm1 /= => hjump.
       apply (imatch_state_step1 (ls' := ls') hnth) => /=.
       + by apply hpc; rewrite /= leqnn addn1 ltnSn.
       rewrite /return_address_from.
       have /= := assemble_get_label_after_pc hass ok_i _ heqf hip _ hgetpc.
-      rewrite heqlr ok_fd /= => /(_ _ erefl erefl) [] _ ->.
-      rewrite -assemble_prog_labels -heqf ptr_eq.
-      apply: eval_jumpP; last by apply hjump.
-      rewrite /st_update_next /=.
+      rewrite ok_fd /= => /(_ _ erefl erefl) [] _ ->.
+      rewrite -assemble_prog_labels ptr_eq.
+      rewrite /eval_PUSH truncate_word_u /=.
+      rewrite to_var_rsp in hsp.
+      have -> := var_of_regP_eq hloeq hsp htow_sp.
+      rewrite /mem_write_mem; case: (hloeq) => /= _ <- _ _ _ _ _ _.
+      rewrite hm1 /=; apply: eval_jumpP; last by apply hjump.
       apply: lom_eqv_veneer_kill.
-      have : write_var xlr (Vword ptr) (to_estate ls) = ok {| escs := lscs ls; emem := lmem ls; evm := vm |}.
-      + by rewrite /write_var /= hset.
-      have {}heqlr := of_varI heqlr.
-      by move=> /(lom_eqv_write_var MSB_CLEAR hloeq) -/(_ _ heqlr).
-    move=> [?]; subst aci.
-    rewrite /linear_sem.eval_instr => /=; t_xrbindP=> _ wsp vsp hsp htow_sp l hgetpc.
-    rewrite heqf.
-    t_xrbindP=> ptr /o2rP ptr_eq m1 hm1 /= => hjump.
+      set vrspi := {| v_var := to_var ad_rsp; v_info := dummy_var_info |}.
+      set vmsp := (X in lom_eqv _ {| escs := _; emem := _; evm := X |} _).
+      have : write_var vrspi (Vword (wsp -  wrepr reg_size (wsize_size reg_size))) (to_estate ls) = ok {| escs := lscs ls; emem := lmem ls; evm := vmsp |}.
+      + rewrite /vmsp /write_var /= /to_estate //= /with_vm /=.
+        by have [ ->] := to_var_rsp.
+      move=> /(lom_eqv_write_var MSB_CLEAR hloeq) -/(_ ad_rsp erefl).
+      by case=> *; constructor => //.
+    - move=> hok_i [?]; subst aci; rewrite /linear_sem.eval_instr /=.
+      t_xrbindP=> wsp vsp hsp htow_sp ptr ok_ptr r /o2rP ptr_eq hjump.
+      apply (imatch_state_step1 (ls' := ls') hnth) => /=.
+      + by apply hpc; rewrite /= leqnn addn1 ltnSn.
+      rewrite /eval_POP truncate_word_u /=.
+      rewrite to_var_rsp in hsp.
+      have -> := var_of_regP_eq hloeq hsp htow_sp.
+      case: (hloeq) => /= _ <- _ _ _ _ _ _.
+      rewrite ok_ptr /=.
+      change reg_size with Uptr in ptr.
+      replace (decode_label _ ptr) with (Some r);
+        last by rewrite -assemble_prog_labels.
+      apply: eval_jumpP; last by apply hjump.
+      set vi := {| v_var := to_var ad_rsp; v_info := dummy_var_info |}.
+      set ls1 := (X in to_estate X).
+      have : write_var vi (Vword (wsp +  wrepr reg_size (wsize_size reg_size))) (to_estate ls) = ok {| escs := lscs ls; emem := lmem ls; evm := lvm ls1 |}.
+      + rewrite /write_var /= /to_estate //= /with_vm /=.
+        by have [ ->] := to_var_rsp.
+      move=> /(lom_eqv_write_var MSB_CLEAR hloeq) -/(_ ad_rsp erefl).
+      by case=> *; constructor => //.
+    - move=> hok_i [?] [?]; subst aci ls'.
+      apply (imatch_state_step1 (ls' := (setpc ls (lpc ls).+1)) hnth) => /=.
+      + by apply hpc; rewrite /= leqnn addn1 ltnSn.
+      eexists; first reflexivity.
+      rewrite ok_fd /=; eexists; first eauto.
+      constructor => //; rewrite /setpc /=.
+      by apply: asm_pos_incr hok_i hac heq hip.
+    - move=> k lbl hok_i [?] [?]; subst aci ls'.
+      apply (imatch_state_step1 (ls' := (setpc ls (lpc ls).+1)) hnth) => /=.
+      + by apply hpc; rewrite /= leqnn addn1 ltnSn.
+      eexists; first reflexivity.
+      rewrite ok_fd /=; eexists; first eauto.
+      constructor => //; rewrite /setpc /=.
+      by apply: asm_pos_incr hok_i hac heq hip.
+    - move=> r hok_i [?] hi; subst aci.
+      apply (imatch_state_step1 (ls' := ls') hnth) => /=.
+      + by apply hpc; rewrite /= leqnn addn1 ltnSn.
+      by apply: eval_jumpP; last by apply hi.
+    - rewrite /linear_sem.eval_instr /=; t_xrbindP=> e hok_i ok_e.
+      move => d ok_d ? ptr v ok_v /to_wordI[? [? [? /word_uincl_truncate hptr]]]; subst.
+      move=> r /o2rP ptr_eq.
+      change reg_size with Uptr in ptr => hdec.
+      apply (imatch_state_step1 (ls' := ls') hnth) => /=.
+      + by apply hpc; rewrite /= leqnn addn1 ltnSn.
+      move: hdec.
+      have [v' -> /value_uinclE /= [? [? [-> /hptr /= ->]]]] := eval_assemble_word hloeq ok_e ok_d ok_v.
+      rewrite -assemble_prog_labels /= ptr_eq.
+      by apply eval_jumpP.
+    - move => x lbl hok_i.
+      case ok_r_x': (of_var x) => [r|//]; have ok_r_x := of_varI ok_r_x'.
+      move=> /= [?] hev; subst aci.
+      apply (imatch_state_step1 (ls' := ls') hnth) => /=.
+      + by apply hpc; rewrite /= leqnn addn1 ltnSn.
+      move: hev; rewrite /linear_sem.eval_instr /=.
+      rewrite heqf -assemble_prog_labels.
+      t_xrbindP=> ptr /o2rP -> vm ok_vm <-{ls'}.
+      eexists; first reflexivity.
+      rewrite ok_fd /=; eexists; first by eauto.
+      constructor => //=.
+      + move: ok_r_x; change x with (v_var (VarI x dummy_var_info)).
+        apply: lom_eqv_write_var; first exact: hloeq.
+        by rewrite /write_var ok_vm.
+      by apply: asm_pos_incr hok_i hac heq hip => /=; rewrite ok_r_x'.
+    rewrite /linear_sem.eval_instr => /=.
+    t_xrbindP => cnd lbl hok_i cndt ok_c ? b v ok_v ok_b; subst aci.
+    case: hloeq => eqscs eqm hrip hd eqr eqrx eqx eqf.
+    have [v' ok_v' hvv'] := hagp_eval_assemble_cond hagparams eqr eqf ok_c ok_v.
+    case: v ok_v ok_b hvv' => // [ b' | [] // ] ok_b [?]; subst b'.
+    rewrite ok_fd /=; case: v' ok_v' => // b1 ok_v' ? h; subst b1.
     apply (imatch_state_step1 (ls' := ls') hnth) => /=.
     + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    rewrite /return_address_from.
-    have /= := assemble_get_label_after_pc hass ok_i _ heqf hip _ hgetpc.
-    rewrite ok_fd /= => /(_ _ erefl erefl) [] _ ->.
-    rewrite -assemble_prog_labels ptr_eq.
-    rewrite /eval_PUSH truncate_word_u /=.
-    rewrite to_var_rsp in hsp.
-    have -> := var_of_regP_eq hloeq hsp htow_sp.
-    rewrite /mem_write_mem; case: (hloeq) => /= _ <- _ _ _ _ _ _.
-    rewrite hm1 /=; apply: eval_jumpP; last by apply hjump.
-    apply: lom_eqv_veneer_kill.
-    set vrspi := {| v_var := to_var ad_rsp; v_info := dummy_var_info |}.
-    set vmsp := (X in lom_eqv _ {| escs := _; emem := _; evm := X |} _).
-    have : write_var vrspi (Vword (wsp -  wrepr reg_size (wsize_size reg_size))) (to_estate ls) = ok {| escs := lscs ls; emem := lmem ls; evm := vmsp |}.
-    + rewrite /vmsp /write_var /= /to_estate //= /with_vm /=.
-      by have [ ->] := to_var_rsp.
-    move=> /(lom_eqv_write_var MSB_CLEAR hloeq) -/(_ ad_rsp erefl).
-    by case=> *; constructor => //.
-  - move=> hok_i [?]; subst aci; rewrite /linear_sem.eval_instr /=.
-    t_xrbindP=> wsp vsp hsp htow_sp ptr ok_ptr r /o2rP ptr_eq hjump.
-    apply (imatch_state_step1 (ls' := ls') hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    rewrite /eval_POP truncate_word_u /=.
-    rewrite to_var_rsp in hsp.
-    have -> := var_of_regP_eq hloeq hsp htow_sp.
-    case: (hloeq) => /= _ <- _ _ _ _ _ _.
-    rewrite ok_ptr /=.
-    change reg_size with Uptr in ptr.
-    replace (decode_label _ ptr) with (Some r);
-      last by rewrite -assemble_prog_labels.
-    apply: eval_jumpP; last by apply hjump.
-    set vi := {| v_var := to_var ad_rsp; v_info := dummy_var_info |}.
-    set ls1 := (X in to_estate X).
-    have : write_var vi (Vword (wsp +  wrepr reg_size (wsize_size reg_size))) (to_estate ls) = ok {| escs := lscs ls; emem := lmem ls; evm := lvm ls1 |}.
-    + rewrite /write_var /= /to_estate //= /with_vm /=.
-      by have [ ->] := to_var_rsp.
-    move=> /(lom_eqv_write_var MSB_CLEAR hloeq) -/(_ ad_rsp erefl).
-    by case=> *; constructor => //.
-  - move=> hok_i [?] [?]; subst aci ls'.
-    apply (imatch_state_step1 (ls' := (setpc ls (lpc ls).+1)) hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    eexists; first reflexivity.
-    rewrite ok_fd /=; eexists; first eauto.
+    move: h.
+    rewrite /eval_Jcc; case: b ok_b ok_v' => ok_b ok_v';
+      rewrite /eval_cond_mem /=;
+      case: (eval_cond _ _) ok_v' => // [ b | [] // ] [->] {b} /=.
+    + t_xrbindP => pc ok_pc ?; subst ls' => /=.
+      rewrite ok_fd /= (assemble_c_find_label hass ok_pc) /=.
+      do 2 (eexists; first reflexivity).
+      by constructor => //; apply: find_label_asm_posS ok_pc hass.
+    move => [?]; subst ls'; rewrite ok_fd /=.
+    do 2!(eexists; first reflexivity).
     constructor => //; rewrite /setpc /=.
-    by apply: asm_pos_incr hok_i hac heq hip.
-  - move=> k lbl hok_i [?] [?]; subst aci ls'.
-    apply (imatch_state_step1 (ls' := (setpc ls (lpc ls).+1)) hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    eexists; first reflexivity.
-    rewrite ok_fd /=; eexists; first eauto.
-    constructor => //; rewrite /setpc /=.
-    by apply: asm_pos_incr hok_i hac heq hip.
-  - move=> r hok_i [?] hi; subst aci.
-    apply (imatch_state_step1 (ls' := ls') hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    by apply: eval_jumpP; last by apply hi.
-  - rewrite /linear_sem.eval_instr /=; t_xrbindP=> e hok_i ok_e.
-    move => d ok_d ? ptr v ok_v /to_wordI[? [? [? /word_uincl_truncate hptr]]]; subst.
-    move=> r /o2rP ptr_eq.
-    change reg_size with Uptr in ptr => hdec.
-    apply (imatch_state_step1 (ls' := ls') hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    move: hdec.
-    have [v' -> /value_uinclE /= [? [? [-> /hptr /= ->]]]] := eval_assemble_word hloeq ok_e ok_d ok_v.
-    rewrite -assemble_prog_labels /= ptr_eq.
-    by apply eval_jumpP.
-  - move => x lbl hok_i.
-    case ok_r_x': (of_var x) => [r|//]; have ok_r_x := of_varI ok_r_x'.
-    move=> /= [?] hev; subst aci.
-    apply (imatch_state_step1 (ls' := ls') hnth) => /=.
-    + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-    move: hev; rewrite /linear_sem.eval_instr /=.
-    rewrite heqf -assemble_prog_labels.
-    t_xrbindP=> ptr /o2rP -> vm ok_vm <-{ls'}.
-    eexists; first reflexivity.
-    rewrite ok_fd /=; eexists; first by eauto.
-    constructor => //=.
-    + move: ok_r_x; change x with (v_var (VarI x dummy_var_info)).
-      apply: lom_eqv_write_var; first exact: hloeq.
-      by rewrite /write_var ok_vm.
-    by apply: asm_pos_incr hok_i hac heq hip => /=; rewrite ok_r_x'.
-  rewrite /linear_sem.eval_instr => /=.
-  t_xrbindP => cnd lbl hok_i cndt ok_c ? b v ok_v ok_b; subst aci.
-  case: hloeq => eqscs eqm hrip hd eqr eqrx eqx eqf.
-  have [v' ok_v' hvv'] := hagp_eval_assemble_cond hagparams eqr eqf ok_c ok_v.
-  case: v ok_v ok_b hvv' => // [ b' | [] // ] ok_b [?]; subst b'.
-  rewrite ok_fd /=; case: v' ok_v' => // b1 ok_v' ? h; subst b1.
-  apply (imatch_state_step1 (ls' := ls') hnth) => /=.
-  + by apply hpc; rewrite /= leqnn addn1 ltnSn.
-  move: h.
-  rewrite /eval_Jcc; case: b ok_b ok_v' => ok_b ok_v';
-    rewrite /eval_cond_mem /=;
-    case: (eval_cond _ _) ok_v' => // [ b | [] // ] [->] {b} /=.
-  + t_xrbindP => pc ok_pc ?; subst ls' => /=.
-    rewrite ok_fd /= (assemble_c_find_label hass ok_pc) /=.
-    do 2 (eexists; first reflexivity).
-    by constructor => //; apply: find_label_asm_posS ok_pc hass.
-  move => [?]; subst ls'; rewrite ok_fd /=.
-  do 2!(eexists; first reflexivity).
-  constructor => //; rewrite /setpc /=.
-  by apply: asm_pos_incr hok_i hac heq hip; rewrite /= ok_c.
+    by apply: asm_pos_incr hok_i hac heq hip; rewrite /= ok_c.
+  (* The instruction is a declassify: it is compiled to one declassify
+     instruction, which emits the same event and leaves the state unchanged. *)
+  exists 0.
+  case: i hd ok_i haci => li_ii [] //= lvs' op' pes'.
+  rewrite /is_Ldeclassify /=.
+  case: is_OdeclassifyP => [d'|//] /= [<- <- <- <-] {d lvs op pes}.
+  t_xrbindP => honth i hi ?; subst aci.
+  rewrite /iasmsem_body hpc; last by rewrite /= leqnn addn1 ltnSn.
+  rewrite /ifetch_and_eval /next_is_Declassify hnth /= /is_Declassify /=.
+  have hms' : match_state rip (lnext_pc ls) (lfd_body fd) (st_update_next xs xs).
+  + constructor => //.
+    rewrite /asm_pos /= (onth_split honth).
+    rewrite take_cat size_take.
+    rewrite (onth_size honth) -(addn1 (lpc _)) lt_nm_n sub_nmn /= take0 assemble_c_cat.
+    move: hip; rewrite /asm_pos /assemble_c hac /= => <-.
+    by case: (d') hi => ? /= -> /=; rewrite size_cat addn1.
+  rewrite /lexec_declassify /asm_exec_declassify bind_bind.
+  apply: xrutt_bind_iresult_left => vs hvs.
+  rewrite !bind_bind.
+  apply: xrutt_bind_iresult_left => ev hev.
+  have [da -> hda] :
+    exists2 da, is_Declassify_r i = Some da & asm_declassify_event da xs = ok ev.
+  + case: d' hi hev {honth} => [aty | len] /= hi hev.
+    + case: pes' hvs hi => // e [] //=; t_xrbindP => v hv ? lty hlty a ha <-; subst vs.
+      exists (inl (lty, a)) => //.
+      apply: (declassify_valP hloeq _ ha hv hev).
+      by case: ltype_of_atype hlty => // ? [->].
+    case: pes' hvs hi => // -[] // e [] //=; t_xrbindP => v hv ? a ha <-; subst vs.
+    exists (inr (len, a)) => //.
+    exact: (declassify_memP hloeq ha hv hev).
+  rewrite hda /= bind_ret_l !bind_bind.
+  have hpre : preRelDeclassify ev ev.
+  + by have [ev'] := event_of_opn_eq erefl hev; rewrite hev => -[<-].
+  apply xrutt_facts.xrutt_bind with relT; first exact: wkequiv_preRelDeclassify hpre.
+  move=> _ _ _; rewrite bind_ret_l.
+  apply: xrutt_bind_iresult_left => ls'; rewrite hvs /=.
+  move=> hls'; have {hls'} -> : ls' = lnext_pc ls.
+  + move: hls'; t_xrbindP => res hres s' hw <-.
+    have ? : res = [::]; last subst res.
+    + by case: (d') hres => ?; rewrite /exec_sopn /=; t_xrbindP.
+    case: lvs' hw {honth} => // -[<-].
+    by case: (ls).
+  apply xrutt.xrutt_Ret; constructor.
+  by rewrite /inv /= ok_fd; exists (lfd_body fd).
 Qed.
 
 Lemma imatch_state_sem endpc endpc' ls xs :
@@ -2221,7 +2265,7 @@ Lemma imatch_state_sem endpc endpc' ls xs :
     inv
     (ilsem p (untilpc endpc) ls)
     (iasmsem p' endpc' xs).
-Proof using hagparams ok_p'.
+Proof using hagparams ok_p' rE_decl_eq.
   move=> hwf hinv; rewrite /ilsem /iasmsem.
   apply xrutt_facts.xrutt_iter_n with inv => //.
   move=> ls' xs'.
@@ -2238,7 +2282,7 @@ Lemma iasm_gen_exportcall fn ls :
          lom_eqv rip s' xm')
        (ilsem_exportcall p fn ls)
        (iasmsem_exportcall p' fn xm).
-Proof using hagparams ok_p'.
+Proof using hagparams ok_p' rE_decl_eq.
   move=> /allP ok_vm xm M.
   rewrite /ilsem_exportcall /iasmsem_exportcall.
   case ok_fd : (get_fundef (lp_funcs p) fn) => [fd | ] /=; last first.

@@ -40,7 +40,8 @@ Proof using sip wa.
   apply H3, HV. SvD.fsetdec.
 Qed.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {E E0: Type -> Type} {wE : with_Error E E0}
+  {sD : Declassify_subevent E0} {rE : EventRels E0} {rE_decl_eq : EventRels_decl_eq rE}.
 
 Context (fresh_var_ident : v_kind -> instr_info -> string -> atype -> Ident.ident).
 
@@ -188,7 +189,7 @@ Proof using Hp.
 Qed.
 
 Lemma toec_for_body : forall c, Pc c.
-Proof using Hp.
+Proof using Hp rE_decl_eq.
   apply (cmd_rect (Pr := Pi_r) (Pi := Pi)).
   { done. }
   { move=> V HV c [<-]. by apply wequiv_nil. }
@@ -271,7 +272,7 @@ Qed.
 
 Lemma toec_for_l fn :
   wiequiv_f p' p ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using Hp.
+Proof using Hp rE_decl_eq.
   apply wequiv_fun_ind_wa =>{} fn fn' fsi fs.
   move=> [<- <-] fd' H.
   move: (toec_for_get_fundef fn).

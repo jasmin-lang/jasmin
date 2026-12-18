@@ -18,7 +18,9 @@ Context
 #[local] Existing Instance nosubword.
 #[local] Existing Instance indirect_c.
 
-Context {E E0 : Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+Context {E E0 : Type -> Type} {wE : with_Error E E0}
+  {sD : Declassify_subevent E0} {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
 Context (p : prog) (ev : extra_val_t).
 
@@ -245,7 +247,7 @@ Let Pc (c : cmd) :=
   wequiv_rec p' p ev ev eq_spec (st_eq tt) (map norm_cond_i c) c (st_eq tt).
 
 Lemma norm_cond_cP c : Pc c.
-Proof.
+Proof using rE_decl_eq.
   move: c.
   apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)).
   - by [].
@@ -255,7 +257,7 @@ Proof.
   - move=> x tg ty e ii.
     by apply wequiv_assgn_rel_eq with checker_nc tt.
   - move=> xs tg o es ii.
-    by apply wequiv_opn_rel_eq with checker_nc tt.
+    apply wequiv_opn_rel_eq with checker_nc tt => //.
   - move=> xs o es ii.
     apply wequiv_syscall_rel_eq_core with checker_nc tt => //.
     exact: wrequiv_eq.
@@ -280,7 +282,7 @@ Qed.
 
 Lemma norm_cond_l fn :
   wiequiv_f p' p ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof.
+Proof using rE_decl_eq.
   apply wequiv_fun_ind_wa => {}fn fn' fs' fs.
   move=> [<- <-] fd'.
   rewrite get_map_prog_name.

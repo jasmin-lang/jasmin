@@ -66,7 +66,8 @@ Fixpoint lower_addressing_i (i: instr) :=
   let (ii,ir) := i in
   match ir with
   | Copn xs t o es =>
-    if is_one_Lmem xs is Some (al, ws, vi, e) then
+    if is_Odeclassify o then [:: i]
+    else if is_one_Lmem xs is Some (al, ws, vi, e) then
       if compute_addr e is Some (prelude, p) then
         map (MkI ii) (prelude ++ [:: Copn [:: Lmem al ws vi p] t o es])
       else [:: i]

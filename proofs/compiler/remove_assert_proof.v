@@ -21,7 +21,12 @@ Section REMOVE_ASSERT.
   Lemma eq_p_extra : p_extra p' = p_extra p.
   Proof using remove_assert_ok. by rewrite -remove_assert_ok. Qed.
 
-  Context {E E0: Type -> Type} {wE : with_Error E E0} {rE : EventRels E0}.
+  Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}.
 
   #[local] Notation st_eq := (st_rel (λ _ : unit, eq) tt).
 
@@ -50,7 +55,7 @@ Section REMOVE_ASSERT.
 
   Lemma it_remove_assert_progP fn :
     wiequiv_f (wa1 := withassert) (wa2 := noassert) p p' ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-  Proof using remove_assert_ok.
+  Proof using remove_assert_ok rE_decl_eq.
     apply wequiv_fun_ind_wa => {fn}.
     move=> fn _ fs ft [<- <-] fd hget.
     rewrite -{1 2}remove_assert_ok get_map_prog hget /=.

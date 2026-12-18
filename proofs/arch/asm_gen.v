@@ -647,20 +647,9 @@ Definition assemble_sopn rip ii (op: sopn) (outx : lexprs) (inx : rexprs) :=
   | _ => Error (E.unexpected_sopn ii "assemble_sopn:" op)
   end.
 
-Variant declassify_op :=
-  | Odeclassify of atype
-  | Odeclassify_mem of Z.
-
-Definition is_declassify (op: sopn) :=
-  match op with
-  | Opseudo_op (pseudo_operator.Odeclassify ty) => Some (Odeclassify ty)
-  | Opseudo_op (pseudo_operator.Odeclassify_mem len) => Some (Odeclassify_mem len)
-  | _ => None
-  end.
-
-Definition assemble_declassify rip ii d es :=
+Definition assemble_declassify rip ii (d : declassify_args) es :=
   match d, es with
-  | Odeclassify ty, [:: e] =>
+  | inl ty, [:: e] =>
     Let lty :=
       match ltype_of_atype ty with
       | Some lty => ok lty
@@ -669,7 +658,7 @@ Definition assemble_declassify rip ii d es :=
     Let a := arg_of_rexpr true (AK_mem Unaligned) rip ii lty e in
     ok (Declassify_val lty a)
 
-  | Odeclassify_mem len, [:: Rexpr e] =>
+  | inr len, [:: Rexpr e] =>
     Let a := addr_of_fexpr rip ii Uptr e in
     ok (Declassify_mem len a)
   | _, _ => Error (E.internal_error ii "declassify : bad number of arguments")
@@ -684,7 +673,7 @@ Definition assemble_i (rip : var) (i : linstr) : cexec (seq asm_i) :=
   let mk i := {| asmi_i := i ; asmi_ii := ii |} in
   match ir with
   | Lopn ds op es =>
-    match is_declassify op with
+    match is_Odeclassify op with
     | Some d =>
       Let i := assemble_declassify rip ii d es in
       ok [:: mk i]

@@ -111,6 +111,14 @@ Proof.
   by move=> h1 al p ws; rewrite h h1.
 Qed.
 
+Lemma sem_sopn_mem_stable gd o (s s' : estate) xs es :
+  sem_sopn gd o s xs es = ok s' ->
+  mem_equiv (emem s) (emem s').
+Proof.
+  rewrite /sem_sopn; t_xrbindP=> ?? _ _ hw.
+  by split; [exact: write_lvals_stack_stable hw | exact: write_lvals_validw hw].
+Qed.
+
 End WRITE_MODE.
 
 Lemma alloc_free_stack_stable m1 ws sz ioff sz' m2 m2' m3 :
@@ -208,7 +216,7 @@ Qed.
 Lemma mem_equiv_opn xs t o es : Pr (Copn xs t o es).
 Proof.
   move => ii s1 s2 /=; rewrite /sem_sopn.
-  by t_xrbindP => ???? /[dup] /write_lvals_validw ? /write_lvals_stack_stable.
+  by t_xrbindP => ????? /[dup] /write_lvals_validw ? /write_lvals_stack_stable.
 Qed.
 
 Lemma mem_equiv_syscall xs o es : Pr (Csyscall xs o es).

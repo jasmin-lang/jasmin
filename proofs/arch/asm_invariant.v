@@ -39,6 +39,7 @@ Context
   {E E0 : Type -> Type}
   {wE : with_Error E E0}
   {lbll: label_layout}
+  {sD : Declassify_subevent E0}
 .
 
 #[local] Existing Instance asmsem_invariant_Equiv.
@@ -68,6 +69,12 @@ Proof.
     * cbn; apply lutt_Ret; exact: hI.
     apply: (lutt_bind (R := fun s' => asmsem_invariant xm s'.(asm_m))).
     -- rewrite /ifetch_and_eval.
+       case: next_is_Declassify => [d|].
+       ++ rewrite /asm_exec_declassify.
+          apply: (lutt_bind (R := fun _ => True)); first exact: lutt_true.
+          move=> e _.
+          apply: (lutt_bind (R := fun _ => True)); first exact: lutt_true.
+          by move=> _ _; apply lutt_Ret.
        case h: (fetch_and_eval xp s) => [s' | e].
        ++ apply lutt_Ret.
           etransitivity; first exact: hI.

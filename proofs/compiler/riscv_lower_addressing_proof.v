@@ -141,6 +141,7 @@ Let sip := sip_of_asm_e.
 
 Lemma Hopn_aux (s1 s2 : estate) (t : assgn_tag) (o : sopn) (xs : lvals) (es : pexprs) (ii : instr_info) (tmp : var_i) (vm1 : Vm.t) X:
   sem_sopn (p_globs p) o s1 xs es = ok s2 ->
+  ~~ is_Odeclassify o ->
   vtype tmp = aword Uptr ->
   ~ Sv.In tmp X -> Sv.Subset (read_I (MkI ii (Copn xs t o es))) X ->
   evm s1 =[X] vm1 ->
@@ -148,7 +149,8 @@ Lemma Hopn_aux (s1 s2 : estate) (t : assgn_tag) (o : sopn) (xs : lvals) (es : pe
     esem p' ev (lower_addressing_i tmp (MkI ii (Copn xs t o es)))  (with_vm s1 vm1) = ok (with_vm s2 vm2) &
     evm s2 =[X] vm2.
 Proof using ok_p'.
-  rewrite !read_writeE => ok_s2 tmp_ty tmp_nin hsub eq_vm1 /=.
+  rewrite !read_writeE => ok_s2 hdecl tmp_ty tmp_nin hsub eq_vm1 /=.
+  rewrite (negbTE hdecl).
   have [vm2 hsem eq_vm2] :
      exists2 vm2 : Vm.t, sem_sopn (p_globs p) o (with_vm s1 vm1) xs es = ok (with_vm s2 vm2) & evm s2 =[X] vm2.
     move: ok_s2; rewrite /sem_sopn; t_xrbindP => vs vr hes hex hw.
@@ -161,7 +163,7 @@ Proof using ok_p'.
   have: [elaborate exists2 vm2,
     esem p' ev [:: MkI ii (Copn xs t o es)] (with_vm s1 vm1) = ok (with_vm s2 vm2) &
     evm s2 =[X] vm2].
-  + by exists vm2 => //=; rewrite LetK.
+  + by exists vm2 => //=; rewrite hdecl LetK.
 
   case hxs: is_one_Lmem => [[[[al ws] x] e]|].
   + move: hxs => /is_one_LmemP ?; subst xs.
@@ -174,7 +176,7 @@ Proof using ok_p'.
     rewrite ok_ve /= ok_we.
     move=> /(_ erefl) [vm1' [hsem1' eq_vm1' ok_ep]].
     exists vm1'.
-    + rewrite map_cat esem_cat hsem1' /= LetK.
+    + rewrite map_cat esem_cat hsem1' /= hdecl LetK.
       rewrite /sem_sopn /=.
       rewrite -(eq_on_sem_pexprs _ _ (s:=with_vm s1 vm1)) //=; last first.
       + apply: (eq_ex_disjoint_eq_on eq_vm1').
@@ -194,14 +196,19 @@ Proof using ok_p'.
   have [|vm1'' ok_vm1'' eq_vm1''] := write_lvals_eq_ex _ ok_vm2 eq_vm1'.
   + by apply/disjointP => ?; clear -tmp_nin hsub; SvD.fsetdec.
   exists vm1''.
-  + rewrite map_cat esem_cat hsem1' /= LetK.
+  + rewrite map_cat esem_cat hsem1' /= hdecl LetK.
     by rewrite /sem_sopn /= ok_ep /= ok_w /= ok_vs /= ok_vm1''.
   move=> z hz; rewrite eq_vm2 // -eq_vm1'' //=; clear -tmp_nin hz; SvD.fsetdec.
 Qed.
 
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 #[ local ]
 Lemma checker_st_eq_onP_ : Checker_eq p p' checker_st_eq_on.
@@ -210,7 +217,7 @@ Proof using ok_p'. apply checker_st_eq_onP; apply eq_globs. Qed.
 
 Lemma it_lower_addressing_progP fn:
   wiequiv_f p p' ev ev (rpreF (eS:=eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof using ok_p'.
+Proof using ok_p' rE_decl_eq.
   apply wequiv_fun_ind => {}fn _ fs _ [<-] <- fd hget.
   move: ok_p'; rewrite /lower_addressing_prog.
   set tmp := {| v_var := _; v_info := _ |}.
@@ -254,9 +261,15 @@ Proof using ok_p'.
     split => //; first by clear; SvD.fsetdec.
     by rewrite /read_rvs /= read_rvE; clear -hsub; SvD.fsetdec.
   + move=> xs tg o es ii hsub.
-    apply (wequiv_opn_esem (sip:=sip)) => s t s' /st_relP [-> /= heq] hopn.
-    have [vm2 h ?]:= Hopn_aux hopn htytmp tmp_nin hsub heq.
-    by eexists; first apply h.
+    case hdecl: (is_Odeclassify o) hsub => [d|] hsub /=; last first.
+    + apply (wequiv_opn_esem (sip:=sip)) => [|s t s' /st_relP [-> /= heq] hopn]; first by rewrite hdecl.
+      have [|vm2 /=] := Hopn_aux (tmp:=tmp) (t:=tg) (ii:=ii) hopn _ htytmp tmp_nin hsub heq; first by rewrite hdecl.
+      rewrite hdecl => h ?.
+      by eexists; first apply h.
+    move: hsub; rewrite !read_writeE => hsub.
+    apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_on X => //.
+    + by split => //; clear -hsub; SvD.fsetdec.
+    by split => //; clear -hsub; SvD.fsetdec.
   + move=> xs sc es ii; rewrite !read_writeE => hsub.
     by apply (wequiv_syscall_rel_eq (sip:=sip)) with checker_st_eq_on X => //=; split=> //; clear -hsub; SvD.fsetdec.
   + by move=> ? ii ?; apply wequiv_noassert with (ev1:=ev) (ii:=ii).

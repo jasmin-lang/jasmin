@@ -24,6 +24,8 @@ Require Import expr psem_defs psem_core oseq compiler_util.
 Require Import it_sems_core core_logics hoare_logic.
 Import Utf8.
 
+From mathcomp Require Import eqtype word_ssrZ ssralg ssrnat.
+
 Definition rel (I1 I2 : Type) := I1 -> I2 -> Prop.
 
 Definition rel_io (I1 I2 O1 O2 : Type) := I1 -> I2 -> O1 -> O2 -> Prop.
@@ -193,6 +195,8 @@ Class EventRels2 (E0_l E0_r : Type -> Type) :=
   { EPreRel0_  : prerel E0_l E0_r
   ; EPostRel0_ : postrel E0_l E0_r }.
 
+Notation EventRels E0 := (EventRels2 E0 E0).
+
 Definition EPreRel0 {E0_l E0_r} {rE0 : EventRels2 E0_l E0_r} := EPreRel0_.
 Definition EPostRel0 {E0_l E0_r} {rE0 : EventRels2 E0_l E0_r} := EPostRel0_.
 
@@ -210,6 +214,8 @@ Definition EPostRel {E_l E0_l : Type -> Type} {wE_l : with_Error E_l E0_l}
   fun T1 T2 (e1 : E_l T1) (t1 : T1) (e2 : E_r T2) (t2 : T2) =>
     sum_postrelF (fun _ _ _ _ _ _ => True) EPostRel0
       (mfun1 e1) t1 (mfun1 e2) t2.
+
+
 
 Section WKEQUIV.
 
@@ -328,7 +334,6 @@ Lemma wkequiv_iter (IT1 IT2 T1 T2 : Type) (I : rel IT1 IT2) (Q : rel T1 T2) body
   wkequiv I (ITree.iter body1) (ITree.iter body2) Q.
 Proof. by move=> hbody i1 i2 hI; apply xrutt_iter with I. Qed.
 
-(* TODO: it will be nicer to be able to rewrite under wkequiv, i.e we need morphisms *)
 Lemma wkequiv_eutt_l {I1 I2 O1 O2}
   (P : rel I1 I2)
   (Q : rel O1 O2) F1 F2 F1':
@@ -347,6 +352,37 @@ Lemma wkequiv_eutt_r {I1 I2 O1 O2}
   wkequiv P F1 F2' Q.
 Proof.
   by move=> heq h s1 s2 hP; rewrite <-(heq _ _ hP); apply h.
+Qed.
+
+(* Morphisms, so that [setoid_rewrite] can apply the monad laws (and any other
+   [eutt] equation) directly under a [wkequiv] goal, under the lambda binding
+   the input state. Without these one has to go through [wkequiv_eutt_l] /
+   [wkequiv_eutt_r], which leave the rewritten side as an evar and so block
+   [rewrite].
+
+   The signature has to mention every remaining argument of [wkequiv P]
+   (both kleisli arrows *and* the postcondition) and land in [flip impl]:
+   that is the shape [setoid_rewrite] looks for when rewriting in a goal.
+   A two-argument version with [Q] fixed and [iff] as the conclusion type
+   checks, but never matches. *)
+#[export] Instance wkequiv_Proper {I1 I2 O1 O2} (P : rel I1 I2) :
+  Proper (pointwise_relation I1 (eutt eq) ==>
+          pointwise_relation I2 (eutt eq) ==>
+          eq ==> Basics.flip Basics.impl)
+         (@wkequiv I1 I2 O1 O2 P).
+Proof.
+  move=> F1 F1' h1 F2 F2' h2 Q Q' <- h i1 i2 hP.
+  by rewrite (h1 i1) (h2 i2); apply h.
+Qed.
+
+#[export] Instance wkequiv_io_Proper {I1 I2 O1 O2} (P : rel I1 I2) :
+  Proper (pointwise_relation I1 (eutt eq) ==>
+          pointwise_relation I2 (eutt eq) ==>
+          eq ==> Basics.flip Basics.impl)
+         (@wkequiv_io I1 I2 O1 O2 P).
+Proof.
+  move=> F1 F1' h1 F2 F2' h2 Q Q' <- h i1 i2 hP.
+  by rewrite (h1 i1) (h2 i2); apply h.
 Qed.
 
 End WKEQUIV.
@@ -393,6 +429,21 @@ Proof. apply wkequiv_io_weaken. Qed.
 
 End WKEQUIV_WEAKEN.
 
+(* The relation on events relates a declassify event on the left to the event
+   revealing the same value on the right; the two sides may have different
+   event types. *)
+Class EventRels_decl_eq2 {E0_l E0_r : Type -> Type}
+  {sD_l : Declassify_subevent E0_l} {sD_r : Declassify_subevent E0_r}
+  (rE0 : EventRels2 E0_l E0_r) :=
+  {
+    rE_decl_eq_pre :
+      forall dv,
+        EPreRel0_ (sD_l _ (Edeclassify dv)) (sD_r _ (Edeclassify dv));
+  }.
+
+(* Both sides have the same events. *)
+Notation EventRels_decl_eq rE0 := (EventRels_decl_eq2 (rE0 : EventRels _)).
+
 (* Definition of a relational logic over program *)
 
 Section RELATIONAL.
@@ -435,13 +486,59 @@ Definition rel_v := rel value value.
 Definition rel_vs := rel values values.
 Definition rel_c := rel estate1 estate2.
 
-Notation EventRels E0 := (EventRels2 E0 E0).
-
 Definition EqRels {E0} : EventRels E0 :=
   {|
     EPreRel0_  := rutt_extras.RPre_eq;
     EPostRel0_ := rutt_extras.RPost_eq;
   |}.
+
+Section DECLASSIFY.
+
+(* The class is satisfied by plain equality of events. *)
+#[global]
+Instance declassifyEvent_ind_EqRels {E0} {sD : Declassify_subevent E0} :
+  EventRels_decl_eq (EqRels (E0 := E0)).
+Proof. by constructor=> dv; exists erefl. Qed.
+ 
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}
+.
+
+Definition preRelDeclassify (e1 e2 : DeclassifyEvent unit) : Prop :=
+  EPreRel (liftDeclWithErr e1) (liftDeclWithErr e2).
+
+Lemma wkequiv_preRelDeclassify :
+  wkequiv preRelDeclassify
+    (fun e => trigger_declassify e) (fun e => trigger_declassify e) relT.
+Proof. move=> ?? h; exact: (xrutt_trigger _ _ h). Qed.
+
+Lemma preRelDeclassify_refl dv :
+  preRelDeclassify (Edeclassify dv) (Edeclassify dv).
+Proof using rE_decl_eq.
+rewrite /preRelDeclassify /EPreRel subevent_withErrorP; exact: rE_decl_eq_pre.
+Qed.
+
+Lemma event_of_opn_uincl d m :
+  wrequiv values_uincl (event_of_opn d m) (event_of_opn d m) preRelDeclassify.
+Proof using rE_decl_eq.
+move=> vs1 vs2 e uincl he; exists e; first exact: event_of_opn_values_uincl uincl he.
+case: d he => [ty|n] /=; t_xrbindP.
+all: by move=> *; subst e; exact: preRelDeclassify_refl.
+Qed.
+
+Lemma event_of_opn_eq d m :
+  wrequiv eq (event_of_opn d m) (event_of_opn d m) preRelDeclassify.
+Proof using rE_decl_eq.
+apply/wrequiv_weaken/event_of_opn_uincl => // ?? ->; exact: values_uincl_refl.
+Qed.
+
+End DECLASSIFY.
+
+
 
 Section TR_MutualRec.
 
@@ -472,10 +569,20 @@ Definition RPostD {T1 T2} (d1 : recCall T1) (t1: T1) (d2 : recCall T2) (t2: T2) 
     end
   end t1 t2.
 
-Instance relEvent_recCall {rE0 : EventRels E0} : EventRels (recCall +' E0) :=
+Instance relEvent_recCall (rE0 : EventRels E0) : EventRels (recCall +' E0) :=
   {| EPreRel0_  := sum_prerelF (@RPreD) EPreRel0
    ; EPostRel0_ := sum_postrelF (@RPostD) EPostRel0
   |}.
+
+#[global]
+Instance EventRels_decl_recCall
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0} :
+  EventRels_decl_eq (relEvent_recCall rE0).
+Proof using.
+constructor; rewrite /EPostRel0_ /= /resum; exact: rE_decl_eq_pre.
+Qed.
 
 End TR_MutualRec.
 
@@ -566,6 +673,7 @@ Notation upd_estate2  := (@upd_estate _ _ _ _ _ sm2).
 Notation exec_sopn1   := (exec_sopn (sm:=sm1)).
 Notation exec_sopn2   := (exec_sopn (sm:=sm2)).
 Notation sem_sopn1    := (sem_sopn (sm:=sm1)).
+Notation sem_sopn2    := (sem_sopn (sm:=sm2)).
 Notation sem_assgn1   := (sem_assgn (sm:=sm1)).
 Notation sem_assgn2   := (sem_assgn (sm:=sm2)).
 Notation sem_syscall1 := (sem_syscall (sm:=sm1)).
@@ -575,7 +683,8 @@ Notation isem_fun2 := (isem_fun (wsw:=wsw2) (dc:=dc2) (ep:=ep) (spp:=spp) (wa:=w
 Section WEQUIV_CORE.
 
 Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {rE0 : EventRels E0}.
+    {wE: with_Error E E0} {rE0 : EventRels E0} { sD : Declassify_subevent E0 }
+    {rE_decl_eq : EventRels_decl_eq rE0}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
 
@@ -705,19 +814,27 @@ Proof. by move=> h; apply wequiv_basic_esem => // s t s' hP; rewrite esem1; appl
 Lemma wequiv_opn (Rve Rvo : rel_vs) P Q ii1 xs1 at1 o1 es1 ii2 xs2 at2 o2 es2 :
   wrequiv P (fun s => sem_pexprs1 (wdb := true) (p_globs p1) s es1)
             (fun s => sem_pexprs2 (wdb := true) (p_globs p2) s es2) Rve ->
+  (Rdeclassify2 o1 o2 (fun d1 d2 => forall vs1 vs2,
+    Rve vs1 vs2 ->
+    wrequiv P
+      (fun s => event_of_opn d1 (emem s) vs1)
+      (fun s => event_of_opn d2 (emem s) vs2)
+      preRelDeclassify)) ->
   (forall s1 s2, P s1 s2 -> wrequiv Rve (exec_sopn1 o1) (exec_sopn2 o2) Rvo) ->
   (forall vs1 vs2,
     Rvo vs1 vs2 -> wrequiv P (fun s1 => write_lvals1 (wdb := true) (p_globs p1) s1 xs1 vs1)
                              (fun s2 => write_lvals2 (wdb := true) (p_globs p2) s2 xs2 vs2) Q) ->
   wequiv P [:: MkI ii1 (Copn xs1 at1 o1 es1)] [:: MkI ii2 (Copn xs2 at2 o2 es2)] Q.
 Proof.
-  move=> he ho hwr; rewrite /wequiv /isem_cmd_ /=.
-  apply wkequiv_bind with Q; last by apply wkequiv_ret.
-  apply wkequiv_iresult; rewrite /sem_sopn.
-  eapply wrequiv_read; last by apply hwr.
-  eapply wrequiv_read; first apply he.
-  move=> t1 t2 ht; eapply wrequiv_eval.
-  by move=> s1 s2 /ho; apply wrequiv_weaken => // > [-> ->].
+move=> he hev ho hwr; apply: (wkequiv_bind (R := Q)); last exact: wkequiv_ret.
+apply: (wkequiv_read (R := relT)) => [|_ _ _].
+- case: is_Odeclassify hev => [d1|]; case: is_Odeclassify => [d2|] // hev;
+    last exact: wkequiv_ret.
+  apply: wkequiv_read => [|?? hvs]; first exact: wkequiv_iresult he.
+  apply: wkequiv_read => [|?? h]; first exact: wkequiv_iresult (hev _ _ hvs).
+  move=> _ _ _; exact: wkequiv_preRelDeclassify h.
+apply/wkequiv_iresult/(wrequiv_read _ hwr)/(wrequiv_read he) => vs1 vs2 hvs.
+move=> s1 s2 rs hs; exact: ho hs _ _ _ hvs.
 Qed.
 
 (* [exec_sopn] is not the same function on both sides as soon as the [SemMode]
@@ -726,36 +843,89 @@ Qed.
 Lemma wequiv_opn_eq {_ : SameMode sm1 sm2} P Q ii1 xs1 at1 o es1 ii2 xs2 at2 es2 :
   wrequiv P (fun s => sem_pexprs1 (wdb := true) (p_globs p1) s es1)
            (fun s => sem_pexprs2 (wdb := true) (p_globs p2) s es2) eq ->
+  (Rdeclassify o (fun d => forall vs,
+      wrequiv P
+        (fun s => event_of_opn d (emem s) vs)
+        (fun s => event_of_opn d (emem s) vs)
+        preRelDeclassify)) ->
   (forall vs,
     wrequiv P (fun s1 => write_lvals1 (wdb := true) (p_globs p1) s1 xs1 vs)
              (fun s2 => write_lvals2 (wdb := true) (p_globs p2) s2 xs2 vs) Q) ->
   wequiv P [:: MkI ii1 (Copn xs1 at1 o es1)] [:: MkI ii2 (Copn xs2 at2 o es2)] Q.
 Proof.
-  move=> he hx; apply wequiv_opn with eq eq => //.
-  + by move=> *; rewrite (same_mode (sm1:=sm1)); apply wrequiv_eq.
-  by move=> > <-; apply hx.
+move=> he hev hx; apply: (wequiv_opn (Rve := eq) (Rvo := eq)) => //.
+- case: is_OdeclassifyP hev => [d|//] hev vs _ <-; exact: hev.
+- by move=> *; rewrite (same_mode (sm1:=sm1)); apply wrequiv_eq.
+move=> vs _ <-; exact: hx.
 Qed.
 
 (* [wrequiv_exec_sopn] only holds in the partial mode (see [IsPartial]). *)
 Lemma wequiv_opn_uincl {_ : IsPartial sm1} {_ : IsPartial sm2} P Q ii1 xs1 at1 o es1 ii2 xs2 at2 es2 :
   wrequiv P (fun s => sem_pexprs1 (wdb := true) (p_globs p1) s es1)
            (fun s => sem_pexprs2 (wdb := true) (p_globs p2) s es2) values_uincl ->
+  (Rdeclassify o (fun d => forall vs1 vs2,
+      values_uincl vs1 vs2 ->
+      wrequiv P
+        (fun s => event_of_opn d (emem s) vs1)
+        (fun s => event_of_opn d (emem s) vs2)
+        preRelDeclassify)) ->
   (forall vs1 vs2,
     values_uincl vs1 vs2 ->
     wrequiv P (fun s1 => write_lvals1 (wdb := true) (p_globs p1) s1 xs1 vs1)
              (fun s2 => write_lvals2 (wdb := true) (p_globs p2) s2 xs2 vs2) Q) ->
   wequiv P [:: MkI ii1 (Copn xs1 at1 o es1)] [:: MkI ii2 (Copn xs2 at2 o es2)] Q.
 Proof.
-  move=> he; apply wequiv_opn with values_uincl => //.
-  move=> *; rewrite (is_partial (sm:=sm1)) (is_partial (sm:=sm2)).
-  apply wrequiv_exec_sopn.
+move=> he hev; apply: (wequiv_opn (Rve := values_uincl)) => //.
+- case: is_OdeclassifyP hev => [d|//] hev vs1 vs2 hvs; exact: hev _ _ hvs.
+move=> *; rewrite (is_partial (sm:=sm1)) (is_partial (sm:=sm2)).
+apply wrequiv_exec_sopn.
 Qed.
 
 Lemma wequiv_opn_esem (P Q : rel_c) ii1 xs1 tg1 o1 es1 c2 :
-  wrequiv P (fun s => sem_sopn1 (p_globs p1) o1 s xs1 es1)
-            (esem p2 ev2 c2) Q ->
+  ~~ is_Odeclassify o1 ->
+  wrequiv P
+    (fun s => sem_sopn1 (p_globs p1) o1 s xs1 es1)
+    (esem p2 ev2 c2) Q ->
   wequiv P [:: MkI ii1 (Copn xs1 tg1 o1 es1)] c2 Q.
-Proof. by move=> h; apply wequiv_basic_esem => // s t s' hP; rewrite esem1; apply h. Qed.
+Proof.
+move=> /isNoneP ho h s t hP /=.
+rewrite ho bind_ret_l.
+case heq: sem_sopn1 => [s'|?] /=; last first.
+- rewrite bind_vis; exact: xrutt_CutL Is_Cut_error.
+rewrite bind_ret_l.
+have [t' /esem_i_bodyP -> hQ] := h _ _ _ hP heq.
+exact: xrutt_Ret.
+Qed.
+
+(* A rule for [Copn] where both instructions are run with [sem_sopn]; the
+   declassify events are related in the initial states. *)
+Lemma wequiv_opn_sem (P Q : rel_c) ii1 xs1 at1 o1 es1 ii2 xs2 at2 o2 es2 :
+  Rdeclassify2 o1 o2 (fun d1 d2 =>
+    wrequiv P
+      (fun s => Let vs := sem_pexprs1 (wdb := true) (p_globs p1) s es1 in
+        event_of_opn d1 (emem s) vs)
+      (fun s => Let vs := sem_pexprs2 (wdb := true) (p_globs p2) s es2 in
+        event_of_opn d2 (emem s) vs)
+      preRelDeclassify) ->
+  wrequiv P
+    (fun s => sem_sopn1 (p_globs p1) o1 s xs1 es1)
+    (fun s => sem_sopn2 (p_globs p2) o2 s xs2 es2) Q ->
+  wequiv P [:: MkI ii1 (Copn xs1 at1 o1 es1)] [:: MkI ii2 (Copn xs2 at2 o2 es2)] Q.
+Proof.
+move=> hev hsem; apply: (wkequiv_bind (R := Q)); last exact: wkequiv_ret.
+apply: (wkequiv_read (R := relT)) => [|_ _ _]; last exact: wkequiv_iresult hsem.
+case: is_Odeclassify hev => [d1|]; case: is_Odeclassify => [d2|] // hev;
+  last exact: wkequiv_ret.
+move=> s t hP; rewrite /trigger_opn.
+case hes: sem_pexprs => [vs1|err] /=;
+  last by rewrite bind_vis; exact: xrutt_CutL Is_Cut_error.
+rewrite bind_ret_l.
+case hev1: event_of_opn => [e1|err] /=;
+  last by rewrite bind_vis; exact: xrutt_CutL Is_Cut_error.
+have [|e2 + he] := hev _ _ e1 hP; first by rewrite hes.
+t_xrbindP=> vs2 -> /=; rewrite !bind_ret_l => -> /=; rewrite bind_ret_l.
+exact: wkequiv_preRelDeclassify he.
+Qed.
 
 Lemma wequiv_syscall Rv Ro P Q ii1 xs1 sc1 es1 ii2 xs2 sc2 es2 :
   wrequiv P (fun s => sem_pexprs1 (wdb := true) (p_globs p1) s es1)
@@ -1538,14 +1708,21 @@ Proof using cu.
   apply: ucheck_lvalP hxs v1 v2 hu.
 Qed.
 
-Lemma wequiv_opn_rel_uincl {_ : IsPartial sm1} {_ : IsPartial sm2} d de d' ii1 xs1 tg1 o es1  ii2 xs2 tg2 es2 :
+Lemma wequiv_opn_rel_uincl_R {_ : IsPartial sm1} {_ : IsPartial sm2} d de d' ii1 xs1 tg1 o es1  ii2 xs2 tg2 es2 :
   check_es d es1 es2 de →
+  (Rdeclassify o (fun d => forall vs1 vs2,
+    values_uincl vs1 vs2 ->
+    wrequiv
+      (R de)
+      (fun s => event_of_opn d (emem s) vs1)
+      (fun s => event_of_opn d (emem s) vs2)
+      preRelDeclassify)) ->
   check_lvals de xs1 xs2 d' →
   wequiv (R d) [:: MkI ii1 (Copn xs1 tg1 o es1)] [:: MkI ii2 (Copn xs2 tg2 o es2)] (R d').
 Proof using cu.
-  move=> hes hxs.
-  apply wequiv_opn_uincl.
-  + by apply: ucheck_esP hes.
+  move=> hes hev hxs; apply: wequiv_opn_uincl; first exact: ucheck_esP hes.
+  + case: is_Odeclassify hev => [a|//] hev vs1 vs2 hvs.
+    apply: wrequiv_weaken (hev _ _ hvs) => //; exact: check_esP_rel hes.
   move=> v1 v2 hu; apply wrequiv_weaken with (R de) (R d') => //.
   + by apply: check_esP_rel hes.
   by apply: ucheck_lvalsP hxs v1 v2 hu.
@@ -1686,14 +1863,21 @@ Proof using cu.
   apply: echeck_lvalP hxs v.
 Qed.
 
-Lemma wequiv_opn_rel_eq {_ : SameMode sm1 sm2} d de d' ii1 xs1 tg1 o es1 ii2 xs2 tg2 es2 :
+Lemma wequiv_opn_rel_eq_R {_ : SameMode sm1 sm2} {d de d' ii1 xs1 tg1 o es1 ii2 xs2 tg2 es2} :
   check_es d es1 es2 de →
+  (Rdeclassify o (fun a => forall vs,
+    wrequiv
+      (R de)
+      (fun s => event_of_opn a (emem s) vs)
+      (fun s => event_of_opn a (emem s) vs)
+      preRelDeclassify)) ->
   check_lvals de xs1 xs2 d' →
   wequiv (R d) [:: MkI ii1 (Copn xs1 tg1 o es1)] [:: MkI ii2 (Copn xs2 tg2 o es2)] (R d').
 Proof using cu.
-  move=> hes hxs.
-  apply wequiv_opn_eq.
-  + by apply: echeck_esP hes.
+  move=> hes hev hxs.
+  apply: wequiv_opn_eq; first exact: echeck_esP hes.
+  + case: is_Odeclassify hev => [a|//] hev vs.
+    apply: wrequiv_weaken (hev _) => //; exact: check_esP_rel hes.
   move=> v; apply wrequiv_weaken with (R de) (R d') => //.
   + by apply: check_esP_rel hes.
   by apply: echeck_lvalsP hxs v.
@@ -1809,14 +1993,29 @@ End REL.
 
 Section ST_REL.
 
-Context {D:Type}.
-Context (R : D -> vm1_t -> vm2_t -> Prop).
-
-Context {ce : Checker_e (st_rel R)}.
+Context
+  {D:Type}
+  (R : D -> vm1_t -> vm2_t -> Prop)
+  {ce : Checker_e (st_rel R)}.
 
 Section UINCL.
 
 Context {cu:Checker_uincl (R:=st_rel R)}.
+
+Lemma wequiv_opn_rel_uincl {_ : IsPartial sm1} {_ : IsPartial sm2}
+  d de d' ii1 xs1 tg1 o es1 ii2 xs2 tg2 es2 :
+  check_es d es1 es2 de ->
+  check_lvals de xs1 xs2 d' ->
+  wequiv
+    (st_rel R d)
+    [:: MkI ii1 (Copn xs1 tg1 o es1) ] [:: MkI ii2 (Copn xs2 tg2 o es2) ]
+    (st_rel R d').
+Proof using cu rE_decl_eq.
+move=> hes hxs.
+eapply wequiv_opn_rel_uincl_R => //; [exact hes | | exact hxs].
+case: is_Odeclassify => [a|//] vs1 vs2 uincl s t e [_ <- _].
+exact: event_of_opn_uincl uincl.
+Qed.
 
 Lemma wequiv_if_rel_uincl d de d1 d2 d' ii e c1 c2 ii' e' c1' c2' :
   check_es d [::e] [::e'] de ->
@@ -1875,6 +2074,20 @@ End UINCL.
 Section EQ.
 
 Context {cu:Checker_eq (R:=st_rel R)}.
+
+Lemma wequiv_opn_rel_eq {_ : SameMode sm1 sm2}
+  d de d' ii1 xs1 tg1 o es1 ii2 xs2 tg2 es2 :
+  check_es d es1 es2 de ->
+  check_lvals de xs1 xs2 d' ->
+  wequiv
+    (st_rel R d)
+    [:: MkI ii1 (Copn xs1 tg1 o es1) ]
+    [:: MkI ii2 (Copn xs2 tg2 o es2) ]
+    (st_rel R d').
+Proof using cu rE_decl_eq.
+move=> hes hxs; apply: (wequiv_opn_rel_eq_R hes _ hxs).
+case: is_Odeclassify => [a|//] vs s t e [_ <- _]; exact: event_of_opn_eq.
+Qed.
 
 Lemma wequiv_if_rel_eq d de d1 d2 d' ii e c1 c2 ii' e' c1' c2' :
   check_es d [::e] [::e'] de ->
@@ -1973,8 +2186,14 @@ End WEQUIV_CORE.
 
 Section WEQUIV_WHOARE.
 
-Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {iE0 : InvEvent E0} {rE0 : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {sem_F1 : sem_Fun1 E}
+  {sem_F2 : sem_Fun2 E}
+  {wE: with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {iE0 : InvEvent E0}
+  {rE0 : EventRels E0}.
 
 Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
 
@@ -2025,10 +2244,14 @@ Qed.
 End WEQUIV_WHOARE.
 
 Section WEQUIV_WRITE.
-Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {rE0 : EventRels E0}.
-
-Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
+Context
+  {E E0 : Type -> Type}
+  {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  (p1 : prog1) (p2 : prog2)
+  (ev1 : extra_val_t1) (ev2 : extra_val_t2).
 
 Lemma wequiv_write1 (P Q : rel_c) c1 c2:
   wequiv p1 p2 ev1 ev2 P c1 c2 Q ->
@@ -2085,13 +2308,17 @@ Qed.
 End WEQUIV_WRITE.
 
 Section WEQUIV_FUN.
-
-Context {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
-
-Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2)  (spec : EquivSpec).
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  (p1 : prog1) (p2 : prog2)
+  (ev1 : extra_val_t1) (ev2 : extra_val_t2)
+  (spec : EquivSpec).
 
 Definition wequiv_f_rec RPreF ii1 ii2 fn1 fn2 RPostF :=
-  wequiv_f_ii (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 RPreF ii1 ii2 fn1 fn2 RPostF.
+  wequiv_f_ii (rE0:=relEvent_recCall spec rE0) p1 p2 ev1 ev2 RPreF ii1 ii2 fn1 fn2 RPostF.
 
 Section REC'.
 
@@ -2111,8 +2338,8 @@ Definition wequiv_fun_body_hyp_rec' (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
       exists (P Q : rel_c) (tbody epilogue : cmd),
         [/\ P s11 s21
           , fd2.(f_body) = tbody ++ epilogue
-          , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) tbody Q
-          , ∀ s₀, wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 (λ s t, s = s₀ ∧ Q s t ∧ ∃ fs, finalize_funcall (sm:=sm1) (dc:=dc1) fd1 s = ok fs) [::] epilogue (λ s t, s = s₀ ∧ Q s t)
+          , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec rE0) p1 p2 ev1 ev2 P fd1.(f_body) tbody Q
+          , ∀ s₀, wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec rE0) p1 p2 ev1 ev2 (λ s t, s = s₀ ∧ Q s t ∧ ∃ fs, finalize_funcall (sm:=sm1) (dc:=dc1) fd1 s = ok fs) [::] epilogue (λ s t, s = s₀ ∧ Q s t)
           , wrequiv Q (finalize_funcall (sm:=sm1) (dc:=dc1) fd1) (finalize_funcall (sm:=sm2) (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
           & forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
                sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
@@ -2121,7 +2348,7 @@ Definition wequiv_fun_body_hyp_rec' (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
 #[local]
 Lemma xrutt_weaken_aux post (sem1 : itree (recCall +' E) fstate) (sem2 : itree (recCall +' E) fstate) :
   xrutt (errcutoff (is_error (FIso_suml recCall (Err:=ErrEvent)))) nocutoff
-    (EPreRel (rE0 := relEvent_recCall spec)) (EPostRel (rE0 := relEvent_recCall spec))
+    (EPreRel (rE0 := relEvent_recCall spec rE0)) (EPostRel (rE0 := relEvent_recCall spec rE0))
    post sem1 sem2 ->
   xrutt (@EE_MR _ (@errcutoff _ (is_error wE)) recCall) (@EE_MR _ nocutoff recCall)
       (sum_prerel (@RPreD spec) EPreRel) (sum_postrel (@RPostD spec) EPostRel)
@@ -2184,7 +2411,7 @@ Definition wequiv_fun_body_hyp_rec_wa (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) 
         initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
         exists (P Q : rel_c),
           [/\ P s11 s21
-            , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P fd1.(f_body) fd2.(f_body) Q
+            , wequiv (sem_F1 := sem_F1 fn1) (sem_F2 := sem_F2 fn2) (rE0:=relEvent_recCall spec rE0) p1 p2 ev1 ev2 P fd1.(f_body) fd2.(f_body) Q
             , wrequiv Q (finalize_funcall (sm:=sm1) (dc:=dc1) fd1) (finalize_funcall (sm:=sm2) (dc:=dc2) fd2) (RPostF fn1 fn2 fs1 fs2)
             & (forall fr1 fr2, RPostF fn1 fn2 fs1 fs2 fr1 fr2 ->
                sem_post (wsw:=wsw1) (wa:=wa1) (dc:=dc1) (pT:=pT1) p1 fn1 fs1.(fvals) fr1 = ok () ->
@@ -2216,7 +2443,7 @@ Qed.
 End REC.
 
 Definition wequiv_rec P c1 c2 Q :=
-  wequiv (rE0:=relEvent_recCall spec) p1 p2 ev1 ev2 P c1 c2 Q.
+  wequiv (rE0:=relEvent_recCall spec rE0) p1 p2 ev1 ev2 P c1 c2 Q.
 
 Definition wequiv_rec_i P i1 i2 Q := wequiv_rec P [:: i1 ] [:: i2 ] Q.
 
@@ -2266,10 +2493,17 @@ Section NOASSERT.
 
 Section WEQUIV_CORE.
 
-Context {E E0 : Type -> Type} {sem_F1 : sem_Fun1 E} {sem_F2 : sem_Fun2 E}
-    {wE: with_Error E E0} {rE0 : EventRels E0}.
-
-Context (p1 : prog1) (p2 : prog2) (ev1: extra_val_t1) (ev2 : extra_val_t2).
+Context
+  {E E0 : Type -> Type}
+  {sem_F1 : sem_Fun1 E}
+  {sem_F2 : sem_Fun2 E}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  (p1 : prog1)
+  (p2 : prog2)
+  (ev1: extra_val_t1)
+  (ev2 : extra_val_t2).
 
 Lemma wequiv_noassert ii a c P Q :
   wequiv p1 p2 ev1 ev2 P [:: MkI ii (Cassert a)] c Q.
@@ -2361,8 +2595,12 @@ Qed.
 End WEQUIV_CORE.
 
 Section WEQUIV_FUN.
-
-Context {E E0 : Type -> Type} {wE: with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+.
 
 Context
   (sem_F1 : funname → sem_Fun1 (recCall +' E))
@@ -2380,7 +2618,7 @@ Definition wequiv_fun_body_hyp_rec (RPreF:relPreF) fn1 fn2 (RPostF:relPostF) :=
         initialize_funcall (dc:=dc2) p2 ev2 fd2 fs2 = ok s21 &
         exists (P Q : rel_c),
         [/\ P s11 s21
-          , wequiv (sem_F1:=sem_F1 fn1) (sem_F2:=sem_F2 fn2) (rE0:= relEvent_recCall spec)
+          , wequiv (sem_F1:=sem_F1 fn1) (sem_F2:=sem_F2 fn2) (rE0:= relEvent_recCall spec rE0)
             p1 p2 ev1 ev2
             P
             (f_body fd1)
@@ -2421,8 +2659,6 @@ Proof.
   by split => [ [/= <- <-] | [[<- <-] ?]].
 Qed.
 
-Notation EventRels E0 := (EventRels2 E0 E0).
-
 Section SYSCALL.
 
 Context
@@ -2444,13 +2680,17 @@ Proof.
   by move=> [<-] /=; eexists.
 Qed.
 
-Context {E E0 : Type -> Type} {sem_F1 sem_F2 : sem_Fun E} {wE: with_Error E E0} {rE0 : EventRels E0}.
-
-Context (p1 p2 : prog) (ev1 ev2: extra_val_t).
-
-Context {D : Type}
-        {R : D -> Vm.t -> Vm.t -> Prop}
-        {ce : Checker_e (st_rel R)}.
+Context
+  {E E0 : Type -> Type}
+  {sem_F1 sem_F2 : sem_Fun E}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  (p1 p2 : prog)
+  (ev1 ev2 : extra_val_t)
+  {D : Type}
+  {R : D -> Vm.t -> Vm.t -> Prop}
+  {ce : Checker_e (st_rel R)}.
 
 Lemma wequiv_syscall_rel_uincl {cu: Checker_uincl p1 p2 (ce:=ce)} d de d' ii1 xs1 sc es1 ii2 xs2 es2 :
   check_es d es1 es2 de →
@@ -2576,6 +2816,7 @@ Context
   {pT1 pT2 pT3 : progT}
   {E E0 : Type -> Type}
   {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
   {wsw1 wsw2 wsw3 : WithSubWord}
   {wa1 wa2 wa3 : WithAssert}
   {scP1 : semCallParams (wsw := wsw1) (pT := pT1)}

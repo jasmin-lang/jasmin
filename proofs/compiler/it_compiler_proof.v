@@ -432,40 +432,37 @@ Context
   (cparams : compiler_params)
 .
 
-Definition of_void1 {A T} (e : void1 A) : T := match e with end.
-Definition of_void_sum {E} : E +' void1 ~> E :=
-  fun _ x => match x with inl1 a => a | inr1 e => of_void1 e end.
+(* The source and target semantics share their events: errors and declassify
+   events.  The base event type is [DeclassifyEvent] itself, so that the
+   isomorphism to [ErrEvent +' DeclassifyEvent] is the identity. *)
+#[local]
+Instance with_Error0 :
+  with_Error (ErrEvent +' DeclassifyEvent) DeclassifyEvent :=
+  FIsoId _.
 
 #[local]
-Instance with_Error0 : with_Error ErrEvent void1 :=
-  {|
-    mfun1 := inl1;
-    mfun2 := of_void_sum;
-    mid12 := fun _ e =>
-      match e with inl1 e => refl_equal | inr1 a => of_void1 a end;
-    mid21 := fun _ _ => refl_equal;
-  |}.
+Instance Declassify_subevent0 : Declassify_subevent DeclassifyEvent :=
+  fun _ e => e.
+
+(* Related executions trigger the same declassify events and get the same
+   answers. *)
+#[local]
+Instance HandlerContract : EventRels DeclassifyEvent := EqRels.
 
 #[local]
-Instance HandlerContract : EventRels void1 :=
-  {|
-    EPreRel0_ := fun _ _ _ _ => False;
-    EPostRel0_ := fun _ _ _ _ _ _ => True;
-  |}.
+Instance HandlerContract_ind : EventRels_decl_eq HandlerContract :=
+  declassifyEvent_ind_EqRels.
 
 #[local]
-Instance HandlerContract_trans {rE23 rE13} :
-  EventRels_trans HandlerContract rE23 rE13 :=
-  {|
-    ERpre_trans := fun _ _ _ e => of_void1 e;
-    ERpost_trans := fun _ _ _ e => of_void1 e;
-  |}.
+Instance HandlerContract_trans :
+  EventRels_trans HandlerContract HandlerContract HandlerContract :=
+  EventRels_trans_eq_r.
 
 Definition isem_unit
   (p : uprog)
   (fn : funname)
   (fs : fstate) :
-  itree ErrEvent fstate :=
+  itree (ErrEvent +' DeclassifyEvent) fstate :=
   it_sems_core.isem_fun
     (asm_op := extended_op)
     (ep := ep_of_asm_e)
@@ -474,6 +471,7 @@ Definition isem_unit
     (sip := sip_of_asm_e)
     (scP := sCP_unit)
     (wE := with_Error0)
+    (sD := Declassify_subevent0)
     (wsw := nosubword)
     (dc := indirect_c)
     (pT := progUnit)
@@ -484,7 +482,7 @@ Definition isem_stack
   (rip : pointer)
   (fn : funname)
   (fs : fstate) :
-  itree ErrEvent fstate :=
+  itree (ErrEvent +' DeclassifyEvent) fstate :=
   it_sems_core.isem_fun
     (asm_op := extended_op)
     (ep := ep_of_asm_e)
@@ -493,6 +491,7 @@ Definition isem_stack
     (sip := sip_of_asm_e)
     (scP := sCP_stack)
     (wE := with_Error0)
+    (sD := Declassify_subevent0)
     (wsw := withsubword)
     (dc := direct_c)
     (pT := progStack)
@@ -1377,6 +1376,9 @@ have {}wovm : [elaborate
   apply:
     (xrutt_weaken_v2
        (EE1 := errcutoff (is_error with_Error0)) (EE2 := nocutoff) _ _ _ _ _) => //.
+  + by move=> ???? [].
+  + move=> T1 T2 e1 t1 e2 t2 hnc _ _ h; split; last exact: h.
+    by case: e1 hnc {h} t1.
   move=> o1 o2 [{}valid post].
   split; first exact: post.
   by move: pre post => [_ <- _] [_ <- _]; apply: valid.
@@ -1399,8 +1401,9 @@ have [_ al_zfd _ arg_zfd _ res_zfd exp_zfd cs_zfd stkmax_zfd _] :=
   [elaborate stack_zeroization_lfd_invariants ok_zfd].
 
 have := istack_zeroization_lprogP
-  (wE := with_Error0) (hap_hszp haparams) _ ok_zp get_lfd.
-rewrite ([elaborate lp_rspE ok_lp]) -/szi => /(_ _ rsp_in_callee_saved) wsz.
+  (wE := with_Error0) (rE_decl_eq := HandlerContract_ind)
+  (hap_hszp haparams) _ ok_zp get_lfd.
+rewrite ([elaborate lp_rspE ok_lp]) -/szi => /(_ rsp_in_callee_saved) wsz.
 
 (* Tunneling *)
 have get_tfd := [elaborate get_fundef_tunnel_program ok_tp get_zfd].
@@ -1874,9 +1877,18 @@ apply: xrutt_weaken_v1;
   last apply: (xrutt_trans _ h_fe h_be).
 - done.
 - done.
-- by move=> T1 T2 e1 e2 [T3 e3] [_ [_ []]].
-- move=> T1 T2 e1 t1 e2 t2 hpost T3 e3 [hpre3 hpre13] hpre32.
-  by case: e1 t1 hpost hpre13 => //.
+- move=> T1 T2 e1 e2 [T3 e3 [_ [_ h13]] [_ h32]].
+  move: h13 h32; rewrite /EPreRel.
+  case: (mfun1 e1) (mfun1 e3) (mfun1 e2)
+    => [err1 | d1] /= [err3 | d3] //= [err2 | d2] //.
+  exact: (ERpre_trans (EventRels_trans := HandlerContract_trans)).
+- move=> T1 T2 e1 t1 e2 t2 hpost T3 e3 [_ [_ h13]] [_ h32].
+  case: e1 t1 hpost h13 => [[] // | d1] t1;
+    case: e3 h32 => [err3 | d3] //; case: e2 t2 => [err2 | d2] // t2.
+  move=> h32 hpost h13.
+  have [t3 hp13 hp32] :=
+    ERpost_trans (EventRels_trans := HandlerContract_trans) h13 h32 hpost.
+  by exists t3.
 - move=> fs' xm' [] fs_sp' h_fe_post h_be_post; split.
   + have [hmem_s [hmem_u [_ _ hext _ _]]] := h_fe_post.
     have [[hrip_eq hss_xm] [_ hmm _ _]] := h_be_post.
@@ -1930,7 +1942,7 @@ apply: xrutt_weaken_v1;
     move=> off w /hread; exact: mm_read_ok hbe2.
   move: h_fe_post h_be_post => [_ [_ [_ hfe_uincl _ _ _]]] [_ [hbe_uincl _ _ _]].
   exact: values_uincl_trans hfe_uincl hbe_uincl.
-by move=> T1 T2 //.
+by move=> T1 T2 [err1 | d1] [err2 | d2] [_ [_]].
 Qed.
 
 End FULL.

@@ -45,5 +45,15 @@ val declassify_mem :
    'a Arch_decl.address_ ->
    PrintASM.asm
 
+(** Prints the argument of a declassification: a memory operand is printed
+    in an architecture-independent syntax, any other argument with the given
+    printer. *)
+val pp_declassify_arg :
+   ('a, 'b, 'c, 'd, 'e) Arch_decl.arch_decl ->
+   (('a, 'b, 'c, 'd, 'e) Arch_decl.asm_arg -> string) ->
+   Type.ltype ->
+   ('a, 'b, 'c, 'd, 'e) Arch_decl.asm_arg ->
+   string
+
 val declassify_val : (Type.ltype -> 'a -> string) -> Type.ltype -> 'a -> PrintASM.asm
 

@@ -200,6 +200,11 @@ Section H_SH_PARAMS.
   Record h_sh_params (shparams : sh_params) :=
     {
       hshp_spec_lower : spec_shp_lower (shp_lower shparams);
+      (* A lowered SLH operator emits no declassify event, as its source. *)
+      hshp_lower_nodeclassify :
+        forall lvs slho es lvs' op' es',
+          shp_lower shparams lvs slho es = Some (lvs', op', es')
+          -> ~~ is_Odeclassify op';
     }.
 
 End H_SH_PARAMS.
@@ -819,7 +824,9 @@ Context
   {dc : DirectCall}
   {E E0: Type -> Type}
   {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
   {rE : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE}
   (shparams : sh_params)
   (hshparams : h_sh_params shparams)
   (fun_info : funname -> seq slh_t * seq slh_t)
@@ -931,15 +938,16 @@ Let Pc c : Prop :=
     wequiv_rec p p' ev ev slh_spec (st_eq env) c c' (st_eq env').
 
 Lemma it_lower_opn xs tg op es : Pi_r (Copn xs tg op es).
-Proof using hshparams hp.
+Proof using hshparams hp rE_decl_eq.
 move=> ii env env' i' ii' /=; case: is_OslhP => [slho|?] /=; last first.
 - move=> [<-] [<- <-]; apply wequiv_opn_eq => //.
   + rewrite hp_globs; move=> s _ vs [<- _] ->; by exists vs.
+  + case: is_Odeclassify => [d|//] vs s _ e [<- _]; exact: event_of_opn_eq.
   rewrite hp_globs => vs s _ s' [<- hwf] hwrite.
   exists s' => //; split=> //; exact: wf_env_after_assign_vars hwf hwrite.
 rewrite /lower_slho; t_xrbindP=> hchk _ [[xs' op'] es'] hargs <- ??;
   subst ii' i'.
-apply wequiv_opn_esem => s _ s' [<- hwf].
+apply wequiv_opn_esem => // s _ s' [<- hwf].
 rewrite /sem_sopn; t_xrbindP=> res args hsemes hexec hwrite.
 case: is_protect_ptrP hargs hchk hexec => {slho} [[ws sz]|slho] /=; t_xrbindP.
 - move=> ???; subst xs' op' es'.
@@ -958,6 +966,7 @@ case: is_protect_ptrP hargs hchk hexec => {slho} [[ws sz]|slho] /=; t_xrbindP.
   exact: wf_env_after_assign_vars1 hwf hwrite.
 move=> hlower hchk hexec; rewrite hp_globs.
 have [-> hw] := lower_slhoP hshparams hwf hchk hlower hsemes hexec hwrite.
+rewrite (hshp_lower_nodeclassify hshparams hlower) /=.
 by exists s'.
 Qed.
 
@@ -1039,7 +1048,7 @@ Lemma it_lower_code c c' env env' :
   check_cmd fun_info env c = ok env' ->
   lower_cmd c = ok c' ->
   wequiv_rec p p' ev ev slh_spec (st_eq env) c c' (st_eq env').
-Proof using hshparams hp.
+Proof using hshparams hp rE_decl_eq.
 apply: (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) c env env' c' => //;
   [ | | |
   | exact: it_lower_opn
@@ -1083,7 +1092,7 @@ by move=> > /= [<-] [<- <-]; apply wequiv_assert => //.
 Qed.
 
 Lemma it_lower_call {fn} : wiequiv_f p p' ev ev rpreF fn fn rpostF.
-Proof using hshparams hp.
+Proof using hshparams hp rE_decl_eq.
 apply: wequiv_fun_ind => {}fn _ fs _ [<- <- htin] fd
   /(get_map_cfprog_name_gen hp_body) [] fd' /lower_fdP [].
 rewrite /check_fd /= (surjective_pairing (fun_info _)).
@@ -1116,7 +1125,7 @@ Qed.
 Lemma it_lower_call_export {fn} :
   fn \in entries ->
   wiequiv_f p p' ev ev (rpreF (eS := eq_spec)) fn fn (rpostF (eS := eq_spec)).
-Proof using hshparams hp.
+Proof using hshparams hp rE_decl_eq.
 move: hp; rewrite /lower_slh_prog; t_xrbindP=> /allP h _ _ _ /h {}h.
 apply: wkequiv_io_weaken it_lower_call => //.
 - by move=> s _ [_ <-]; split=> // /all_is_slh_none /(_ h).

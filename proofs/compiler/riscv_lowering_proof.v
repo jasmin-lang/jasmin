@@ -519,7 +519,7 @@ Proof.
     have [_ [w1 [w2 [ok_w1 ok_w2 sem_correct]]]] :=
       Hassgn_op2_shift ok_v1 ok_v2 ok_v htrunc hwrite (op2' := op2') erefl erefl erefl.
     have [_ [wa ok_wa eq_shift]] := check_shift_amountP good_shift ok_v2 ok_w2.
-    by rewrite (sem_correct _ _ ok_wa) //= !zero_extend_u /sem_shr eq_shift.
+    by rewrite (sem_correct _ _ ok_wa) /= ?if_same //= !zero_extend_u /sem_shr eq_shift.
   + case => // ws ok_v.
     case good_shift: check_shift_amount => [ sa | ] //.
     move=> [<- <- <-].
@@ -528,7 +528,7 @@ Proof.
     have [hcmp [w1 [w2 [ok_w1 ok_w2 sem_correct]]]] :=
       Hassgn_op2_shift ok_v1 ok_v2 ok_v htrunc hwrite (op2' := op2') erefl erefl erefl.
     have [_ [wa ok_wa eq_shift]] := check_shift_amountP good_shift ok_v2 ok_w2.
-    rewrite (sem_correct _ _ ok_wa) //.
+    rewrite (sem_correct _ _ ok_wa) /= ?if_same //.
     rewrite /= zero_extend_wshl //; last by have [? _] := wunsigned_range w2.
     by rewrite -/(sem_shift _ _ _) eq_shift.
   case => // -[] // ok_v.
@@ -539,18 +539,19 @@ Proof.
   have [hcmp [w1 [w2 [ok_w1 ok_w2 sem_correct]]]] :=
     Hassgn_op2_shift ok_v1 ok_v2 ok_v htrunc hwrite (op2' := op2') erefl erefl erefl.
   have [_ [wa ok_wa eq_shift]] := check_shift_amountP good_shift ok_v2 ok_w2.
-  rewrite (sem_correct _ _ ok_wa) //.
+  rewrite (sem_correct _ _ ok_wa) /= ?if_same //.
   by rewrite /= !zero_extend_u /sem_sar eq_shift.
 Qed.
 
 #[local] Lemma Hopn_esem ii lvs t op es s0 s1:
   let i := MkI ii (Copn lvs t op es) in
+  ~~ is_Odeclassify op ->
   sem_sopn (p_globs p) op s0 lvs es = ok s1 ->
   esem p' ev (lower_i i) s0 = ok s1.
 Proof.
-  move=> /= hsem01.
-  case h : lower_copn => [l | /=]; last by rewrite hsem01.
-  move: h.
+  move=> /= hd hsem01.
+  case h : lower_copn => [l | /=]; last by rewrite hd hsem01.
+  move=> {hd}; move: h.
 
   case: op hsem01 => // -[] //=.
   + move => [] // hsem01.
@@ -584,7 +585,12 @@ Qed.
 
 Section IT.
 
-Context {E E0: Type -> Type} {wE : with_Error E E0} {rE0 : EventRels E0}.
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+  {sD : Declassify_subevent E0}
+  {rE0 : EventRels E0}
+  {rE_decl_eq : EventRels_decl_eq rE0}.
 
 #[ local ]
 Definition Pi_ (i : instr) :=
@@ -605,7 +611,7 @@ Proof. apply checker_st_eqP => //. Qed.
 (* Remark: excepted the case of Cassgn and Copn, the proof if the same than the arm one *)
 Lemma it_lower_callP fn :
   wiequiv_f p p' ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
-Proof.
+Proof using rE_decl_eq.
   apply wequiv_fun_ind => {}fn _ fs _ [<- <-] fd hget.
   rewrite get_map_prog hget /= /lower_fd.
   eexists; first reflexivity.
@@ -629,10 +635,16 @@ Proof.
     by eexists; first reflexivity.
   (* Copn *)
   + move=> lvs tag op es ii.
-    apply (wequiv_opn_esem (sip:=sip)).
-    move => s t s' /st_relP [-> /= heq] hsem.
-    have [vm2 -> ?]:= esem_vm_eq  (sip:=sip) eq_globs (Hopn_esem ii tag hsem) heq.
-    by eexists; first reflexivity.
+    case hd: (is_Odeclassify op) => [d|]; last first.
+    - have hnd : ~~ is_Odeclassify op by rewrite hd.
+      apply (wequiv_opn_esem (sip:=sip)) => //.
+      move => s t s' /st_relP [-> /= heq] hsem.
+      have [vm2 -> ?]:= esem_vm_eq (sip:=sip) eq_globs (Hopn_esem ii tag hnd hsem) heq.
+      by eexists; first reflexivity.
+    (* A declassify is not lowered: the instruction is kept unchanged. *)
+    have -> : lower_i (MkI ii (Copn lvs tag op es)) = [:: MkI ii (Copn lvs tag op es)].
+    - by case: (op) hd => [[]||].
+    by apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq tt => //.
   (* Syscall *)
   + move=> xs o es ii.
     by apply (wequiv_syscall_rel_eq (sip:=sip)) with

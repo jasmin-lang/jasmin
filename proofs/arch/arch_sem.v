@@ -580,12 +580,8 @@ Definition eval_instr (i : asm_i_r) (s: asm_state) : exec asm_state :=
   | SysCall o =>
     Let m := eval_syscall o s.(asm_m) in
     ok (st_update_next m s)
-  | Declassify_val ty arg =>
-   (* Let v := eval_asm_arg (AK_mem Unaligned) s arg ty in *)
-    ok (st_update_next (asm_m s) s)
-  | Declassify_mem _ addr =>
-   (* let v := decode_addr s addr in *)
-    ok (st_update_next (asm_m s) s)
+  | Declassify_val _ _
+  | Declassify_mem _ _ => Error ErrSemUndef (* handled in [ifetch_and_eval] *)
   end.
 
 (* -------------------------------------------------------------------- *)
@@ -593,6 +589,39 @@ Definition fetch_and_eval (s: asm_state) :=
   if oseq.onth s.(asm_c) s.(asm_ip) is Some i then
     eval_instr i.(asmi_i) s
   else type_error.
+
+(* -------------------------------------------------------------------- *)
+(* The arguments of a declassify instruction: a typed argument, or a length
+   and an address. *)
+Definition asm_declassify_args : Type := ltype * asm_arg + Z * address.
+
+Definition is_Declassify_r (ir : asm_i_r) : option asm_declassify_args :=
+  match ir with
+  | Declassify_val ty arg => Some (inl (ty, arg))
+  | Declassify_mem len addr => Some (inr (len, addr))
+  | _ => None
+  end.
+
+Definition is_Declassify (i : asm_i) : option asm_declassify_args :=
+  is_Declassify_r i.(asmi_i).
+
+Definition next_is_Declassify (s : asm_state) : option asm_declassify_args :=
+  let%opt i := oseq.onth s.(asm_c) s.(asm_ip) in is_Declassify i.
+
+(* The event of a declassify instruction. It reveals the argument read in [s]
+   at the declassified type, or the [len] bytes of memory at the address. *)
+Definition asm_declassify_event (d : asm_declassify_args) (s : asmmem) :
+    exec (DeclassifyEvent unit) :=
+  match d with
+  | inl (ty, arg) =>
+    Let v := eval_asm_arg (AK_mem Unaligned) s arg ty in
+    Let v := truncate_val (eval_ltype ty) v in
+    Let dv := declassify_val_of_value v in
+    ok (Edeclassify dv)
+  | inr (len, addr) =>
+    Let bs := read_bytes s.(asm_mem) (decode_addr s addr) len in
+    ok (Edeclassify (DVmem bs))
+  end.
 
 (* ---------------------------------------------------------------- *)
 Record asmsem_invariant (x y: asmmem) : Prop :=
@@ -697,8 +726,8 @@ Proof.
   - t_xrbindP => m hm <-.
     have /= [_ hrip hss] := eval_syscall_preserves hm.
     by split.
-  - by move=> [<-].
-  by move=> _ [<-].
+  - by [].
+  by [].
 Qed.
 
 Lemma fetch_and_eval_invariant (s s': asm_state) :
@@ -709,19 +738,37 @@ Proof.
   by case: onth => // i /eval_instr_invariant.
 Qed.
 
+(* The exec step is undefined on a declassify instruction. *)
+Lemma fetch_and_eval_not_declassify s s' :
+  fetch_and_eval s = ok s' ->
+  next_is_Declassify s = None.
+Proof.
+rewrite /fetch_and_eval /next_is_Declassify /is_Declassify.
+by case: onth => [i|//]; case: (asmi_i i).
+Qed.
+
 (* ITree based Semantics *)
 Section ITREE.
 
-Context {E E0} {wE : with_Error E E0}.
-
-Definition ifetch_and_eval (s: asm_state) : itree E asm_state :=
-  iresult (fetch_and_eval s).
+Context {E E0} {wE : with_Error E E0} {sD : Declassify_subevent E0}.
 
 Local Notation continue_loop s := (ret (inl s)).
 Local Notation exit_loop s := (ret (inr s)).
 
 Import MonadNotation.
 Local Open Scope monad_scope.
+
+(* A declassify instruction triggers its event, computed in the state before
+   the instruction, then moves to the next instruction. *)
+Definition asm_exec_declassify
+    (d : asm_declassify_args) (s : asm_state) : itree E asm_state :=
+  e <- iresult (asm_declassify_event d s);;
+  trigger_declassify e;;
+  Ret (st_update_next (asm_m s) s).
+
+Definition ifetch_and_eval (s: asm_state) : itree E asm_state :=
+  if next_is_Declassify s is Some d then asm_exec_declassify d s
+  else iresult (fetch_and_eval s).
 
 Definition iasmsem_body (endpc : funname * nat) (s:asm_state) :=
   if endpc == (s.(asm_f), s.(asm_ip)) then exit_loop s
@@ -760,27 +807,27 @@ Lemma asmsem_body_nE endpc n s :
   end.
 Proof. by case: n. Qed.
 
-Lemma i_asmsem_body endpc s :
-  iasmsem_body endpc s ≅ iresult (asmsem_body endpc s).
+Lemma i_asmsem_body endpc s s' :
+  asmsem_body endpc s = ok s' ->
+  iasmsem_body endpc s ≅ Ret s'.
 Proof.
-  rewrite /iasmsem_body /ifetch_and_eval /asmsem_body; case: eqP => h /=.
-  + reflexivity.
-  case: fetch_and_eval => [s' | ] /=.
-  + rewrite bind_ret_l; reflexivity.
-  move=> e; apply bind_throw.
+rewrite /iasmsem_body /asmsem_body.
+case: eqP => h.
++ by move=> [<-]; reflexivity.
+rewrite /ifetch_and_eval; t_xrbindP => s0 hfe <-.
+rewrite (fetch_and_eval_not_declassify hfe) /=.
+by rewrite hfe /= bind_ret_l; reflexivity.
 Qed.
 
-Lemma i_asmsem_body_n endpc n s :
-    (iter_n (iasmsem_body endpc) n s) ≈
-    (iresult (asmsem_body_n endpc n s)).
+Lemma i_asmsem_body_n endpc n s s' :
+  asmsem_body_n endpc n s = ok s' ->
+  iter_n (iasmsem_body endpc) n s ≈ Ret s'.
 Proof.
-  elim: n s => /= [ | n hn] s.
-  + rewrite i_asmsem_body; case: asmsem_body => [ ins|] /=; reflexivity.
-  rewrite i_asmsem_body; case: asmsem_body => [ ins|] /=.
-  + rewrite bind_ret_l; case: ins => s' /=; last reflexivity.
-    by apply eqit_Tau_l; apply hn.
-  move=> e; rewrite /Exception.throw /= bind_vis.
-  apply eqit_Vis; case.
+elim: n s => /= [ | n hn] s; t_xrbindP.
++ by move=> ins /i_asmsem_body h <-; rewrite h; reflexivity.
+move=> ins /i_asmsem_body h; rewrite h bind_ret_l; case: ins h => [i|r] h.
++ by move=> /hn h'; rewrite tau_eutt; exact: h'.
+by move=> [<-]; reflexivity.
 Qed.
 
 End ITREE.
@@ -790,7 +837,7 @@ End PROG.
 (* -------------------------------------------------------------------- *)
 Section ITREE.
 
-Context {E E0} {wE : with_Error E E0} {lbll: label_layout}.
+Context {E E0} {wE : with_Error E E0} {lbll: label_layout} {sD : Declassify_subevent E0}.
 
 Import MonadNotation.
 Local Open Scope monad_scope.
