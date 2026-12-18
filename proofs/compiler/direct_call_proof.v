@@ -172,7 +172,7 @@ Proof using rE_decl_eq.
   + move=> i c hi hc.
     by apply wequiv_cons with (st_uincl tt).
   + by move=> x tg ty e ii; apply wequiv_assgn_rel_uincl with checker_st_uincl tt.
-  + by move=> xs tg o es ii; apply wequiv_opn_rel_uincl with checker_st_uincl tt => //.
+  + by move=> xs tg o es ii; apply wequiv_opn_rel_uincl with checker_st_uincl tt.
   + move=> xs sc es ii; apply wequiv_syscall_rel_uincl_core with checker_st_uincl tt => //.
     by apply fs_uincl_syscall.
   + by move=> >; apply wequiv_noassert.

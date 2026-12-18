@@ -740,7 +740,7 @@ Proof using Hcomp hwf rE_decl_eq.
     by apply wequiv_cons with (eq_alloc m).
   + move=> x1 tg ty e1 ii i2_ /=; t_xrbindP.
     move=> x2 hx e2 he <-.
-    apply wequiv_assgn_rel_eq_R with checker_exp m => //.
+    apply wequiv_assgn_rel_eq with checker_exp m => //.
     + by split => //=; rewrite he.
     by split => //=; rewrite hx.
   + move=> xs1 t o es1  ii i2_ /=; t_xrbindP => xs2 hxs es2 hes <-.

@@ -468,7 +468,7 @@ Context
       apply hc; last by clear -hsub; SvD.fsetdec.
       by rewrite /update_c hc'.
     + move=> x tg ty e ii X c' [<-]; rewrite !read_writeE => hsub.
-      apply wequiv_assgn_rel_eq_R with checker_st_eq_on X => //.
+      apply wequiv_assgn_rel_eq with checker_st_eq_on X => //.
       1,2: by split => //; clear -hsub; SvD.fsetdec.
     + move=> xs tg o es ii X c' hup hsub.
       case hd: (is_Odeclassify o) => [d|]; last first.

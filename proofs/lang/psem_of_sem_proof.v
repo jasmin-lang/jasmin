@@ -248,7 +248,7 @@ Proof using rE_decl_eq.
   apply (cmd_rect (Pr := Pr_) (Pi:=Pi_) (Pc:=Pc_)) => // {fd}.
   + by apply wequiv_nil.
   + by move=> i c; apply wequiv_cons.
-  + by move=> >;apply wequiv_assgn_rel_eq_R with checker_st_eq tt.
+  + by move=> >;apply wequiv_assgn_rel_eq with checker_st_eq tt.
   + move=> ?????; apply wequiv_opn_rel_eq with checker_st_eq tt => //.
   + move=> ????; apply wequiv_syscall_rel_eq_core with checker_st_eq tt => //.
     move=> [???] [???] ? [<- <- <-]; rewrite /fexec_syscall /=.

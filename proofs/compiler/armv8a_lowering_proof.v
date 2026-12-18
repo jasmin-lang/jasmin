@@ -2139,7 +2139,7 @@ Proof. apply checker_st_eq_exP => //. Qed.
 #[local] Hint Resolve checker_st_eq_exP_ : core.
 
 #[ local ]
-Lemma lower_copn_declneg lvs lvs' es es' op op' :
+Lemma lower_copn_nodeclassify lvs lvs' es es' op op' :
   lower_copn lvs op es = Some (lvs', op', es') ->
     ~~is_Odeclassify op.
 Proof. by case: op => [] []. Qed.
@@ -2186,10 +2186,8 @@ Proof using fv_correct rE_decl_eq.
   + move=> lvs tag op es ii /disj_fvars_vars_I_Copn [hfvlvs hfve].
     rewrite /lower_i.
     case h: lower_copn => [[[lvs' op'] es']|]; last first.
-    (* FIXME: The [unshelve] prefix is not used anywhere, so maybe this can
-       be written differently. *)
-    + by unshelve eapply wequiv_opn_rel_eq => //.
-    have hdecl := lower_copn_declneg h.
+    + by apply (wequiv_opn_rel_eq (sip:=sip)) with checker_st_eq_ex fvars => //.
+    have hdecl := lower_copn_nodeclassify h.
     apply (wequiv_opn_esem (sip:=sip)) => [|s0 s0' s1 hs00]; first by rewrite hdecl.
     rewrite /sem_sopn; t_xrbindP=> vs xs hsemes hexec hwrite.
     have [s1' hwrite' hs11] := eeq_exc_write_lvals hfvlvs hs00 hwrite.

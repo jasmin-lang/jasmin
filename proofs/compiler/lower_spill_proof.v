@@ -4,7 +4,7 @@ From mathcomp Require Import ssreflect ssrfun ssrbool eqtype.
 From ITree Require ITree.
 
 Require Import psem compiler_util.
-Require Import pseudo_operator sopn lower_spill.
+Require Import pseudo_operator sopn sopn_facts lower_spill.
 Import Utf8 Uint63.
 
 Set SsrOldRewriteGoalsOrder.  (* change Set to Unset when porting the file, then remove the line when requiring MathComp >= 2.6 *)
@@ -29,14 +29,6 @@ Context
   (spill_prog_ok : spill_prog fresh_var_ident spill_to_mmx p = ok p').
 
 Notation gd := (p_globs p).
-
-Lemma is_spill_opP o :
-  is_reflect (fun p => Opseudo_op (Ospill p.1 p.2)) o (is_spill_op o).
-Proof.
-case: o => [[]||]; try by constructor.
-move=> ?? /=; rewrite -[_ (Ospill _ _)]/((fun p => _ (Ospill p.1 p.2)) (_, _)).
-exact: Is_reflect_some.
-Qed.
 
 Lemma eq_globs : gd = p_globs p'.
 Proof using spill_prog_ok. by move: spill_prog_ok; rewrite /spill_prog; t_xrbindP => ? _ <-. Qed.
@@ -470,11 +462,6 @@ Proof using spill_prog_ok.
 Qed.
 #[local] Hint Resolve checker_st_veP : core.
 
-(* FIXME: this is only used in the next lemma; should it be inlined? *)
-Local Lemma is_spill_op_is_Odeclassify o a :
-  is_Odeclassify o = Some a -> is_spill_op o = None.
-Proof. by case: o => [[]||]. Qed.
-
 Lemma it_lower_spill_fdP fn :
   wiequiv_f p p' ev ev (rpreF (eS:= eq_spec)) fn fn (rpostF (eS:=eq_spec)).
 Proof using spill_prog_ok rE_decl_eq.
@@ -528,7 +515,7 @@ Proof using spill_prog_ok rE_decl_eq.
     + by apply hi => //; clear -hsub; SvD.fsetdec.
     by apply hc => //; clear -hsub; SvD.fsetdec.
   + move=> x tg ty e ii env env' c' [<- <-]; rewrite vars_I_assgn /vars_lval => hsub.
-    apply wequiv_assgn_rel_eq_R with (checker_st_ve S) env => //.
+    apply wequiv_assgn_rel_eq with (checker_st_ve S) env => //.
     + by split => //; rewrite /read_es /= read_eE; clear -hsub; SvD.fsetdec.
     by split => //; rewrite /vars_lvals /read_rvs /vrvs /= read_rvE vrv_recE; clear -hsub; SvD.fsetdec.
   + move=> xs tg o es ii env env' c' hspill hsub.

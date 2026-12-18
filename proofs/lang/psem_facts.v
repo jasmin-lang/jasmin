@@ -113,10 +113,10 @@ Qed.
 
 Lemma sem_sopn_mem_stable gd o (s s' : estate) xs es :
   sem_sopn gd o s xs es = ok s' ->
-  validw (emem s) =3 validw (emem s') /\ stack_stable (emem s) (emem s').
+  mem_equiv (emem s) (emem s').
 Proof.
   rewrite /sem_sopn; t_xrbindP=> ?? _ _ hw.
-  by split; [exact: write_lvals_validw hw | exact: write_lvals_stack_stable hw].
+  by split; [exact: write_lvals_stack_stable hw | exact: write_lvals_validw hw].
 Qed.
 
 End WRITE_MODE.

@@ -672,7 +672,7 @@ move: c; apply (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) => //; rewrite /Pi_
   + by apply: hi hi1; rewrite /vars_c in hV; clear -hV hO hR; SvD.fsetdec.
   by apply: hc hc1; clear -hV hO; SvD.fsetdec.
 + move=> x tg ty e ii V O I c' _ _ /= [<- <-]; rewrite write_i_assgn.
-  apply wequiv_assgn_rel_eq_R with checker_st_eq_on
+  apply wequiv_assgn_rel_eq with checker_st_eq_on
     (read_rv_rec (read_e_rec (Sv.diff O (vrv x)) e) x) => //=.
   + by split => //; rewrite /read_es /= read_rvE !read_eE; clear; SvD.fsetdec.
   by split => //; rewrite /read_rvs /vrvs /= !read_rvE ?read_eE; clear; SvD.fsetdec.

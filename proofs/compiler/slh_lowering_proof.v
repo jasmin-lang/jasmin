@@ -1070,7 +1070,7 @@ apply: (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) c env env' c' => //;
 
 (* Assignment *)
 - move=> x tg ty e ii env _ _ _ [<-] [<- <-].
-  apply (wequiv_assgn_rel_eq_R _ _ (de := env)) => //; split=> //;
+  apply (wequiv_assgn_rel_eq _ _ (de := env)) => //; split=> //;
     exact: EnvP.le_refl.
 
 (* Syscall *)

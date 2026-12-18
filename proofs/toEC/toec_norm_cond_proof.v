@@ -255,7 +255,7 @@ Proof using rE_decl_eq.
   - move=> i c hi hc.
     by apply wequiv_cons with (st_eq tt).
   - move=> x tg ty e ii.
-    by apply wequiv_assgn_rel_eq_R with checker_nc tt.
+    by apply wequiv_assgn_rel_eq with checker_nc tt.
   - move=> xs tg o es ii.
     apply wequiv_opn_rel_eq with checker_nc tt => //.
   - move=> xs o es ii.

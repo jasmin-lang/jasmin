@@ -185,7 +185,7 @@ Proof using Hp rE_decl_eq.
     apply hc; last by clear -hsub; SvD.fsetdec.
     by rewrite /load_constants_c hmap.
   + move=> x tg ty e ii _ [<-]; rewrite !read_writeE => hsub.
-    apply wequiv_assgn_rel_eq_R with checker_st_eq_on X => //.
+    apply wequiv_assgn_rel_eq with checker_st_eq_on X => //.
     + by split => //; rewrite /read_es /= read_eE; clear -hsub; SvD.fsetdec.
     split => //; first by clear; SvD.fsetdec.
     by rewrite /read_rvs /= read_rvE; clear -hsub; SvD.fsetdec.

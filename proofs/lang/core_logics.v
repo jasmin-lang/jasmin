@@ -339,6 +339,28 @@ Qed.
 
 End SAFE_XRUTT_RUTT.
 
+Section ERROR.
+
+Import Exception.
+
+Context
+  {E E0 : Type -> Type}
+  {wE : with_Error E E0}
+.
+
+Lemma error_withErrorP {e} :
+  mfun1 (subevent void (Throw e)) = inl1 (Throw e).
+Proof. by rewrite /subevent_withError mid12. Qed.
+
+Lemma Is_Cut_error {e} :
+  IsCut_
+    (errcutoff (is_error wE))
+    void
+    (subevent void (Throw e)).
+Proof. by rewrite /errcutoff /is_error /= error_withErrorP. Qed.
+
+End ERROR.
+
 Section WITH_ERROR.
 
 Context {E E0: Type -> Type} {wE : with_Error E E0}.

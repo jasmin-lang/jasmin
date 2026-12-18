@@ -203,7 +203,7 @@ Proof using Hp rE_decl_eq.
   }
   { move=> x tg ty e ii V HV i [= <-].
     rewrite vars_I_assgn /vars_lval  in HV.
-    apply wequiv_assgn_rel_eq_R with checker_st_eq_on V => //.
+    apply wequiv_assgn_rel_eq with checker_st_eq_on V => //.
     all: by split; try done; SvD.fsetdec.
   }
   { move=> xs t o es ii V HV i [= <-].

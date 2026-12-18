@@ -154,7 +154,7 @@ Proof using eq_globs rE_decl_eq.
   move=> hf; apply (cmd_rect (Pr := Pi_r) (Pi:=Pi) (Pc:=Pc)) => // {c}.
   + by apply wequiv_nil.
   + by move=> *; apply wequiv_cons with (st_eq tt).
-  + by move=> >;apply wequiv_assgn_rel_eq_R with checker_st_eq tt.
+  + by move=> >;apply wequiv_assgn_rel_eq with checker_st_eq tt.
   + move=> >; apply wequiv_opn_rel_eq with checker_st_eq tt => //.
 
   + by move=> >; apply wequiv_syscall_rel_eq with checker_st_eq tt.
@@ -481,7 +481,7 @@ Proof using eq_globs rE_decl_eq.
   + move=> i c hi hc X; rewrite read_c_cons => hsub.
     by apply wequiv_cons with (st_eq_on X); [apply hi | apply hc]; SvD.fsetdec.
   + move=> x tg ty e ii X. rewrite read_i_assgn => hsub.
-    apply wequiv_assgn_rel_eq_R with checker_st_eq_on X => //=.
+    apply wequiv_assgn_rel_eq with checker_st_eq_on X => //=.
     + by split => //; rewrite /read_es /= read_eE; SvD.fsetdec.
     split => //; first by SvD.fsetdec.
     by rewrite /read_rvs /= read_rvE; SvD.fsetdec.

@@ -141,7 +141,7 @@ Section WITH_PARAMS.
       - by apply wequiv_nil.
       - by move => i c; apply (wequiv_cons (R := st_uincl tt)).
       - by move => x tg ty e ii; apply wequiv_assgn_rel_uincl with checker_st_uincl tt.
-      - by move=> xs tg o es ii; apply wequiv_opn_rel_uincl with checker_st_uincl tt => //.
+      - by move=> xs tg o es ii; apply wequiv_opn_rel_uincl with checker_st_uincl tt.
       - by move=> xs sc es ii; apply wequiv_syscall_rel_uincl with checker_st_uincl tt.
       - by move=> a ii; apply wequiv_noassert.
       - by move=> e c1 c2 hc1 hc2 ii; apply wequiv_if_rel_uincl with checker_st_uincl tt tt tt.

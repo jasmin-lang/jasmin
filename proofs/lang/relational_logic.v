@@ -24,195 +24,7 @@ Require Import expr psem_defs psem_core oseq compiler_util.
 Require Import it_sems_core core_logics hoare_logic.
 Import Utf8.
 
-(* TODO move *)
-
-Section ERROR.
-
-Import Exception.
-
-Context
-  {E E0 : Type -> Type}
-  {wE : with_Error E E0}
-.
-
-Lemma error_withErrorP {e} :
-  mfun1 (subevent void (Throw e)) = inl1 (Throw e).
-Proof. by rewrite /subevent_withError mid12. Qed.
-
-Lemma Is_Cut_error {e} :
-  IsCut_
-    (errcutoff (is_error wE))
-    void
-    (subevent void (Throw e)).
-Proof. by rewrite /errcutoff /is_error /= error_withErrorP. Qed.
-
-End ERROR.
-
-Lemma truncate_val_word ws w v :
-  truncate_val (cword ws) v = ok (Vword w) <-> to_word ws v = ok w.
-Proof.
-split.
-- by move=> /truncate_valI [ws' [w' [_ <- ->]]].
-by rewrite /truncate_val => /to_wordI [ws' [w' [-> /= ->]]].
-Qed.
-
-Lemma subctype_antisymm t1 t2 :
-  subctype t1 t2 -> subctype t2 t1 -> t1 = t2.
-Proof.
-case: t1 => [||p1 | ws1]; case: t2 => [||p2 | ws2] // /subctypeE //.
-move=> [_ [[<-] h1]] /subctypeE [_ [[<-] h2]].
-by rewrite (cmp_le_antisym h1 h2).
-Qed.
-
-(* better inference than get_read8 for some reason (specific to arrays) *)
-Lemma read_get8 {n i al} {a : WArray.array n} :
-  read a al i U8 = WArray.get8 partial a i.
-Proof. by rewrite -get_read8. Qed.
-
-Lemma read_errP n (a : WArray.array n) i :
-  reflect
-    (exists e, read a Aligned i U8 = Error e)
-    (~~ WArray.in_bound a i || ~~ WArray.is_init a i).
-Proof.
-rewrite read_get8 /= /WArray.get8.
-case: WArray.in_bound => /=; last by constructor; eexists.
-case: WArray.is_init => /=; last by constructor; eexists.
-by constructor=> -[].
-Qed.
-
-From mathcomp Require Import eqtype word_ssrZ ssralg.
-
-(* TODO result and error should have an eqType instance
-   Then WArray.uincl can be a bool and value_uincl as well.
-   Why is uincl implemented with read instead of get8? *)
-Definition array_eq
-  (n1 n2 : Z) (a1 : WArray.array n1) (a2 : WArray.array n2) : Prop :=
-  [/\ n1 == n2
-    & forall i, WArray.in_bound a1 i ->
-      WArray.get8 partial a1 i = WArray.get8 partial a2 i
-  ].
-
-Lemma array_eqP n1 n2 (a1 : WArray.array n1) (a2 : WArray.array n2) :
-  array_eq a1 a2 <-> WArray.uincl a1 a2 /\ WArray.uincl a2 a1.
-Proof.
-split=> -[].
-- move=> /eqP ? h; subst n2.
-  split; split=> // i w; rewrite !read_get8 /= => hok.
-  + rewrite -h //; apply: WArray.get_valid8 hok.
-  rewrite h //; apply: WArray.get_valid8 hok.
-move=> [? h1] [_ h2]; subst n2; split=> // i hi.
-rewrite -!(read_get8 (al := Aligned)).
-case hok1: (read a1 Aligned i U8) => [w1|e1].
-- by rewrite (h1 _ _ hok1).
-have /read_errP: exists e, read a1 Aligned i U8 = Error e by exists e1.
-rewrite hi /= -hok1 => hin1.
-case hok2: (read a2 Aligned i U8) => [w2|e2].
-- by rewrite (h2 _ _ hok2).
-rewrite -hok2 !read_get8 /= /WArray.get8 hi /=.
-have /read_errP: exists e, read a2 Aligned i U8 = Error e by exists e2.
-move: hin1; rewrite -[WArray.in_bound a2 i]/(WArray.in_bound a1 i) hi.
-by move=> /negPf -> /negPf ->.
-Qed.
-
-Lemma uincl_arr_is_fully_defined_array_eq
-  n1 n2 (a1 : WArray.array n1) (a2 : WArray.array n2) :
-  WArray.uincl a1 a2 ->
-  arr_is_fully_defined a1 ->
-  array_eq a1 a2.
-Proof.
-move=> [? h] /allP def; subst n2; split=> // i hi.
-rewrite -!(read_get8 (al := Aligned)).
-suff : exists w, [elaborate read a1 Aligned i U8 ] = ok w.
-- by move=> [w /[dup] /h ->].
-apply /is_okP. by rewrite WArray.is_ok_read8 hi def // in_ziota.
-Qed.
-
-Definition value_eq (v1 v2 : value) : Prop :=
-  match v1, v2 with
-  | Vbool b1, Vbool b2 => b1 == b2
-  | Vint z1, Vint z2 => z1 == z2
-  | Varr n1 a1, Varr n2 a2 => array_eq a1 a2
-  | Vword sz1 w1, Vword sz2 w2 => [&& sz1 == sz2 & w1 == zero_extend sz1 w2 ]
-  | Vundef t1 _, Vundef t2 _ => t1 == t2
-  | _, _ => false
-  end.
-
-Lemma value_eqP v1 v2 :
-  value_eq v1 v2 <-> value_uincl v1 v2 /\ value_uincl v2 v1.
-Proof.
-case: v1 => [b1 | z1 | n1 a1 | sz1 w1 | t1 ?];
-  case: v2 => [b2 | z2 | n2 a2 | sz2 w2 | t2 ?];
-  split=> [|[]] //=;
-  try (by move=> /eqP -> || by move=> -> /[!eqxx]).
-- by move=> /array_eqP.
-- move=> h1 h2; exact/array_eqP.
-- move=> /andP [] /eqP ? /eqP ?; subst sz2 w1.
-  by rewrite zero_extend_u word_uincl_refl.
-- move=> /andP [h1 /eqP <-] /andP [h2 _].
-  have ? := cmp_le_antisym h1 h2; subst sz2.
-  by rewrite !eqxx.
-by move=> /subctype_antisymm /[apply] ->.
-Qed.
-
-Lemma is_fully_defined_is_defined v :
-  is_fully_defined v ->
-  is_defined v.
-Proof. by case: v. Qed.
-
-Lemma is_Varr_truncate_val t v v' :
-  truncate_val t v = ok v' ->
-  is_Varr v' = is_Varr v.
-Proof.
-case: v => [b | z | n a | ws w | ??] /truncate_valE //.
-1-3: by move=> [_ ->].
-by move=> [? [? [_ _ ->]]].
-Qed.
-
-Lemma is_fully_defined_truncate_val t v v' :
-  is_fully_defined v ->
-  truncate_val t v = ok v' ->
-  is_fully_defined v'.
-Proof.
-move=> + tr; rewrite /is_fully_defined (is_Varr_truncate_val tr).
-case: (is_Varr v) => [[n a]|] // _; exact: truncate_val_defined tr.
-Qed.
-
-Lemma value_uincl_fully_defined_value_eq t v1 v2 v1' :
-  is_fully_defined v1 ->
-  value_uincl v1 v2 ->
-  truncate_val t v1 = ok v1' ->
-  exists2 v2', value_eq v1' v2' & truncate_val t v2 = ok v2'.
-Proof.
-move=> def uincl tr1.
-have [v2' tr2 uincl'] := value_uincl_truncate uincl tr1.
-rewrite tr2; exists v2' => //.
-case: v1' tr1 uincl' => [b | z | n1 a1 | ws1 w1 |??] tr1.
-- by move=> /value_uinclE -> /=.
-- by move=> /value_uinclE -> /=.
-- move=> /value_uinclE [a2 ->] uincl'.
-  apply: (uincl_arr_is_fully_defined_array_eq uincl').
-  exact: is_fully_defined_truncate_val def tr1.
-- move=> uincl'.
-  have [_ [_ [? _ _]]] := truncate_valI tr1; subst t.
-  have [w2' [_ [_ [_ _ ?]]]] := truncate_val_typeE tr2; subst v2'.
-  by rewrite /= zero_extend_u (word_uincl_eq uincl') !eqxx.
-by have := is_fully_defined_truncate_val def tr1.
-Qed.
-
-Lemma value_eq_declassify_val v1 v2 :
-  value_eq v1 v2 ->
-  declassify_val_of_value v1 = declassify_val_of_value v2.
-Proof.
-case: v1 v2 => [b1 | z1 | n1 a1 | sz1 w1 | t1 ?] [b2 | z2 | n2 a2 | sz2 w2 | t2 ?] //=.
-- by move=> /eqP ->.
-- by move=> /eqP ->.
-- move=> [/eqP ? h]; subst n2.
-  rewrite (eq_mapM (f2 := fun i => read a2 Aligned i U8)) // => i.
-  rewrite in_ziota !read_get8 => hi; exact: h.
-by move=> /andP [/eqP ? /eqP ->]; subst sz2; rewrite zero_extend_u.
-Qed.
-
-From mathcomp Require Import ssrnat.
+From mathcomp Require Import eqtype word_ssrZ ssralg ssrnat.
 
 Definition rel (I1 I2 : Type) := I1 -> I2 -> Prop.
 
@@ -704,38 +516,23 @@ Lemma wkequiv_preRelDeclassify :
     (fun e => trigger_declassify e) (fun e => trigger_declassify e) relT.
 Proof. move=> ?? h; exact: (xrutt_trigger _ _ h). Qed.
 
-(* FIXME: is this OK or should it be propagated down to the following 4 proofs? *)
-Local Set Default Proof Using "rE_decl_eq".
-
-Lemma preRelDeclassifyP dv :
+Lemma preRelDeclassify_refl dv :
   preRelDeclassify (Edeclassify dv) (Edeclassify dv).
-Proof.
+Proof using rE_decl_eq.
 rewrite /preRelDeclassify /EPreRel subevent_withErrorP; exact: rE_decl_eq_pre.
 Qed.
 
 Lemma event_of_opn_uincl d m :
   wrequiv values_uincl (event_of_opn d m) (event_of_opn d m) preRelDeclassify.
-Proof.
-move=> vs1 vs2 e uincl.
-have {}uincl : value_uincl (nth (Vbool true) vs1 0) (nth (Vbool true) vs2 0).
-- apply: (Forall2_nth_default uincl); by case: ifP.
-case: d => [ty | n] /=; t_xrbindP.
-- move=> def v tr dv hdv <-.
-  have [v2' eqv ->] := value_uincl_fully_defined_value_eq def uincl tr.
-  rewrite (value_uincl_fully_defined uincl def) /=.
-  rewrite -(value_eq_declassify_val eqv) hdv /=.
-  eexists; first reflexivity. exact: preRelDeclassifyP.
-t_xrbindP=> /= p /truncate_val_word tr bs + <- /=.
-have [] := value_uincl_fully_defined_value_eq _ uincl tr.
-+ by move: tr => /truncate_valI [? [? [_ _ ->]]].
-move=> [] // ws' w' /andP [] /eqP ? /eqP; subst ws'.
-rewrite zero_extend_u => <- /truncate_val_word -> /= ->.
-eexists; first reflexivity. exact: preRelDeclassifyP.
+Proof using rE_decl_eq.
+move=> vs1 vs2 e uincl he; exists e; first exact: event_of_opn_values_uincl uincl he.
+case: d he => [ty|n] /=; t_xrbindP.
+all: by move=> *; subst e; exact: preRelDeclassify_refl.
 Qed.
 
 Lemma event_of_opn_eq d m :
   wrequiv eq (event_of_opn d m) (event_of_opn d m) preRelDeclassify.
-Proof.
+Proof using rE_decl_eq.
 apply/wrequiv_weaken/event_of_opn_uincl => // ?? ->; exact: values_uincl_refl.
 Qed.
 
@@ -2053,7 +1850,7 @@ Proof using cu.
   t_xrbindP => t' _ -> -> ?; eexists; eauto.
 Qed.
 
-Lemma wequiv_assgn_rel_eq_R d de d' ii1 x1 tg1 ty e1 ii2 x2 tg2 e2 :
+Lemma wequiv_assgn_rel_eq d de d' ii1 x1 tg1 ty e1 ii2 x2 tg2 e2 :
   check_es d [::e1] [::e2] de ->
   check_lvals de [::x1] [::x2] d' ->
   wequiv (R d) [:: MkI ii1 (Cassgn x1 tg1 ty e1)] [:: MkI ii2 (Cassgn x2 tg2 ty e2)] (R d').

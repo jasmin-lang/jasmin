@@ -59,27 +59,6 @@ Lemma orbX (P Q: bool):
   P || Q = (P && ~~ Q) || Q.
 Proof. by case: Q; rewrite !(orbT, orbF, andbT). Qed.
 
-(* The event of a declassify instruction depends on its arguments only up to
-   [value_uincl]: only fully defined values are revealed. *)
-Lemma event_of_opn_values_uincl d m vs1 vs2 e :
-  values_uincl vs1 vs2 ->
-  event_of_opn d m vs1 = ok e ->
-  event_of_opn d m vs2 = ok e.
-Proof.
-  move=> uincl.
-  have {}uincl : value_uincl (nth (Vbool true) vs1 0) (nth (Vbool true) vs2 0).
-  + by apply: (Forall2_nth_default uincl); case: ifP.
-  case: d => [ty | n] /=; t_xrbindP.
-  + move=> def v tr dv hdv <-.
-    have [v2 eqv ->] := value_uincl_fully_defined_value_eq def uincl tr.
-    by rewrite (value_uincl_fully_defined uincl def) /= -(value_eq_declassify_val eqv) hdv.
-  t_xrbindP=> /= w /truncate_val_word tr bs + <- /=.
-  have [] := value_uincl_fully_defined_value_eq _ uincl tr.
-  + by move: tr => /truncate_valI [? [? [_ _ ->]]].
-  move=> [] // ws w2 /andP [] /eqP ? /eqP; subst ws.
-  by rewrite zero_extend_u => <- /truncate_val_word -> /= ->.
-Qed.
-
 (* TODO: move *)
 Definition is_export (p: sprog) (fn: funname) : Prop :=
   exists2 fd, get_fundef p.(p_funcs) fn = Some fd & fd.(f_extra).(sf_return_address) = RAnone.

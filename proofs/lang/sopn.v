@@ -189,10 +189,13 @@ Definition is_spill_op o :=
   if o is Opseudo_op (Ospill o tys) then Some (o, tys)
   else None.
 
-Lemma is_spill_opP o s tys :
-  is_spill_op o = Some (s, tys) ->
-  o = Opseudo_op (Ospill s tys).
-Proof. by case: o => // -[] // ?? [-> ->]. Qed.
+Lemma is_spill_opP o :
+  is_reflect (fun p => Opseudo_op (Ospill p.1 p.2)) o (is_spill_op o).
+Proof.
+case: o => [[]||]; try by constructor.
+move=> ?? /=; rewrite -[_ (Ospill _ _)]/((fun p => _ (Ospill p.1 p.2)) (_, _)).
+exact: Is_reflect_some.
+Qed.
 
 Section DECLASSIFY.
 

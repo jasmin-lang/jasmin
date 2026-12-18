@@ -746,5 +746,53 @@ Module WArray.
   Opaque arr_size.
 End WArray.
 
+(* better inference than get_read8 for some reason (specific to arrays) *)
+Lemma read_get8 {n i al} {a : WArray.array n} :
+  read a al i U8 = WArray.get8 partial a i.
+Proof. by rewrite -get_read8. Qed.
+
+Lemma read_errP n (a : WArray.array n) i :
+  reflect
+    (exists e, read a Aligned i U8 = Error e)
+    (~~ WArray.in_bound a i || ~~ WArray.is_init a i).
+Proof.
+rewrite read_get8 /= /WArray.get8.
+case: WArray.in_bound => /=; last by constructor; eexists.
+case: WArray.is_init => /=; last by constructor; eexists.
+by constructor=> -[].
+Qed.
+
+(* TODO result and error should have an eqType instance
+   Then WArray.uincl can be a bool and value_uincl as well.
+   Why is uincl implemented with read instead of get8? *)
+Definition array_eq
+  (n1 n2 : Z) (a1 : WArray.array n1) (a2 : WArray.array n2) : Prop :=
+  [/\ n1 == n2
+    & forall i, WArray.in_bound a1 i ->
+      WArray.get8 partial a1 i = WArray.get8 partial a2 i
+  ].
+
+Lemma array_eqP n1 n2 (a1 : WArray.array n1) (a2 : WArray.array n2) :
+  array_eq a1 a2 <-> WArray.uincl a1 a2 /\ WArray.uincl a2 a1.
+Proof.
+split=> -[].
+- move=> /eqP ? h; subst n2.
+  split; split=> // i w; rewrite !read_get8 /= => hok.
+  + rewrite -h //; apply: WArray.get_valid8 hok.
+  rewrite h //; apply: WArray.get_valid8 hok.
+move=> [? h1] [_ h2]; subst n2; split=> // i hi.
+rewrite -!(read_get8 (al := Aligned)).
+case hok1: (read a1 Aligned i U8) => [w1|e1].
+- by rewrite (h1 _ _ hok1).
+have /read_errP: exists e, read a1 Aligned i U8 = Error e by exists e1.
+rewrite hi /= -hok1 => hin1.
+case hok2: (read a2 Aligned i U8) => [w2|e2].
+- by rewrite (h2 _ _ hok2).
+rewrite -hok2 !read_get8 /= /WArray.get8 hi /=.
+have /read_errP: exists e, read a2 Aligned i U8 = Error e by exists e2.
+move: hin1; rewrite -[WArray.in_bound a2 i]/(WArray.in_bound a1 i) hi.
+by move=> /negPf -> /negPf ->.
+Qed.
+
 #[global]
 Hint Resolve WArray.uincl_refl : core.

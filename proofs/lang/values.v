@@ -532,7 +532,7 @@ Proof.
   move=> /word_uincl_truncate h/h{h} ->; eauto.
 Qed.
 
-Lemma value_uincl_defined' v1 v2 :
+Lemma value_uincl_is_defined v1 v2 :
   value_uincl v1 v2 -> is_defined v1 -> is_defined v2.
 Proof.
 case: v1 => [b | z| len t| ws w | t i] /value_uinclE //; try by move=> ->.
@@ -559,12 +559,12 @@ Lemma value_uincl_fully_defined v1 v2 :
 Proof.
 case: v1 => [b | z | len t | ws w | t i] /value_uinclE //; try by move=> ->.
 - move=> [? ->]; exact: array_uincl_init.
-move=> [? [? [-> ?]]]; exact: value_uincl_defined'.
+move=> [? [? [-> ?]]]; exact: value_uincl_is_defined.
 Qed.
 
 Lemma value_uincl_defined wdb v1 v2 :
   value_uincl v1 v2 -> wdb || is_defined v1 -> wdb || is_defined v2.
-Proof. case: wdb => //; exact: value_uincl_defined'. Qed.
+Proof. case: wdb => //; exact: value_uincl_is_defined. Qed.
 
 Lemma value_uincl_DB {wdb: enforce_defined_variables} v1 v2 :
   value_uincl v1 v2 -> DB v1 -> DB v2.
@@ -763,6 +763,94 @@ Proof.
   move=> hincl htr.
   have {}hincl := value_uincl_trans (truncate_value_uincl htr) hincl.
   by apply (value_uincl_truncate_r hincl htr).
+Qed.
+
+Lemma truncate_val_word ws w v :
+  truncate_val (cword ws) v = ok (Vword w) <-> to_word ws v = ok w.
+Proof.
+split.
+- by move=> /truncate_valI [ws' [w' [_ <- ->]]].
+by rewrite /truncate_val => /to_wordI [ws' [w' [-> /= ->]]].
+Qed.
+
+Lemma uincl_arr_is_fully_defined_array_eq
+  n1 n2 (a1 : WArray.array n1) (a2 : WArray.array n2) :
+  WArray.uincl a1 a2 ->
+  arr_is_fully_defined a1 ->
+  array_eq a1 a2.
+Proof.
+move=> [? h] /allP def; subst n2; split=> // i hi.
+rewrite -!(read_get8 (al := Aligned)).
+suff : exists w, [elaborate read a1 Aligned i U8 ] = ok w.
+- by move=> [w /[dup] /h ->].
+apply /is_okP. by rewrite WArray.is_ok_read8 hi def // in_ziota.
+Qed.
+
+Definition value_eq (v1 v2 : value) : Prop :=
+  match v1, v2 with
+  | Vbool b1, Vbool b2 => b1 == b2
+  | Vint z1, Vint z2 => z1 == z2
+  | Varr n1 a1, Varr n2 a2 => array_eq a1 a2
+  | Vword sz1 w1, Vword sz2 w2 => [&& sz1 == sz2 & w1 == zero_extend sz1 w2 ]
+  | Vundef t1 _, Vundef t2 _ => t1 == t2
+  | _, _ => false
+  end.
+
+Lemma value_eqP v1 v2 :
+  value_eq v1 v2 <-> value_uincl v1 v2 /\ value_uincl v2 v1.
+Proof.
+case: v1 => [b1 | z1 | n1 a1 | sz1 w1 | t1 ?];
+  case: v2 => [b2 | z2 | n2 a2 | sz2 w2 | t2 ?];
+  split=> [|[]] //=;
+  try (by move=> /eqP -> || by move=> -> /[!eqxx]).
+- by move=> /array_eqP.
+- move=> h1 h2; exact/array_eqP.
+- move=> /andP [] /eqP ? /eqP ?; subst sz2 w1.
+  by rewrite zero_extend_u word_uincl_refl.
+- move=> /andP [h1 /eqP <-] /andP [h2 _].
+  have ? := cmp_le_antisym h1 h2; subst sz2.
+  by rewrite !eqxx.
+by move=> /subctype_antisymm /[apply] ->.
+Qed.
+
+Lemma is_Varr_truncate_val t v v' :
+  truncate_val t v = ok v' ->
+  is_Varr v' = is_Varr v.
+Proof.
+case: v => [b | z | n a | ws w | ??] /truncate_valE //.
+1-3: by move=> [_ ->].
+by move=> [? [? [_ _ ->]]].
+Qed.
+
+Lemma is_fully_defined_truncate_val t v v' :
+  is_fully_defined v ->
+  truncate_val t v = ok v' ->
+  is_fully_defined v'.
+Proof.
+move=> + tr; rewrite /is_fully_defined (is_Varr_truncate_val tr).
+case: (is_Varr v) => [[n a]|] // _; exact: truncate_val_defined tr.
+Qed.
+
+Lemma value_uincl_fully_defined_value_eq t v1 v2 v1' :
+  is_fully_defined v1 ->
+  value_uincl v1 v2 ->
+  truncate_val t v1 = ok v1' ->
+  exists2 v2', value_eq v1' v2' & truncate_val t v2 = ok v2'.
+Proof.
+move=> def uincl tr1.
+have [v2' tr2 uincl'] := value_uincl_truncate uincl tr1.
+rewrite tr2; exists v2' => //.
+case: v1' tr1 uincl' => [b | z | n1 a1 | ws1 w1 |??] tr1.
+- by move=> /value_uinclE -> /=.
+- by move=> /value_uinclE -> /=.
+- move=> /value_uinclE [a2 ->] uincl'.
+  apply: (uincl_arr_is_fully_defined_array_eq uincl').
+  exact: is_fully_defined_truncate_val def tr1.
+- move=> uincl'.
+  have [_ [_ [? _ _]]] := truncate_valI tr1; subst t.
+  have [w2' [_ [_ [_ _ ?]]]] := truncate_val_typeE tr2; subst v2'.
+  by rewrite /= zero_extend_u (word_uincl_eq uincl') !eqxx.
+by have := is_fully_defined_truncate_val def tr1.
 Qed.
 
 Lemma mapM2_truncate_value_uincl tyin vargs1 vargs1' :

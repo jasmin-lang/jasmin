@@ -339,6 +339,14 @@ Proof.
   by case: ty' => //; eauto.
 Qed.
 
+Lemma subctype_antisymm t1 t2 :
+  subctype t1 t2 -> subctype t2 t1 -> t1 = t2.
+Proof.
+case: t1 => [||p1 | ws1]; case: t2 => [||p2 | ws2] // /subctypeE //.
+move=> [_ [[<-] h1]] /subctypeE [_ [[<-] h2]].
+by rewrite (cmp_le_antisym h1 h2).
+Qed.
+
 Lemma subctypeEl ty ty' :
   subctype ty ty' →
   match ty return Prop with

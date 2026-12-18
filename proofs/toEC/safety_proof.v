@@ -619,8 +619,8 @@ Proof using check_dest_body get_global_arr_init rE_decl_eq.
       + case: is_Odeclassify => [d|//] vs1 vs2 [<- _ _] s1 s2 e [-> ->] he.
         exists e => //.
         move: he; case: d => [ty|len] /=; t_xrbindP.
-        + by move=> _ v _ dv _ <-; exact: preRelDeclassifyP.
-        by move=> p0 _ b _ <-; exact: preRelDeclassifyP.
+        + by move=> _ v _ dv _ <-; exact: preRelDeclassify_refl.
+        by move=> p0 _ b _ <-; exact: preRelDeclassify_refl.
       + move=> s1 s2 [] ??; subst s1 s2 => vs _ vf [] <- hewc he.
         (* the arguments are defined and their types are subtypes of the
            expected ones, so they can be truncated *)

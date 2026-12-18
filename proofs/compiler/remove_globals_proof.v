@@ -149,8 +149,8 @@ Module INCL. Section INCL.
     apply (cmd_rect (Pr := Pi_r) (Pi:=Pi) (Pc:=Pc)) => //.
     + by apply wequiv_nil.
     + by move=> i c hi hc; apply wequiv_cons with (st_equal tt).
-    + by move=> >; apply wequiv_assgn_rel_eq_R with checker_equal tt.
-    + by move=> >; apply wequiv_opn_rel_eq with checker_equal tt => //.
+    + by move=> >; apply wequiv_assgn_rel_eq with checker_equal tt.
+    + by move=> >; apply wequiv_opn_rel_eq with checker_equal tt.
     + by move=> >; apply wequiv_syscall_rel_eq with checker_equal tt.
     + by move=> a ii; apply wequiv_noassert.
     + by move=> > hc1 hc2 ii; apply wequiv_if_rel_eq with checker_equal tt tt tt.

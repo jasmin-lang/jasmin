@@ -256,7 +256,7 @@ Proof using ok_p' rE_decl_eq.
     + by apply hi => //; clear -hsub; SvD.fsetdec.
     apply hc; last by clear -hsub; SvD.fsetdec.
   + move=> x tg ty e ii; rewrite !read_writeE => hsub.
-    apply (wequiv_assgn_rel_eq_R (sip:=sip)) with checker_st_eq_on X => //.
+    apply (wequiv_assgn_rel_eq (sip:=sip)) with checker_st_eq_on X => //.
     + by split => //; rewrite /read_es /= read_eE; clear -hsub; SvD.fsetdec.
     split => //; first by clear; SvD.fsetdec.
     by rewrite /read_rvs /= read_rvE; clear -hsub; SvD.fsetdec.

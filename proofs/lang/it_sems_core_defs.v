@@ -7,7 +7,7 @@ From ITree Require Import
      MonadState.
 Import Basics.Monads.
 
-From mathcomp Require Import ssreflect ssrfun ssrbool eqtype seq.
+From mathcomp Require Import ssreflect ssrfun ssrbool eqtype seq word_ssrZ.
 
 Require Import utils it_exec values.
 Import MonadNotation.
@@ -152,6 +152,19 @@ Definition declassify_val_of_value (v : value) : exec declassify_val :=
   | Vword ws w => ok (DVword w)
   | Vundef _ _ => Error ErrSemUndef
   end.
+
+Lemma value_eq_declassify_val v1 v2 :
+  value_eq v1 v2 ->
+  declassify_val_of_value v1 = declassify_val_of_value v2.
+Proof.
+case: v1 v2 => [b1 | z1 | n1 a1 | sz1 w1 | t1 ?] [b2 | z2 | n2 a2 | sz2 w2 | t2 ?] //=.
+- by move=> /eqP ->.
+- by move=> /eqP ->.
+- move=> [/eqP ? h]; subst n2.
+  rewrite (eq_mapM (f2 := fun i => read a2 Aligned i U8)) // => i.
+  rewrite in_ziota !read_get8 => hi; exact: h.
+by move=> /andP [/eqP ? /eqP ->]; subst sz2; rewrite zero_extend_u.
+Qed.
 
 Variant DeclassifyEvent : Type -> Type :=
 | Edeclassify : declassify_val -> DeclassifyEvent unit.

@@ -493,7 +493,7 @@ Proof using Hp rE_decl_eq.
     by apply: (Hc _ _ _ _ hcc); SvD.fsetdec.
   { move=> x tg ty e ii fii X c' hsub [<-].
     rewrite vars_I_assgn /vars_lval in hsub.
-    apply wequiv_assgn_rel_eq_R with checker_st_eq_on X => //.
+    apply wequiv_assgn_rel_eq with checker_st_eq_on X => //.
     all: by split; try done; rewrite /read_es /read_rvs /=; SvD.fsetdec. }
   { move=> xs tg o es ii fii X c' hsub /=.
     rewrite vars_I_opn in hsub.

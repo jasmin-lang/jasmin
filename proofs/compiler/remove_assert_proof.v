@@ -69,8 +69,8 @@ Section REMOVE_ASSERT.
     apply: (cmd_rect (Pr := Pi_r) (Pi := Pi) (Pc := Pc)) => //.
     + by apply wequiv_nil.
     + by move=> i c hi hc; rewrite -cat1s; apply wequiv_cat with st_eq.
-    + by move => >; apply wequiv_assgn_rel_eq_R with checker_ra_eq tt.
-    + by move => >; apply wequiv_opn_rel_eq with checker_ra_eq tt => //.
+    + by move => >; apply wequiv_assgn_rel_eq with checker_ra_eq tt.
+    + by move => >; apply wequiv_opn_rel_eq with checker_ra_eq tt.
     + move => >; apply wequiv_syscall_rel_eq_core with checker_ra_eq tt => //.
       by move => > <- ->; eauto.
     + by move => >; apply wequiv_assert_left.

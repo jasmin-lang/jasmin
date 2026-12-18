@@ -1956,11 +1956,6 @@ Lemma oassertP {A b a} {oa : option A} :
   b /\ oa = Some a.
 Proof. by case: b. Qed.
 
-Lemma oassertP_isSome {A b} {oa : option A} :
-  isSome (let%opt _ := oassert b in oa) ->
-  b /\ isSome oa.
-Proof. by case: b. Qed.
-
 Lemma isSomeP {A : Type} {oa : option A} : reflect (exists a, oa = Some a) oa.
 Proof. case: oa => [a|//]; constructor; last by move=> []. by exists a. Qed.
 

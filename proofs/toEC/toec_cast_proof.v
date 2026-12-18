@@ -374,12 +374,12 @@ Proof using rE_decl_eq.
         have hdef2 := cast_rel_is_fully_defined hc hx hdef.
         move: hc; rewrite /= hx => hc; rewrite hdef2 /= -hc /= hdv /=.
         eexists; first reflexivity.
-        exact: preRelDeclassifyP.
+        exact: preRelDeclassify_refl.
       move=> vs1 vs2 /(cast_rels_nth (ty := aword Uptr) (tys := [::])) hc.
       move=> s t e <-; t_xrbindP => p0 hp0 b hb <-.
       move: hc; rewrite /= hp0 => <- /=; rewrite hb /=.
       eexists; first reflexivity.
-      exact: preRelDeclassifyP.
+      exact: preRelDeclassify_refl.
     + move=> _ _ _.
       by apply/wrequiv_eq_fun/cast_rels_exec_sopn.
     move=> vs _ <-.

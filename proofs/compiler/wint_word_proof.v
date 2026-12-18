@@ -263,7 +263,7 @@ Proof using rE_decl_eq.
   + by apply wequiv_nil.
   + by move=> i c hi hc; apply wequiv_cons with (st_uincl tt).
   + by move=> x tg ty e ii; apply wequiv_assgn_rel_uincl with checker_wi2w tt.
-  + by move=> xs tg o es ii; apply wequiv_opn_rel_uincl with checker_wi2w tt => //.
+  + by move=> xs tg o es ii; apply wequiv_opn_rel_uincl with checker_wi2w tt.
   + by move=> xs o es ii; apply wequiv_syscall_rel_uincl with checker_wi2w tt.
   + by move=> >; apply wequiv_noassert.
   + by move=> e c1 c2 hc1 hc2 ii; apply wequiv_if_rel_uincl with checker_wi2w tt tt tt.
