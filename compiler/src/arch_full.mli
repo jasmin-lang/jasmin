@@ -31,6 +31,10 @@ module type Core_arch = sig
   val call_conv : (reg, regx, xreg, rflag, cond) calling_convention
   val alloc_stack_need_extra : Z.t -> bool
 
+  (* Alignment of the stack pointer that the caller of an export function
+     guarantees ([lip_export_sp_align]). *)
+  val export_sp_align : Wsize.wsize
+
   val not_saved_stack : var list
 
   val pp_asm : Format.formatter -> (reg, regx, xreg, rflag, cond, asm_op) Arch_decl.asm_prog -> unit
@@ -85,6 +89,7 @@ module type Arch = sig
   val extra_allocatable_vars : var list
   val xmm_allocatable_vars : var list
   val callee_save_vars : var list
+  val export_sp_align : Wsize.wsize
   val not_saved_stack : var list
   val rsp_var : var
   val all_registers : var list

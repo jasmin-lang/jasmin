@@ -396,13 +396,8 @@ Qed.
 
 Lemma armv8a_lloads_correct : lloads_correct armv8a_liparams.
 Proof.
-  move=> rspi to_save ofs s top vm2 /= hnin hnin2 hne hget.
-  rewrite foldM_cat /=; t_xrbindP => vm_r hf.
-  case heqt: (vtype rspi) => [|||ws] //=; t_xrbindP
-    => vm2' wsx hwsx hchk w_sp hread hset heqv.
-  subst wsx vm2.
-  move/eqP: (hchk) => ?; subst ws.
-  move/set_varP: hset => [_ _ ?]; subst vm2'.
+  move=> rspi to_save spofs s top vm2 /= hnin hnin2 hne hget.
+  rewrite /restore_sp_last foldM_cat; t_xrbindP => vm_r hf hfsp.
 
   have hsetvar : forall (vm : Vm.t) (w : word Uptr),
       set_var (wdb := true) vm vtmp2i (Vword w) = ok vm.[v_var vtmp2i <- Vword w].
@@ -410,18 +405,39 @@ Proof.
   have hconv2 : convertible (vtype (v_var vtmp2i)) (aword reg_size).
   - by vm_compute.
 
-  (* The SP-restoring tail, from any varmap holding [top] in [rspi]. *)
+  (* The SP-restoring tail, from any varmap that agrees with the restored
+     registers and holds [top] in [rspi]. *)
   have hsp : forall vmr,
+      vm_r =[\ Sv.singleton (v_var vtmp2i) ] vmr ->
       get_var (wdb := true) vmr rspi >>= to_word Uptr = ok top ->
       exists2 vm,
+        sem_fopns_args (with_vm s vmr)
+          (if spofs is Some ofs then
+             if is_save_slot_offset Uptr ofs
+             then [:: armv8a_lload Uptr vtmp2i rspi ofs; armv8a_lmove Uptr rspi vtmp2i ]
+             else ARMv8AFopn_smart_addi vtmp2i rspi ofs
+                  ++ [:: armv8a_lload Uptr vtmp2i vtmp2i 0%Z; armv8a_lmove Uptr rspi vtmp2i ]
+           else [::])
+          = ok (with_vm s vm)
+        & vm2 =[\ Sv.singleton (v_var vtmp2i) ] vm.
+  - move=> vmr heqr hget_r.
+    case: spofs hfsp => [ofs | [<-]] /=; last by exists vmr.
+    case heqt: (vtype rspi) => [|||ws] //=; t_xrbindP
+      => vm2' hchk w_sp hread hset ?; subst vm2.
+    move/eqP: (hchk) => ?; subst ws.
+    move/set_varP: hset => [_ _ ?]; subst vm2'.
+    have hsp : exists2 vm,
         sem_fopns_args (with_vm s vmr)
           (if is_save_slot_offset Uptr ofs
            then [:: armv8a_lload Uptr vtmp2i rspi ofs; armv8a_lmove Uptr rspi vtmp2i ]
            else ARMv8AFopn_smart_addi vtmp2i rspi ofs
                 ++ [:: armv8a_lload Uptr vtmp2i vtmp2i 0%Z; armv8a_lmove Uptr rspi vtmp2i ])
           = ok (with_vm s vm)
-        & vm =[\ Sv.singleton (v_var vtmp2i) ] vmr.[v_var rspi <- Vword w_sp].
-  - move=> vmr hget_r.
+        & vm =[\ Sv.singleton (v_var vtmp2i) ] vmr.[v_var rspi <- Vword w_sp];
+      last first.
+    + case: hsp => vm hsem hvm; exists vm => // z hz.
+      rewrite (hvm _ hz) !Vm.setP; case: eqP => // _.
+      exact: heqr.
     case: ifP => _.
     + (* Small offset: LDR from [rspi] directly. *)
       rewrite -cat1s sem_fopns_args_cat !sem_fopns_args_1.
@@ -473,10 +489,8 @@ Proof.
   - have [hsem1 hget1] := lloads_aux_correct armv8a_lload_correct hnin hget hf.
     rewrite -[X in sem_fopns_args _ X]/(lloads_aux armv8a_lload rspi to_save).
     rewrite hsem1 bind_ok_estate.
-    have [vm -> hvm] := hsp _ hget1.
-    exists vm => //.
-    move=> z hz.
-    by rewrite (hvm _ hz).
+    have [vm -> hvm] := hsp vm_r (fun _ _ => erefl) hget1.
+    by exists vm.
 
   (* Rebase through the scratch register. *)
   rewrite -[X in sem_fopns_args _ X]/(
@@ -537,12 +551,8 @@ Proof.
   rewrite -[X in sem_fopns_args _ X]/(lloads_aux armv8a_lload vtmp2i
       (map (fun '(x1, ofs1) => (x1, (ofs1 - ofs0)%Z)) to_save)).
   rewrite hsem1 bind_ok_estate.
-  have [vm -> hvm] := hsp _ hget_r'.
-  exists vm => //.
-  move=> z hz.
-  rewrite (hvm _ hz) !Vm.setP.
-  case: eqP => // _.
-  by apply: heqx.
+  have [vm -> hvm] := hsp _ heqx hget_r'.
+  by exists vm.
 Qed.
 
 End LLOADS.

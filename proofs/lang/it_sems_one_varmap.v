@@ -114,8 +114,14 @@ End WITH_PROG.
 Definition ra_undef_vm fd vm (tmp: Sv.t) : Vm.t :=
   kill_vars (ra_undef fd tmp) vm.
 
+(* An export function that saves the stack pointer aligns its frame itself;
+   the other functions allocate their frame by subtraction and rely on the
+   stack pointer being aligned at their entry. *)
+Definition aligns_stack (e : stk_fun_extra) : bool :=
+  is_RAnone e.(sf_return_address) && (e.(sf_save_stack) != SavedStackNone).
+
 Definition top_stack_aligned fd m : bool :=
-  is_RAnone (fd.(f_extra).(sf_return_address))
+  aligns_stack fd.(f_extra)
   || is_align (top_stack m) fd.(f_extra).(sf_align).
 
 Section SEM_C.

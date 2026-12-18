@@ -22,7 +22,8 @@ This means that there are seven *lost* (padding) bytes in the frame whose total 
 This is the worst possible case so this non-optimal padding should not be a source for concern.
 
 Alignment constraints for stack memory accesses are satisfied through three mechanisms.
-Top-level (`export`) functions enforce alignment of the stack pointer after the allocation of their frames (through a bit-level `AND` operation).
+Top-level (`export`) functions enforce alignment of the stack pointer after the allocation of their frames (through a bit-level `AND` operation), after having saved its original value.
+When the alignment that the frame needs does not exceed the one that the caller guarantees for the stack pointer (32 bits on ARMv7-M and ARMv8-M, 128 bits on ARMv8-A), there is nothing to enforce: the frame is allocated by subtracting its size (rounded to that alignment) and the stack pointer is not saved.
 When allocating the stack frame of a local function, its size is rounded so as to preserve the alignment of the stack pointer.
 The layout of each stack frame is computed assuming that the lowest address in the frame will be aligned.
 
@@ -60,8 +61,9 @@ If the value given in the annotation is too small, then compilation will fail,
 with an error message providing a good value.
 
 Note that when annotated with `callee_saved = 0`, a function may still use the
-stack (and therefore modify the stack-pointer register). In this case, the
-original value of the stack pointer will be saved in a free volatile register.
+stack (and therefore modify the stack-pointer register). In this case, if the
+stack pointer has to be saved, its original value will be saved in a free
+volatile register.
 
 ### Global strategies
 

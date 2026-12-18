@@ -121,6 +121,7 @@ Definition x86_liparams : linearization_params :=
     lip_tmp := x86_tmp;
     lip_tmp2 := vname (v_var vtmp2i);
     lip_not_saved_stack := [:: x86_tmp ];
+    lip_export_sp_align := U8;
     lip_allocate_stack_frame := x86_allocate_stack_frame;
     lip_free_stack_frame := x86_free_stack_frame;
     lip_set_up_sp_register := x86_set_up_sp_register;

@@ -110,8 +110,7 @@ module Regalloc = Regalloc (Arch)
    sizes are rounded up to the frame alignment
    ([stack_frame_allocation_size]), so raise the alignment of every function
    that actually uses the stack. Functions with no stack footprint at all
-   keep their alignment (an export function may only use SavedStackNone when
-   its alignment is U8). *)
+   keep their alignment. *)
 let enforce_sp_min_align ~stack_size ~extra_size ~max_stk align =
   if Z.equal max_stk Z.zero
      && Z.equal stack_size Z.zero
@@ -386,60 +385,69 @@ let memory_analysis pp_sr pp_err ~debug callee_saved_strategy up =
     let has_stack = has_stack fd || to_save <> [] in
 
     let rsp = V.clone Arch.rsp_var in
-    let extra =
-      (* FIXME: how to make this more generic? *)
-      let extra = List.rev to_save in
-      if has_stack && no_room_for_rsp then extra @ [rsp]
-      else extra in
-      
-    let extra_size, align, extrapos = Varalloc.extend_sao sao extra in
+    (* The layout of the frame, with or without a slot for the stack pointer. *)
+    let layout ~with_rsp =
+      let extra =
+        (* FIXME: how to make this more generic? *)
+        let extra = List.rev to_save in
+        if with_rsp then extra @ [rsp] else extra in
 
-    let align, max_stk, max_call_depth =
-      Sf.fold (fun fn (align, max_stk, max_call_depth) ->
-          let sao = get_sao fn in
-          let fn_align = sao.Stack_alloc.sao_align in
-          let align = if wsize_lt align fn_align then fn_align else align in
-          let fn_max = Conv.z_of_cz (sao.Stack_alloc.sao_max_size) in
-          let max_stk = Z.max max_stk fn_max in
-          let fn_max_call_depth = Conv.z_of_cz (sao.Stack_alloc.sao_max_call_depth) in
-          let max_call_depth = Z.max max_call_depth fn_max_call_depth in
-          align, max_stk, max_call_depth
-        ) sao.sao_calls (align, Z.zero, Z.zero) in
+      let extra_size, align, extrapos = Varalloc.extend_sao sao extra in
 
-    let align =
-      enforce_sp_min_align
-        ~stack_size:(Conv.z_of_cz csao.Stack_alloc.sao_size)
-        ~extra_size ~max_stk align
+      let align, max_stk, max_call_depth =
+        Sf.fold (fun fn (align, max_stk, max_call_depth) ->
+            let sao = get_sao fn in
+            let fn_align = sao.Stack_alloc.sao_align in
+            let align = if wsize_lt align fn_align then fn_align else align in
+            let fn_max = Conv.z_of_cz (sao.Stack_alloc.sao_max_size) in
+            let max_stk = Z.max max_stk fn_max in
+            let fn_max_call_depth = Conv.z_of_cz (sao.Stack_alloc.sao_max_call_depth) in
+            let max_call_depth = Z.max max_call_depth fn_max_call_depth in
+            align, max_stk, max_call_depth
+          ) sao.sao_calls (align, Z.zero, Z.zero) in
+
+      let align =
+        enforce_sp_min_align
+          ~stack_size:(Conv.z_of_cz csao.Stack_alloc.sao_size)
+          ~extra_size ~max_stk align
+      in
+      (* if we zeroize the stack, we may have to increase the alignment *)
+      let align =
+        match fd.f_cc, fd.f_annot.stack_zero_strategy with
+        | Export, Some (_, Some ws) ->
+            if Z.equal max_stk Z.zero
+              && Z.equal (Conv.z_of_cz csao.Stack_alloc.sao_size) Z.zero
+              && extra_size = 0
+            then
+              (* no stack to clear, we don't change the alignment *)
+              align
+            else
+              if wsize_lt align ws then ws else align
+        | _, _ -> align
+      in
+      extra_size, align, extrapos, max_stk, max_call_depth
     in
-    (* if we zeroize the stack, we may have to increase the alignment *)
-    let align =
-      match fd.f_cc, fd.f_annot.stack_zero_strategy with
-      | Export, Some (_, Some ws) ->
-          if Z.equal max_stk Z.zero
-            && Z.equal (Conv.z_of_cz csao.Stack_alloc.sao_size) Z.zero
-            && extra_size = 0
-          then
-            (* no stack to clear, we don't change the alignment *)
-            align
-          else
-            if wsize_lt align ws then ws else align
-      | _, _ -> align
+    (* When the caller guarantees the alignment that the frame needs, the
+       frame is allocated by subtraction and the stack pointer is not saved. *)
+    let no_save, (extra_size, align, extrapos, max_stk, max_call_depth) =
+      let (_, align, _, _, _) as l = layout ~with_rsp:false in
+      if has_stack && not (wsize_lt Arch.export_sp_align align) then true, l
+      else false, layout ~with_rsp:(has_stack && no_room_for_rsp)
     in
-    (* if we zeroize the stack, we ensure that the stack size of the export
-       function is a multiple of the alignment (this is what we systematically
-       do for subroutines). The difference is that, here, this is reflected
-       by increasing extra_size. *)
+    (* if we zeroize the stack or do not save the stack pointer, we ensure that
+       the stack size of the export function is a multiple of the alignment
+       (this is what we systematically do for subroutines). The difference is
+       that, here, this is reflected by increasing extra_size. *)
     let extra_size =
       let stk_size = 
         Z.add (Conv.z_of_cz csao.Stack_alloc.sao_size)
                    (Z.of_int extra_size) in
-      match fd.f_annot.stack_zero_strategy with
-      | Some _ ->
-          let round =
-              Conv.z_of_cz (Memory_model.round_ws align (Conv.cz_of_z stk_size))
-          in
-          Z.to_int (Z.sub round (Conv.z_of_cz csao.Stack_alloc.sao_size))
-      | None -> extra_size
+      if no_save || Option.is_some fd.f_annot.stack_zero_strategy then
+        let round =
+          Conv.z_of_cz (Memory_model.round_ws align (Conv.cz_of_z stk_size))
+        in
+        Z.to_int (Z.sub round (Conv.z_of_cz csao.Stack_alloc.sao_size))
+      else extra_size
     in
     (* if we zeroize the stack, we ensure that the max size is a multiple of the
        size of the clear step. We use [fd.f_annot.stack_zero_strategy] and not
@@ -468,7 +476,7 @@ let memory_analysis pp_sr pp_err ~debug callee_saved_strategy up =
     in
     let max_call_depth = Z.succ max_call_depth in
     let saved_stack = 
-      if has_stack then
+      if has_stack && not no_save then
         match no_room_for_rsp with
         | false -> Expr.SavedStackReg (Conv.cvar_of_var Arch.rip)
         | true   -> Expr.SavedStackStk (Conv.cz_of_int (List.assoc rsp extrapos))

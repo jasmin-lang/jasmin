@@ -139,6 +139,7 @@ Definition riscv_liparams : linearization_params :=
     lip_tmp  := riscv_tmp;
     lip_tmp2 := riscv_tmp2;
     lip_not_saved_stack := [:: riscv_tmp ];
+    lip_export_sp_align := U8;
     lip_allocate_stack_frame := riscv_allocate_stack_frame;
     lip_free_stack_frame := riscv_free_stack_frame;
     lip_set_up_sp_register := riscv_set_up_sp_register;

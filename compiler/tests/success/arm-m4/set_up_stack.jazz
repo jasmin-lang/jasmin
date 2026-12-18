@@ -50,7 +50,7 @@ fn onregister1(reg u32 x) -> reg u32 {
     return answer;
 }
 
-#[stackallocsize = 8]
+#[stackallocsize = 4]
 export
 fn onstack0(reg u32 x) -> reg u32 {
     reg u32 result;
@@ -72,7 +72,7 @@ fn onstack0(reg u32 x) -> reg u32 {
     return result;
 }
 
-#[stackallocsize = 40]
+#[stackallocsize = 36]
 export
 fn onstack1(reg u32 x) -> reg u32 {
     reg u32 result;

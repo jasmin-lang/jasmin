@@ -1106,7 +1106,8 @@ Lemma merge_varmaps_export_callP fn:
           match get_fundef (p_funcs p) fn with
           | Some fd =>
              ∃ (args' : seq value),
-               [/\ tvm1.[vrsp] = Vword (top_stack m)
+               [/\ top_stack_aligned fd m
+                 , tvm1.[vrsp] = Vword (top_stack m)
                  , tvm1.[vgd] = Vword global_data
                  , get_var_is (wdb := false) tvm1 (f_params fd) = ok args'
                  & values_uincl args args']
@@ -1128,11 +1129,11 @@ Lemma merge_varmaps_export_callP fn:
           | None => false
           end]).
 Proof using ok_p.
-  case => fd ok_fd Export fs t; rewrite ok_fd /= => -[] hscs hmem /= [args'] [ hrsp hvgd hargs huargs].
+  case => fd ok_fd Export fs t; rewrite ok_fd /= => -[] hscs hmem /= [args'] [ htop hrsp hvgd hargs huargs].
   rewrite /isem_exportcall.
   case: (checkP ok_p ok_fd)=> _ok_wrf.
   rewrite /check_fd; t_xrbindP => D.
-  rewrite /top_stack_aligned Export.
+  rewrite Export.
   set ID := (ID in check_c _ ID _).
   set DF := Sv.union _ D.
   set results := sv_of_list v_var (f_res fd).
@@ -1141,8 +1142,7 @@ Proof using ok_p.
   t_xrbindP => to_save_not_result ok_callee_saved ok_params.
   have /merge_varmaps_funP hsem : preF fn fn fs t.
   + rewrite /preF ok_fd; split => //.
-    exists args'; split => //.
-    by rewrite /top_stack_aligned Export.
+    by exists args'.
   rewrite ok_fd /= bind_ret_l.
   rewrite RSP_not_result Export to_save_not_result hvgd value_eqb_refl //= bind_ret_l.
   rewrite -(bind_ret_r (isem_fun p global_data fn fs)).
@@ -1169,7 +1169,8 @@ Definition ovm_pre fn fs t :=
       match get_fundef (p_funcs p) fn with
       | Some fd =>
          ∃ (args' : seq value),
-           [/\ tvm1.[vrsp] = Vword (top_stack m)
+           [/\ top_stack_aligned fd m
+             , tvm1.[vrsp] = Vword (top_stack m)
              , tvm1.[vgd] = Vword global_data
              , get_var_is (wdb := false) tvm1 (f_params fd) = ok args'
              & values_uincl args args']
