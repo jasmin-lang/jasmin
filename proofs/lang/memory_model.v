@@ -577,7 +577,7 @@ Section WITH_POINTER_DATA.
 Context {pd: PointerData}.
 
 Definition no_overflow (p: pointer) (sz: Z) : bool :=
-  (wunsigned p + sz <=? wbase Uptr)%Z.
+  (wunsigned p + sz <? wbase Uptr)%Z.
 
 Definition disjoint_zrange (p: pointer) (s: Z) (p': pointer) (s': Z) :=
   [/\ no_overflow p s,
