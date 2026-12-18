@@ -44,7 +44,7 @@ Set SsrOldRewriteGoalsOrder.  (* change Set to Unset when porting the file, then
 #[local] Existing Instance do_enforce_defined_variables.
 
 Section Section.
-Context {atoI : arch_toIdent} {syscall_state : Type} {sc_sem : syscall_sem syscall_state}
+Context {cpu : x86_cpu} {atoI : arch_toIdent} {syscall_state : Type} {sc_sem : syscall_sem syscall_state}
   {lbll: label_layout}.
 
 
@@ -142,18 +142,20 @@ Definition vm_op_align
 
 Lemma x86_lassign_correct s x ws e (w : word ws) s':
   let lcmd := x86_lassign x ws e in
+  x86_check_ws ws ->
   sem_rexpr (emem s) (evm s) e >>= to_word ws = ok w ->
   write_lexpr x (Vword w) s = ok s' ->
   sem_fopn_args lcmd s = ok s'.
 Proof.
-  move=> /=; t_xrbindP => v -> /= hv hwr.
+  move=> /= hcheck; t_xrbindP => v -> /= hv hwr.
   rewrite /exec_sopn /=.
   case: ifP => /= h.
   1: case: andP => [ [] hregx hws32 | hmov ] /=.
   all: rewrite hv /= computational_eq_refl.
   + by rewrite /x86_MOVX /size_32_64 hws32 h /= hwr.
   + by rewrite /x86_MOV /= /size_8_64 h /= hwr.
-  by rewrite /x86_VMOVDQ (wsize_nle_u64_size_128_256 h) /= hwr.
+  have havx : cpu_has CPUID_AVX by move: hcheck; rewrite /x86_check_ws h.
+  by rewrite /x86_VMOVDQ (wsize_nle_u64_size_128_256 h) /= havx /= hwr.
 Qed.
 
 Opaque x86_lassign.
@@ -187,7 +189,7 @@ Proof.
   move=> [ [? nrsp] vi1] [[tyr nr] vi2] tmp ts al sz s + /= ? hc _ _ +  _ /=; subst.
   set vrsp := {| vname := nrsp |}; set rsp := {| v_var := vrsp |}.
   set r := {| vname := nr |} => hget hne.
-  erewrite x86_lassign_correct => /=; last first.
+  erewrite x86_lassign_correct => //=; last first.
   + by rewrite /set_var /= (convertible_eval_atype hc).
   + by rewrite hget /= truncate_word_u.
   rewrite -cats1 sem_fopns_args_cat.
@@ -228,9 +230,9 @@ Qed.
 
 Lemma x86_lmove_correct : lmove_correct x86_liparams.
 Proof.
-  move=> xd xs ws w s _ htxd hget.
+  move=> xd xs ws w s hcheck htxd hget.
   rewrite /x86_liparams /lip_lmove /x86_lmove.
-  apply: x86_lassign_correct => /=.
+  apply: x86_lassign_correct => //=.
   + exact: hget.
   rewrite /set_var /=.
   by case: vtype htxd.
@@ -238,8 +240,8 @@ Qed.
 
 Lemma x86_lstore_correct : lstore_correct_aux x86_check_store_ws x86_lstore.
 Proof.
-  move=> xd xs ofs ws w wp s m _ hgetd hgets hwr.
-  apply: x86_lassign_correct => /=; first by apply hgets.
+  move=> xd xs ofs ws w wp s m hcheck hgetd hgets hwr.
+  apply: x86_lassign_correct => //=; first by apply hgets.
   move: hgetd; t_xrbindP => ? hgetd hto.
   by rewrite hgetd /= /sem_sop2 /= hto /= !truncate_word_u /= truncate_word_u /= hwr.
 Qed.
@@ -253,7 +255,7 @@ Proof. exact: (lstores_dfl_correct x86_lstore_correct x86_check_store_ws_correct
 Lemma x86_lload_correct : lload_correct_aux (lip_check_ws x86_liparams) x86_lload.
 Proof.
   move=> xd xs ofs ws top s w vm hcheck; t_xrbindP => ? hgets hto hread hset.
-  apply: x86_lassign_correct => /=.
+  apply: x86_lassign_correct => //=.
   + rewrite hgets /= /sem_sop2 /= hto /=.
     by rewrite !truncate_word_u /= truncate_word_u /= hread /= truncate_word_u.
   by rewrite hset.
@@ -518,7 +520,8 @@ Proof.
   case: args => // h [] // [] // [] // [l li] [] //=.
   rewrite /exec_sopn /=.
   t_xrbindP => vh hvh _ vl hvl <- <-{xs}.
-  t_xrbindP => _ wh hwh wl hwl <- <-{ys} /=.
+  t_xrbindP => ? hvalid <-; t_xrbindP => _ wh hwh wl hwl <- <-{ys} /=.
+  move: hvalid; rewrite andbT => hvalid.
   case: lvs => // y [] /=; t_xrbindP => // z hw ? hops hmap hlow; subst z.
   have hwr : write_lexprs [::y] [::Vword (make_vec U256 [:: wl; wh])] m = ok m' by rewrite /= hw.
   move: hmap; rewrite -hops /=; t_xrbindP => -[op oargs] hass hops'.
@@ -535,7 +538,7 @@ Proof.
   move=> /(_ (Vword (wrepr U8 1)) (wrepr U8 1) erefl (truncate_word_u _)) [v1 hev3 /= hv1] {hcd hwr hlow' hE2 hE3 hw}.
   move: hidc hyr hlr hev2 hev3 hwm.
   case: oargs => // a0 [] // a1 [] // a2 [] // a3 l hcheck /= [?] [?] hev2 hev3 /= hwm; subst a0 a1.
-  rewrite /eval_op /= /exec_instr_op /= /eval_instr_op hcheck /= hev2 hev3 /= hvh' hv1 /=.
+  rewrite /eval_op /= /exec_instr_op /= /eval_instr_op hcheck /= hvalid /= hev2 hev3 /= hvh' hv1 /=.
   move: hwm; rewrite /mem_write_vals /= /mem_write_val /= !truncate_word_u /= truncate_word_u /= => <-; do 2!f_equal.
   rewrite /x86_VINSERTI128 /winserti128 /split_vec /=; f_equal.
   congr (fun x => [::x; wh]).
@@ -561,6 +564,17 @@ Proof.
   case: xs => //.
   t_xrbindP=> vx [|//] w w' hw; rewrite /se_move_sem => -[?] ?; subst w' ys.
   case: ifP => _; by rewrite /= hw /= hwrite.
+Qed.
+
+Lemma slh_protect_large_validE ws :
+  (Uptr < ws)%CMP ->
+  slh_protect_large_valid ws =
+  [&& all cpu_has (x86_op_cpuid (VPINSR VE64)),
+      if ws == U256 then all cpu_has (x86_op_cpuid VINSERTI128) else true
+    & all cpu_has (x86_op_cpuid (VPOR ws))].
+Proof.
+  rewrite /slh_protect_large_valid /x86_extra_op_instrs /x86_ops_valid -cmp_nle_lt.
+  by move=> /negbTE ->; case: eqP => _; rewrite /= !andbT.
 Qed.
 
 Lemma assemble_extra_op op : assemble_extra_correct op.
@@ -615,8 +629,10 @@ Proof.
              id.(id_out) id.(id_tout)
              (let vf := Some false in let: vt := Some true in (::vf, vf, vf, vt, vt & (0%R: word sz)))
              (reg_msb_flag sz) (refl_equal _) hw hlo hcd id.(id_check_dest)); eauto.
-    case: xs => // ok_xs /ok_inj <-{ys} hw.
-    case: rev => [ // | [ // | d ] ds ] /ok_inj <-{ops} /=.
+    case: xs => [ ok_xs | ?? _ ]; last by t_xrbindP.
+    t_xrbindP => _ hvalid <- _ [<-] <-{ys} hw.
+    move: hvalid; rewrite /x86_ops_valid hsz64 /= andbT => hvalid.
+    move=> ?; case: rev => [ // | [ // | d ] ds ] [<-] <-{ops} /=.
     t_xrbindP => -[op' asm_args] hass <- hlo /=.
     assert (h := assemble_asm_opI hass); case: h=> hca hcd hidc -> /= {hass}.
     move: hca; rewrite /check_sopn_args /= => /and3P [].
@@ -629,11 +645,11 @@ Proof.
     rewrite !andbT /compat_imm.
     case: y ok_y => // r xr; rewrite !orbF => /eqP ? /eqP ? _; subst a1 a2.
     1-2: by move: hidc; rewrite /check_args_kinds /= andbF.
-    rewrite /eval_op /exec_instr_op /= /eval_instr_op /=.
+    rewrite /eval_op /exec_instr_op /= /eval_instr_op /= hvalid /=.
     rewrite truncate_word_le; last exact: wsize_ge_U256.
-    rewrite /x86_VPXOR hidc /= /size_128_256 wsize_ge_U256.
-    have -> /= : (U128 ≤ sz)%CMP by case: (sz) hsz64.
-    rewrite wxor_xx; set id := instr_desc_op (VPXOR sz).
+    have h128 : (U128 ≤ sz)%CMP by case: (sz) hsz64.
+    rewrite /x86_VPXOR hidc /= /size_128_256 ?wsize_ge_U256 ?h128 /=.
+    rewrite /x86_VPXOR wxor_xx; set id := instr_desc_op (VPXOR sz).
     by have [s' -> /= ?] := (@compile_lvals _ _ _ _ _ _ _ _ _ _ _
                rip ii m lvs m' s [:: a0; XReg r; XReg r]
                id.(id_out) id.(id_tout)
@@ -676,13 +692,14 @@ Proof.
   + move=> sz. rewrite /exec_sopn /=.
     case lvs => // -[] // hi [] // [] // lo [] //.
     t_xrbindP => hargs _ hsz32_64 <- whilo hwhilo <- /=.
+    move: hsz32_64; rewrite andbT => hsz32_64.
     t_xrbindP => _ _ /set_varP [hdb1 htr1 ->] <- _ _ /set_varP [hdb2 htr2 ->] <- <- _ hne <- <- /=.
     t_xrbindP => -[op' asm_args] hass <- hlow /=.
     assert (h1 := assemble_asm_opI hass); case: h1 => hca hcd hidc -> /= {hass}.
     have hex: exec_sopn (Oasm (BaseOp (None, MULX_lo_hi sz))) xs = ok [:: Vword whilo.2; Vword whilo.1].
-    + rewrite /exec_sopn /= computational_eq_refl.
+    + rewrite /exec_sopn /= hsz32_64 /= computational_eq_refl.
       case: (xs) hwhilo => // v1; t_xrbindP => -[] // v2; t_xrbindP => -[] // w1 -> w2 ->.
-      by rewrite /x86_MULX /x86_MULX_lo_hi hsz32_64 /= => -[<-].
+      by rewrite /x86_MULX /x86_MULX_lo_hi /= => -[<-].
     have hw' :
        write_lexprs [:: LLvar lo; LLvar hi] [:: Vword whilo.2; Vword whilo.1] m =
        ok (with_vm m ((evm m).[lo <- Vword whilo.2]).[hi <- Vword whilo.1]).
@@ -697,14 +714,15 @@ Proof.
   + move=> sz. rewrite /exec_sopn /=.
     case lvs => // -[] // hi [] //.
     t_xrbindP => hargs _ hval <- whi hwhi <- /=.
+    move: hval; rewrite andbT => hval.
     t_xrbindP => _ _ /set_varP [hdb1 htr1 ->] <- <- _ <- <- /=.
     t_xrbindP => -[op' asm_args] hass <- hlow /=.
     assert (h1 := assemble_asm_opI hass); case: h1 => hca hcd hidc -> /= {hass}.
     case: xs hargs hwhi => // v1; t_xrbindP => -[] // v2; t_xrbindP => -[] // hargs w1 hv1 w2 hv2.
     rewrite /x86_MULX_hi; t_xrbindP => hwhi; pose wlo := (wumul w1 w2).2.
     have hex: exec_sopn (Oasm (BaseOp (None, MULX_lo_hi sz))) [:: v1; v2] = ok [:: Vword wlo; Vword whi].
-    + by rewrite /exec_sopn /= computational_eq_refl
-        hval hv1 hv2 /= /x86_MULX_lo_hi /= -hwhi /wlo /wmulhu /wumul /=.
+    + by rewrite /exec_sopn /= hval /= computational_eq_refl
+        hv1 hv2 /= /x86_MULX_lo_hi /= -hwhi /wlo /wmulhu /wumul /=.
     have hw' :
        write_lexprs [:: LLvar hi; LLvar hi] [:: Vword wlo; Vword whi] m =
        ok (with_vm m ((evm m).[hi <- Vword wlo]).[hi <- Vword whi]).
@@ -788,6 +806,7 @@ Opaque cat.
   case: lvs => // -[] // [aux iaux] [] // y [] // hws.
   case: args hes => // ew [] // emsf [] // hes1.
   t_xrbindP; rewrite negb_or => /andP [] haux1 haux2 hops /[dup] + hmap hlo.
+  move: hval => /andP [_]; rewrite slh_protect_large_validE // /= => /and3P [hpinsr hins hpor].
 Transparent cat.
   rewrite -hops /=; t_xrbindP => -[op1 oargs1] hass1 z0 z1 _ z2.
   rewrite mapM_cat /=; t_xrbindP => _ _ _ -[op2 oargs2] hass2 _ _ _ _ {z0 z1 z2}.
@@ -825,7 +844,7 @@ Opaque cat.
     + by rewrite /get_var /vm0 Vm.setP_eq /=.
     have -> /= : sem_rexpr (emem m) vm0 emsf = ok vmsf.
     + by rewrite -hemsf; apply: free_vars_rP.
-    rewrite /exec_sopn /= hmsf /= !truncate_word_le // /= /x86_VPINSR /=.
+    rewrite /exec_sopn /= ?hpinsr /= hmsf /= !truncate_word_le // /= /x86_VPINSR /=.
     have -> : wand (wrepr U8 0) (x86_nelem_mask U64 U128) = wrepr U8 0.
     + by apply/wunsigned_inj/(wand_modulo _ 1).
     have -> /=: get_var vm1 (to_var xr) = ok (Vword v1).
@@ -834,7 +853,7 @@ Opaque cat.
     + rewrite -hemsf; apply: free_vars_rP.
       apply/(eq_onT (vm2:= vm0)) => //.
       by apply/eq_onS/(set_var_disjoint_eq_on (x:= to_var xr) (v:= Vword v1)).
-    rewrite /exec_sopn /= hmsf /= !truncate_word_u /= /x86_VPINSR /=.
+    rewrite /exec_sopn /= ?hpinsr /= hmsf /= !truncate_word_u /= /x86_VPINSR /=.
     have -> : wand (wrepr U8 1) (x86_nelem_mask U64 U128) = wrepr U8 1.
     + by apply/wunsigned_inj/(wand_modulo _ 1).
     rewrite /m2 /= /vm2 /v2 /with_vm /=.
@@ -862,7 +881,8 @@ Opaque cat.
     apply: (@assemble_extra_concat128 rip ii [:: LLvar aux] [:: Rexpr (Fvar aux); Rexpr (Fvar aux)]
             m2 [:: Vword v2; Vword v2] [:: Vword (wpbroadcast U256 wmsf)] m3 s2 _ ops2') hmap2 hlo2 => //=.
     + by rewrite /get_var /vm2 Vm.setP_eq.
-    rewrite /exec_sopn /= truncate_word_u /=; do 3!f_equal.
+    move: hins; rewrite eqxx /= => hins.
+    rewrite /exec_sopn /= hins /= truncate_word_u /=; do 3!f_equal.
     rewrite /v2 /wpbroadcast /=.
     exact: make_vec_4x64.
 Transparent cat.
@@ -884,8 +904,8 @@ Transparent cat.
       + by apply(set_var_disjoint_eq_on (x:= to_var xr) (v:= Vword v1)).
       + by apply(set_var_disjoint_eq_on (x:= to_var xr) (v:= Vword v2)).
       apply/(set_var_disjoint_eq_on (x:= to_var xr) (v:= Vword v3)) => //.
-    by rewrite /exec_sopn /= truncate_word_u hw /= !computational_eq_refl
-      /x86_VPOR /size_128_256 Hws' /= (wsize_ge_U256 ws) /=.
+    by rewrite /exec_sopn /= ?hpor /= truncate_word_u hw /= !computational_eq_refl
+      /x86_VPOR /size_128_256 ?Hws' /= ?(wsize_ge_U256 ws) /=.
   exists s' => //; apply: lom_eqv_ext hlo4 => z /=.
   rewrite /vm4; case: (to_var yr =P z) => [ | /eqP] ?;first by subst z; rewrite !Vm.setP_eq.
   rewrite Vm.setP_neq // Vm.setP_neq // /vm3 /m2 /vm2 /m1 /vm1 /m0 /vm0 /vm1' /=.
@@ -933,7 +953,8 @@ Proof.
   move=> s s' gd lvs slho es args res lvs' op' es'.
   case: slho => [||| ws ||] //=;
     last (case: (boolP (_ <= _)%CMP) => hws;
-            first case: (boolP (is_mmx_protect _ _)) => hmmx);
+            [ case: (boolP (is_mmx_protect _ _)) => hmmx
+            | case hvalid: (slh_protect_large_valid _); last by [] ]);
     move=> [???] hargs; subst lvs' op' es';
     rewrite /sem_sopn /exec_sopn /= => ->;
     move: args hargs; destruct_opn_args=> /=.
@@ -953,7 +974,7 @@ Proof.
   move=> [v [] ? hv]; subst v; rewrite hv.
   move=> _ ? -> _ [<-] [<-] <- /=.
   move/to_wordI: hv => [sz [w] [? /truncate_wordP [hle hze]]]; subst=> /=.
-  by rewrite /se_protect_large_sem -cmp_nle_lt hws /= wpbroadcast0 worC wor0.
+  by rewrite /se_protect_large_sem -cmp_nle_lt hws hvalid /= wpbroadcast0 worC wor0.
 Qed.
 
 Definition x86_hshparams : h_sh_params (ap_shp x86_params) :=

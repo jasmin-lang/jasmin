@@ -1599,22 +1599,19 @@ fail/slh/armv8a/protect_16.jazz:
 
 "fail/slh/armv8a/protect_16.jazz", line 9 (4-28):
 compilation error in function foo:
-speculative execution lowering: The architecture does not provides protection for selective speculative load hardening
-                                Did you run the speculative constant time checker first?
+speculative execution lowering: the architecture has no instruction for this operator with these arguments
 
 fail/slh/armv8a/protect_8.jazz:
 
 "fail/slh/armv8a/protect_8.jazz", line 9 (4-27):
 compilation error in function foo:
-speculative execution lowering: The architecture does not provides protection for selective speculative load hardening
-                                Did you run the speculative constant time checker first?
+speculative execution lowering: the architecture has no instruction for this operator with these arguments
 
 fail/slh/armv8a/protect_memory.jazz:
 
 "fail/slh/armv8a/protect_memory.jazz", line 15 (4-31):
 compilation error in function foo:
-speculative execution lowering: The architecture does not provides protection for selective speculative load hardening
-                                Did you run the speculative constant time checker first?
+speculative execution lowering: the architecture has no instruction for this operator with these arguments
 
 fail/slh/x86-64/assign_kills_msf.jazz:
 

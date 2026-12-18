@@ -1664,6 +1664,27 @@ let tt_prim asmOp id =
        Tt_arm_m4.tt_prim err asmOp.Sopn.prim_string name sz
   in c
 
+(* An intrinsic that the processor does not have is rejected. *)
+let tt_available_prim (arch_info : 'asm P.arch_info) id =
+  let p = tt_prim arch_info.asmOp id in
+  let unavailable why =
+    rs_tyerror ~loc:(L.loc id)
+      (string_error "the intrinsic %s is not available on this processor: %s"
+         (L.unloc id) why)
+  in
+  match p with
+  | Sopn.Oasm o -> begin
+      match arch_info.unavailable_op o with
+      | None -> p
+      | Some why -> unavailable why
+    end
+  | Sopn.Oslh o -> begin
+      match arch_info.unavailable_slh_op o with
+      | None -> p
+      | Some why -> unavailable why
+    end
+  | _ -> p
+
 let prim_of_op exn loc o =
   (* TODO: use context typing information when the operator is not annotated *)
   let bits_of_swsize : S.castop -> int option =
@@ -2112,7 +2133,7 @@ let rec tt_instr arch_info (env : 'asm Env.env) ((pannot,pi) : S.pinstr) : 'asm 
       [mk_i (P.Copn([], AT_keep, op, es))]
 
   | ls, `Raw, { pl_desc = PEPrim (f, args) }, None ->
-      let p = tt_prim arch_info.asmOp f in
+      let p = tt_available_prim arch_info f in
       let tlvs, tes, arguments = prim_sig arch_info.asmOp p in
       let lvs, einstr = tt_lvalues arch_info env_lhs (L.loc pi) ls (Some arguments) tlvs in
       let es  = tt_exprs_cast arch_info.pd env_rhs (L.loc pi) args tes in
@@ -2126,7 +2147,7 @@ let rec tt_instr arch_info (env : 'asm Env.env) ((pannot,pi) : S.pinstr) : 'asm 
         | (ws, `Word _) -> ws
         | (_ws, `WInt _) -> rs_tyerror ~loc (string_error "invalid cast for asm operator")
         in
-      let p = tt_prim arch_info.asmOp f in
+      let p = tt_available_prim arch_info f in
       let id = Sopn.asm_op_instr arch_info.asmOp p in
       let p = cast_opn arch_info ~loc:(L.loc pi) id ws p in
       let tlvs, tes, arguments = prim_sig arch_info.asmOp p in

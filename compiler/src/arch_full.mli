@@ -56,6 +56,17 @@ module type Core_arch = sig
   val is_ct_asm_op : asm_op -> bool
   val is_ct_asm_extra : extra_op -> bool
 
+  (* Why the processor does not have the instruction, if it does not *)
+  val unavailable_asm_op : asm_op -> string option
+
+  (* Why the processor does not have the instructions the extra operator is
+     compiled to, if it does not *)
+  val unavailable_extra_op : extra_op -> string option
+
+  (* Why the processor does not have the instructions the SLH operator is
+     compiled to, if it does not *)
+  val unavailable_slh_op : Slh_ops.slh_op -> string option
+
   val internal_call_conv : (reg, regx, xreg, rflag, cond) internal_calling_convention
 end
 

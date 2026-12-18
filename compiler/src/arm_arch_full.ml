@@ -40,6 +40,12 @@ module Arm_core (C : Arm_core_sig) = struct
   (* All of the extra ops compile into CT instructions (no DIV). *)
   let is_ct_asm_extra (_o : extra_op) = true
 
+  let unavailable_asm_op _ = None
+
+  let unavailable_extra_op _ = None
+
+  let unavailable_slh_op _ = None
+
 end
 
 module Arm (Lowering_params : Arm_input) : Arch_full.Core_arch

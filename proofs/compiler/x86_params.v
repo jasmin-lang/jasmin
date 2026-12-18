@@ -24,7 +24,7 @@ Require Import
   x86_stack_zeroization.
 
 Section Section.
-Context {atoI : arch_toIdent}.
+Context {cpu : x86_cpu} {atoI : arch_toIdent}.
 
 (* Used to set up stack. *)
 Definition x86_op_align (x : var_i) (ws : wsize) (al : wsize) : fopn_args :=
@@ -105,8 +105,9 @@ Definition x86_set_up_sp_register
 Definition x86_lmove ws (xd xs: var_i) :=
   x86_lassign (LLvar xd) ws (Rexpr (Fvar xs)).
 
-Definition x86_check_ws (_: wsize) := true.
-Definition x86_check_store_ws (_: wsize) := true.
+(* The moves of vector sizes are VMOVDQU. *)
+Definition x86_check_ws (ws: wsize) := (ws <= U64)%CMP || cpu_has CPUID_AVX.
+Definition x86_check_store_ws (ws: wsize) := x86_check_ws ws.
 
 Definition x86_lstore (ws: wsize) (xd : var_i) (ofs : Z) (xs :  var_i) :=
   x86_lassign (Store Aligned ws (faddv Uptr xd (fconst Uptr ofs))) ws (Rexpr (Fvar xs)).
@@ -175,7 +176,11 @@ Definition x86_sh_lower
       then if is_mmx_protect ws lvs then (Extra, [::]) else (Normal, lflags)
       else (Normal, [:: Lnone dummy_var_info (aword ws) ])
     in
-    Some (extra ++ lvs, O (Ox86SLHprotect rk ws), es)
+    (* The protection of a vector is not lowered when the processor does not
+       have its instructions. *)
+    if (ws <= U64)%CMP || slh_protect_large_valid ws then
+      Some (extra ++ lvs, O (Ox86SLHprotect rk ws), es)
+    else None
 
   | SLHprotect_ptr _ _ | SLHprotect_ptr_fail _ _ => None (* Taken into account by stack alloc *)
   end.

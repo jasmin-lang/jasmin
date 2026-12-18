@@ -53,3 +53,34 @@ export fn bsr(reg u64 x) -> reg u16 {
 
   return r;
 }
+
+export fn bsf(reg u64 x) -> reg u16 {
+  // Enforce safety
+  x |= 1;
+
+  stack u64[1] s;
+  s[0] = x;
+
+  reg u64 a;
+  reg u32 b;
+  reg u16 c;
+
+  reg u16 r = 0;
+
+  ?{}, a = #BSF_64(x);
+  r ^= a;
+  ?{}, a = #BSF_64(s[0]);
+  r ^= a;
+
+  ?{}, b = #BSF_32(x);
+  r ^= b;
+  ?{}, b = #BSF_32(s[:u32 0]);
+  r ^= b;
+
+  ?{}, c = #BSF_16(x);
+  r ^= c;
+  ?{}, c = #BSF_16(s[:u16 0]);
+  r ^= c;
+
+  return r;
+}

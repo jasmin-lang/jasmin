@@ -53,7 +53,7 @@ Section STACK_ZEROIZATION.
 
 Context {vinfo : one_varmap.veneer_info}.
 
-Context {atoI : arch_toIdent} {syscall_state : Type} {sc_sem : syscall_sem syscall_state}.
+Context {cpu : x86_cpu} {atoI : arch_toIdent} {syscall_state : Type} {sc_sem : syscall_sem syscall_state}.
 Context {call_conv : calling_convention}.
 Context {lbll: label_layout}.
 
@@ -418,6 +418,8 @@ End SMALL.
 Section LARGE.
 
 Context (hlarge : ~ (ws <= U64)%CMP).
+Context (havx : cpu_has CPUID_AVX).
+Context (hxor : all cpu_has (x86_op_cpuid (VPXOR ws))).
 (* We introduce [cmd] to deal with Loop and LoopSCT at the same time. *)
 Context (cmd : seq linstr).
 Context (hbody : is_linear_of lp fn (lc ++ loop_large_cmd rspn lbl ws_align ws stk_max ++ cmd)).
@@ -432,7 +434,7 @@ Lemma loop_large_bodyP s1 s2 n :
                 (of_estate s3 fn (size lc + 8)),
         s3.(evm).[zfi] = Vbool (ZF_of_word (wrepr U64 n - wrepr U64 (wsize_size ws)))
       & state_rel_loop_large loop_large_vars s1 s3 (n - wsize_size ws) top].
-Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge hbody rsp_nin.
+Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge havx hbody rsp_nin.
   move=> hsr hlt.
   have hn: (0 < wsize_size ws <= n)%Z.
   + split=> //.
@@ -468,6 +470,7 @@ Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge hbody rsp_nin.
     rewrite [get_var _ vlri]/get_var hsr.(srll_vlr) /=.
     rewrite /exec_sopn /= truncate_word_u /= computational_eq_refl /x86_VMOVDQ.
     rewrite wsize_nle_u64_size_128_256 /=; last by apply /negbTE /negP.
+    rewrite havx /=.
     rewrite get_var_eq //=.
     rewrite get_var_neq;
       last by move=> h; apply /rsp_nin /sv_of_listP;
@@ -536,7 +539,7 @@ Lemma loop_large_loopP s1 s2 n :
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size lc + 6))
                 (of_estate s3 fn (size lc + 9))
       & state_rel_loop_large loop_large_vars s1 s3 0 top].
-Proof using lt_0_stk_max halign le_ws_ws_align hstack hlabel hlarge hbody rsp_nin.
+Proof using lt_0_stk_max halign le_ws_ws_align hstack hlabel hlarge havx hbody rsp_nin.
   move=> hsr hlt.
   have [k hn]: (exists k, n = Z.of_nat k * wsize_size ws)%Z.
   + have := hsr.(sr_aligned).
@@ -592,7 +595,7 @@ Lemma loop_large_initP (s1 : estate) :
   exists s2,
     lsem_n lp (endpc lp fn) (of_estate s1 fn (size lc)) (of_estate s2 fn (size lc + 6)) /\
     state_rel_loop_large loop_large_vars s1 s2 stk_max top.
-Proof using lt_0_stk_max halign hlarge hbody rsp_nin.
+Proof using lt_0_stk_max halign hlarge hxor hbody rsp_nin.
 Local Opaque wsize_size.
   move=> hvalid hrsp.
   eexists (Estate _ _ _); split.
@@ -606,7 +609,8 @@ Local Opaque wsize_size.
       have -> /=: exec_sopn (Oasm (ExtOp (Oset0 ws))) [::] = ok [:: @Vword ws 0].
       + rewrite /exec_sopn /=.
         rewrite /Oset0_instr.
-        by move /negP/negPf : hlarge => -> /=.
+        have /= hxor' := hxor.
+        by move /negP/negPf : hlarge => -> /=; rewrite hxor'.
       by rewrite /of_estate /= /lnext_pc /= -addnS.
     apply: (lsem_n_eval_lin (n:=2) hbody) => //=.
     * rewrite /eval_instr /=.
@@ -696,7 +700,7 @@ Lemma loop_largeP (s1 : estate) :
       (of_estate s1 fn (size lc))
       (of_estate s2 fn (size lc + size (loop_large_cmd rspn lbl ws_align ws stk_max))) /\
     state_rel_loop_large loop_large_vars s1 s2 0 ptr.
-Proof using lt_0_stk_max halign le_ws_ws_align hstack hlabel hlarge hbody rsp_nin.
+Proof using lt_0_stk_max halign le_ws_ws_align hstack hlabel hlarge havx hxor hbody rsp_nin.
   move=> hvalid hrsp.
   have [s2 [hsem2 hsr2]] := loop_large_initP hvalid hrsp.
   have [s3 [hsem3 hsr3]] := loop_large_loopP hsr2 lt_0_stk_max.
@@ -709,6 +713,8 @@ Qed.
 End LARGE.
 
 Lemma loopP (s1 : estate) cmd vars cmd' :
+  ((ws <= U64)%CMP ||
+   all cpu_has (x86_op_cpuid (VPXOR ws) ++ x86_op_cpuid (VMOVDQU ws))) ->
   x86_stack_zero_loop rspn lbl ws_align ws stk_max = (cmd, vars) ->
   is_linear_of lp fn (lc ++ cmd ++ cmd') ->
   ~ Sv.In rspi vars ->
@@ -721,9 +727,12 @@ Lemma loopP (s1 : estate) cmd vars cmd' :
     state_rel_loop_small vars s1 s2 0 ptr.
 Proof using lt_0_stk_max halign le_ws_ws_align hstack hlabel.
   rewrite /x86_stack_zero_loop.
-  case: ifPn => [hsmall|/negP hlarge] [<- <-] hbody rsp_nin hvalid hrsp.
+  move=> havx; case: ifPn => [hsmall|/negP hlarge] [<- <-] hbody rsp_nin hvalid hrsp.
   + exact: (loop_smallP hsmall hbody rsp_nin hvalid hrsp).
-  have [s2 [hsem hsr]] := loop_largeP hlarge hbody rsp_nin hvalid hrsp.
+  have /andP [hxor] : all cpu_has (x86_op_cpuid (VPXOR ws)) && all cpu_has (x86_op_cpuid (VMOVDQU ws)).
+  + by rewrite -all_cat; case/orP: havx => // /hlarge.
+  move=> /= /andP [{}havx _].
+  have [s2 [hsem hsr]] := loop_largeP hlarge havx hxor hbody rsp_nin hvalid hrsp.
   exists s2; split=> //.
   by case: hsr.
 Qed.
@@ -972,6 +981,8 @@ End SMALL.
 Section LARGE.
 
 Context (hlarge : ~ (ws <= U64)%CMP).
+Context (havx : cpu_has CPUID_AVX).
+Context (hxor : all cpu_has (x86_op_cpuid (VPXOR ws))).
 Context (hbody : is_linear_of lp fn (lc ++ unrolled_large_cmd rspn ws_align ws stk_max)).
 Context (rsp_nin : ~ Sv.In rspi unrolled_large_vars).
 
@@ -982,7 +993,7 @@ Lemma unrolled_large_bodyP s1 s2 n :
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size lc + 4 + n))
                 (of_estate s3 fn (size lc + 4 + n.+1))
       & state_rel_unrolled_large unrolled_large_vars s1 s3 (stk_max - Z.of_nat n.+1 * wsize_size ws) top].
-Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge hbody.
+Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge havx hbody.
 Local Opaque wsize_size Z.of_nat.
   move=> hsr hlt.
   have hlt': (0 < Z.of_nat n.+1 * wsize_size ws <= stk_max)%Z.
@@ -1030,6 +1041,7 @@ Local Opaque wsize_size Z.of_nat.
     rewrite [get_var _ vlri]/get_var hsr.(srul_vlr) /=.
     rewrite /exec_sopn /= (@truncate_word_u ws) /= computational_eq_refl /x86_VMOVDQ.
     rewrite wsize_nle_u64_size_128_256 /=; last by apply /negbTE /negP.
+    rewrite havx /=.
     rewrite /get_var /= hsr.(sr_rsp) /sem_sop2 /= !truncate_word_u /= truncate_word_u /=.
     rewrite hm' /=.
     by rewrite /of_estate /= /lnext_pc /= -addnS.
@@ -1077,7 +1089,7 @@ Lemma unrolled_large_loopP s1 s2 :
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size lc + 4))
                 (of_estate s3 fn (size lc + 4 + Z.to_nat (stk_max / wsize_size ws)))
       & state_rel_unrolled_large unrolled_large_vars s1 s3 0 top].
-Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge hbody.
+Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge havx hbody.
   move=> hsr.
   have [k [hmax hbound]]:
     exists k, (stk_max = Z.of_nat k * wsize_size ws)%Z
@@ -1110,7 +1122,7 @@ Lemma unrolled_large_initP (s1 : estate) :
   exists s2,
     lsem_n lp (endpc lp fn) (of_estate s1 fn (size lc)) (of_estate s2 fn (size lc + 4)) /\
     state_rel_unrolled_large unrolled_large_vars s1 s2 stk_max top.
-Proof using lt_0_stk_max halign hlarge hbody rsp_nin.
+Proof using lt_0_stk_max halign hlarge hxor hbody rsp_nin.
 Local Opaque wsize_size.
   move=> hvalid hrsp.
   eexists (Estate _ _ _); split.
@@ -1124,7 +1136,8 @@ Local Opaque wsize_size.
       have -> /=: exec_sopn (Oasm (ExtOp (Oset0 ws))) [::] = ok [:: @Vword ws 0].
       + rewrite /exec_sopn /=.
         rewrite /Oset0_instr.
-        by move /negP/negPf : hlarge => -> /=.
+        have /= hxor' := hxor.
+        by move /negP/negPf : hlarge => -> /=; rewrite hxor'.
       by rewrite /of_estate /= /lnext_pc /= -addnS.
     apply: (lsem_n_eval_lin (n:=2) hbody) => //=.
     * rewrite /eval_instr /=.
@@ -1204,7 +1217,7 @@ Lemma unrolled_largeP (s1 : estate) :
       (of_estate s1 fn (size lc))
       (of_estate s2 fn (size lc + size (unrolled_large_cmd rspn ws_align ws stk_max))) /\
     state_rel_unrolled_large unrolled_large_vars s1 s2 0 ptr.
-Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge hbody rsp_nin.
+Proof using lt_0_stk_max halign le_ws_ws_align hstack hlarge havx hxor hbody rsp_nin.
   move=> hvalid hrsp.
   have [s2 [hsem2 hsr2]] := unrolled_large_initP hvalid hrsp.
   have [s3 [hsem3 hsr3]] := unrolled_large_loopP hsr2.
@@ -1217,6 +1230,8 @@ Qed.
 End LARGE.
 
 Lemma unrolledP (s1 : estate) cmd vars :
+  ((ws <= U64)%CMP ||
+   all cpu_has (x86_op_cpuid (VPXOR ws) ++ x86_op_cpuid (VMOVDQU ws))) ->
   x86_stack_zero_unrolled rspn ws_align ws stk_max = (cmd, vars) ->
   is_linear_of lp fn (lc ++ cmd) ->
   ~ Sv.In rspi vars ->
@@ -1229,9 +1244,12 @@ Lemma unrolledP (s1 : estate) cmd vars :
     state_rel_unrolled_small vars s1 s2 0 ptr.
 Proof using lt_0_stk_max halign le_ws_ws_align hstack.
   rewrite /x86_stack_zero_unrolled.
-  case: ifPn => [hsmall|/negP hlarge] [<- <-] hbody rsp_nin hvalid hrsp.
+  move=> havx; case: ifPn => [hsmall|/negP hlarge] [<- <-] hbody rsp_nin hvalid hrsp.
   + exact: (unrolled_smallP hsmall hbody rsp_nin hvalid hrsp).
-  have [s2 [hsem hsr]] := unrolled_largeP hlarge hbody rsp_nin hvalid hrsp.
+  have /andP [hxor] : all cpu_has (x86_op_cpuid (VPXOR ws)) && all cpu_has (x86_op_cpuid (VMOVDQU ws)).
+  + by rewrite -all_cat; case/orP: havx => // /hlarge.
+  move=> /= /andP [{}havx _].
+  have [s2 [hsem hsr]] := unrolled_largeP hlarge havx hxor hbody rsp_nin hvalid hrsp.
   exists s2; split=> //.
   by case: hsr.
 Qed.
@@ -1244,7 +1262,7 @@ Lemma x86_stack_zero_cmd_no_ext_lbl szs rspn lbl ws_align ws stk_max cmd vars :
   x86_stack_zero_cmd szs rspn lbl ws_align ws stk_max = ok (cmd, vars) ->
   label_in_lcmd cmd = [::].
 Proof.
-  rewrite /x86_stack_zero_cmd.
+  rewrite /x86_stack_zero_cmd; case: (_ || _) => //=.
   case: szs.
   + rewrite /x86_stack_zero_loop.
     by case: ifPn => _ [<- _].
@@ -1265,12 +1283,12 @@ Proof.
       lsem_n lp (endpc lp fn) ls (of_estate s2 fn (size lc + size cmd))
       /\ state_rel_unrolled_small
           rspn ws_align ws stk_max ptr vars (to_estate ls) s2 0 ptr].
-  + move: hcmd; rewrite /x86_stack_zero_cmd.
+  + move: hcmd; rewrite /x86_stack_zero_cmd; case havx: (_ || _) => //=.
     case: szs.
     + move=> [hcmd].
       rewrite -(cats0 cmd) in hbody.
       have [s2 [hsem hsr]] :=
-        loopP lt_0_stk_max halign le_ws_ws_align hstack hlabel hcmd
+        loopP lt_0_stk_max halign le_ws_ws_align hstack hlabel havx hcmd
           hbody rsp_nin (s1 := to_estate _) hvalid hrsp.
       exists s2; split=> //.
       + by move: hsem; rewrite -hfn -hpc of_estate_to_estate.
@@ -1280,7 +1298,7 @@ Proof.
       case hcmd: (x86_stack_zero_loop rspn lbl ws_align ws stk_max)
         => [cmd' vars'] [??]; subst cmd vars.
       have [s2 [hsem hsr]] :=
-        loopP lt_0_stk_max halign le_ws_ws_align hstack hlabel hcmd
+        loopP lt_0_stk_max halign le_ws_ws_align hstack hlabel havx hcmd
           hbody rsp_nin (s1 := to_estate _) hvalid hrsp.
       exists s2; split; last by case: hsr.
       rewrite -{2}hfn -{1}hpc of_estate_to_estate in hsem.
@@ -1291,7 +1309,7 @@ Proof.
       by rewrite !size_cat /= addnA addnS.
     move=> [hcmd].
     have :=
-      unrolledP lt_0_stk_max halign le_ws_ws_align hstack hcmd
+      unrolledP lt_0_stk_max halign le_ws_ws_align hstack havx hcmd
         hbody rsp_nin (s1 := to_estate _) hvalid hrsp.
     by rewrite -{2}hfn -{1}hpc of_estate_to_estate.
 

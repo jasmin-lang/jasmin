@@ -39,6 +39,12 @@ module Riscv_core = struct
      SWAP into xor, add_large_imm into lui/addi/add. *)
   let is_ct_asm_extra (_o : extra_op) = true
 
+  let unavailable_asm_op _ = None
+
+  let unavailable_extra_op _ = None
+
+  let unavailable_slh_op _ = None
+
 end
 
 module Riscv (Lowering_params : Riscv_input) : Arch_full.Core_arch

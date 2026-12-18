@@ -1708,6 +1708,10 @@ op BSR_XX (w: t) =
   (undefined_flag, undefined_flag, undefined_flag, undefined_flag, false,
    of_int (size - 1 - lzcnt (rev (w2bits w)))).
 
+op BSF_XX (w: t) =
+  (undefined_flag, undefined_flag, undefined_flag, undefined_flag, false,
+   of_int (lzcnt (w2bits w))).
+
 lemma DEC_XX_counter n (c:t) :
   c <> zero =>
   (n - to_uint c + 1 = n - to_uint (DEC_XX c).`5 /\

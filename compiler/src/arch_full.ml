@@ -60,6 +60,17 @@ module type Core_arch = sig
   val is_ct_asm_op : asm_op -> bool
   val is_ct_asm_extra : extra_op -> bool
 
+  (* Why the processor does not have the instruction, if it does not *)
+  val unavailable_asm_op : asm_op -> string option
+
+  (* Why the processor does not have the instructions the extra operator is
+     compiled to, if it does not *)
+  val unavailable_extra_op : extra_op -> string option
+
+  (* Why the processor does not have the instructions the SLH operator is
+     compiled to, if it does not *)
+  val unavailable_slh_op : Slh_ops.slh_op -> string option
+
   val internal_call_conv : (reg, regx, xreg, rflag, cond) internal_calling_convention
 end
 
@@ -246,6 +257,16 @@ module Arch_from_Core_arch (A : Core_arch) :
       pd = reg_size;
       asmOp = asmOp_sopn;
       zero_extend_op;
+      unavailable_op =
+        (function
+        | Arch_extra.BaseOp (_, o) -> unavailable_asm_op o
+        | Arch_extra.ExtOp e as o ->
+            if (asmOp.asm_op_instr o).i_valid then None
+            else
+              Some
+                (Stdlib.Option.value (unavailable_extra_op e)
+                   ~default:"it is not valid for these sizes"));
+      unavailable_slh_op;
       known_implicits = known_implicits;
       flagnames = List.map fst known_implicits;
     }
