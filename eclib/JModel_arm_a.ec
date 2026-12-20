@@ -1277,3 +1277,59 @@ abbrev [-printing] VUMULL2_8u16 (n m: W128.t) =
   VUMULL_4u16 (n \bits64 1) (m \bits64 1).
 abbrev [-printing] VUMULL2_4u32 (n m: W128.t) =
   VUMULL_2u32 (n \bits64 1) (m \bits64 1).
+
+(* Long multiply-accumulate: the long products of the sources (SMULL,
+   UMULL) are added to the destination (first argument), a 128-bit vector
+   of lanes twice as wide as those of the sources (SMLAL, UMLAL), or
+   subtracted from it (SMLSL, UMLSL). *)
+abbrev [-printing] VSMLAL_8u8 (d: W128.t) (n m: W64.t) =
+  VPADD_8u16 d (VSMULL_8u8 n m).
+abbrev [-printing] VSMLAL_4u16 (d: W128.t) (n m: W64.t) =
+  VPADD_4u32 d (VSMULL_4u16 n m).
+abbrev [-printing] VSMLAL_2u32 (d: W128.t) (n m: W64.t) =
+  VPADD_2u64 d (VSMULL_2u32 n m).
+abbrev [-printing] VSMLAL2_16u8 (d: W128.t) (n m: W128.t) =
+  VPADD_8u16 d (VSMULL2_16u8 n m).
+abbrev [-printing] VSMLAL2_8u16 (d: W128.t) (n m: W128.t) =
+  VPADD_4u32 d (VSMULL2_8u16 n m).
+abbrev [-printing] VSMLAL2_4u32 (d: W128.t) (n m: W128.t) =
+  VPADD_2u64 d (VSMULL2_4u32 n m).
+
+abbrev [-printing] VUMLAL_8u8 (d: W128.t) (n m: W64.t) =
+  VPADD_8u16 d (VUMULL_8u8 n m).
+abbrev [-printing] VUMLAL_4u16 (d: W128.t) (n m: W64.t) =
+  VPADD_4u32 d (VUMULL_4u16 n m).
+abbrev [-printing] VUMLAL_2u32 (d: W128.t) (n m: W64.t) =
+  VPADD_2u64 d (VUMULL_2u32 n m).
+abbrev [-printing] VUMLAL2_16u8 (d: W128.t) (n m: W128.t) =
+  VPADD_8u16 d (VUMULL2_16u8 n m).
+abbrev [-printing] VUMLAL2_8u16 (d: W128.t) (n m: W128.t) =
+  VPADD_4u32 d (VUMULL2_8u16 n m).
+abbrev [-printing] VUMLAL2_4u32 (d: W128.t) (n m: W128.t) =
+  VPADD_2u64 d (VUMULL2_4u32 n m).
+
+abbrev [-printing] VSMLSL_8u8 (d: W128.t) (n m: W64.t) =
+  VPSUB_8u16 d (VSMULL_8u8 n m).
+abbrev [-printing] VSMLSL_4u16 (d: W128.t) (n m: W64.t) =
+  VPSUB_4u32 d (VSMULL_4u16 n m).
+abbrev [-printing] VSMLSL_2u32 (d: W128.t) (n m: W64.t) =
+  VPSUB_2u64 d (VSMULL_2u32 n m).
+abbrev [-printing] VSMLSL2_16u8 (d: W128.t) (n m: W128.t) =
+  VPSUB_8u16 d (VSMULL2_16u8 n m).
+abbrev [-printing] VSMLSL2_8u16 (d: W128.t) (n m: W128.t) =
+  VPSUB_4u32 d (VSMULL2_8u16 n m).
+abbrev [-printing] VSMLSL2_4u32 (d: W128.t) (n m: W128.t) =
+  VPSUB_2u64 d (VSMULL2_4u32 n m).
+
+abbrev [-printing] VUMLSL_8u8 (d: W128.t) (n m: W64.t) =
+  VPSUB_8u16 d (VUMULL_8u8 n m).
+abbrev [-printing] VUMLSL_4u16 (d: W128.t) (n m: W64.t) =
+  VPSUB_4u32 d (VUMULL_4u16 n m).
+abbrev [-printing] VUMLSL_2u32 (d: W128.t) (n m: W64.t) =
+  VPSUB_2u64 d (VUMULL_2u32 n m).
+abbrev [-printing] VUMLSL2_16u8 (d: W128.t) (n m: W128.t) =
+  VPSUB_8u16 d (VUMULL2_16u8 n m).
+abbrev [-printing] VUMLSL2_8u16 (d: W128.t) (n m: W128.t) =
+  VPSUB_4u32 d (VUMULL2_8u16 n m).
+abbrev [-printing] VUMLSL2_4u32 (d: W128.t) (n m: W128.t) =
+  VPSUB_2u64 d (VUMULL2_4u32 n m).

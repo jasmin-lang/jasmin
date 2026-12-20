@@ -1,0 +1,70 @@
+// Long multiply-accumulate NEON instructions, through their intrinsics, in
+// every arrangement that the architecture allows: SMLAL and UMLAL add the
+// long products of their sources, those of SMULL and UMULL, to their
+// destination, SMLSL and UMLSL subtract them from it. They read their
+// destination, their first argument, a whole register whose lanes are
+// twice as wide as those of the sources.
+
+// The first forms multiply the low halves of their sources, u64 values
+// that live in vector registers (a u128 is truncated to its low half):
+// .8b, .4h and .2s into .8h, .4s and .2d.
+export
+fn neon_mlal(reg u64 p) {
+    reg u128 a b c;
+
+    a = [:u128 p];
+    b = [:u128 p + 16];
+    c = [:u128 p + 32];
+
+    c = #VSMLAL_8u8(c, a, b);
+    c = #VSMLAL_4u16(c, a, b);
+    c = #VSMLAL_2u32(c, a, b);
+    c = #VUMLAL_8u8(c, a, b);
+    c = #VUMLAL_4u16(c, a, b);
+    c = #VUMLAL_2u32(c, a, b);
+    c = #VSMLSL_8u8(c, a, b);
+    c = #VSMLSL_4u16(c, a, b);
+    c = #VSMLSL_2u32(c, a, b);
+    c = #VUMLSL_8u8(c, a, b);
+    c = #VUMLSL_4u16(c, a, b);
+    c = #VUMLSL_2u32(c, a, b);
+
+    [:u128 p + 48] = c;
+}
+
+// The second forms multiply the upper halves of their sources: .16b, .8h
+// and .4s into .8h, .4s and .2d.
+export
+fn neon_mlal2(reg u64 p) {
+    reg u128 a b c;
+
+    a = [:u128 p];
+    b = [:u128 p + 16];
+    c = [:u128 p + 32];
+
+    c = #VSMLAL2_16u8(c, a, b);
+    c = #VSMLAL2_8u16(c, a, b);
+    c = #VSMLAL2_4u32(c, a, b);
+    c = #VUMLAL2_16u8(c, a, b);
+    c = #VUMLAL2_8u16(c, a, b);
+    c = #VUMLAL2_4u32(c, a, b);
+    c = #VSMLSL2_16u8(c, a, b);
+    c = #VSMLSL2_8u16(c, a, b);
+    c = #VSMLSL2_4u32(c, a, b);
+    c = #VUMLSL2_16u8(c, a, b);
+    c = #VUMLSL2_8u16(c, a, b);
+    c = #VUMLSL2_4u32(c, a, b);
+
+    [:u128 p + 48] = c;
+}
+
+// On vector arguments, results in V registers: a 64-bit accumulator of the
+// products of the four 32-bit lanes of two vectors, and one whose
+// accumulator is also a source.
+export
+fn neon_mlal_args(reg u128 x y z) -> reg u128, reg u128 {
+    z = #VSMLAL_2u32(z, x, y);
+    z = #VSMLAL2_4u32(z, x, y);
+    y = #VUMLSL_4u16(y, x, y);
+    return z, y;
+}

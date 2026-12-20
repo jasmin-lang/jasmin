@@ -15,7 +15,9 @@
   registers (`#VDUP`, `#VDUPLANE`, `#VINS`, `#VINSLANE`, `#VUMOV`,
   `#VSMOV`), AES (`#VAESE`, `#VAESD`, `#VAESMC`, `#VAESIMC`), polynomial
   multiplication (`#VPMULL`, `#VPMULL2`), long multiplications (`#VSMULL`,
-  `#VSMULL2`, `#VUMULL`, `#VUMULL2`) and the SHA-3 instructions (`#VEOR3`,
-  `#VBCAX`, `#VRAX1`, `#VXAR`). The bitwise operators on `u128`, their
-  zero-extended 64-bit forms, the lane-wise `+`, `-` and `*` and the
-  lane-wise shifts by a constant are lowered to these instructions.
+  `#VSMULL2`, `#VUMULL`, `#VUMULL2`, and the accumulating `#VSMLAL`,
+  `#VSMLAL2`, `#VUMLAL`, `#VUMLAL2`, `#VSMLSL`, `#VSMLSL2`, `#VUMLSL`,
+  `#VUMLSL2`) and the SHA-3 instructions (`#VEOR3`, `#VBCAX`, `#VRAX1`,
+  `#VXAR`). The bitwise operators on `u128`, their zero-extended 64-bit
+  forms, the lane-wise `+`, `-` and `*` and the lane-wise shifts by a
+  constant are lowered to these instructions.
