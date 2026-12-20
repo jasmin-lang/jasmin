@@ -276,6 +276,7 @@ let arch_extensions (prog : (_, _, _, _, _, armv8a_asm_op) asm_prog) =
   let extension (i : (_, _, _, _, _, armv8a_asm_op) asm_i) =
     match i.asmi_i with
     | AsmOp (ARMv8A_vop (vmn, _, _), _) -> armv8a_vmn_extension vmn
+    | AsmOp (ARMv8A_op (mn, _), _) -> armv8a_mn_extension mn
     | _ -> None
   in
   List.concat_map (fun (_, fd) -> List.filter_map extension fd.asm_fd_body)

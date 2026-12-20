@@ -172,7 +172,8 @@ Variant armv8a_mnemonic : Type :=
 (* Barriers *)
 | CSDB                           (* Consumption of speculative data barrier *)
 | DSB                            (* Data synchronization barrier, full system *)
-| ISB.                           (* Instruction synchronization barrier *)
+| ISB                            (* Instruction synchronization barrier *)
+| SB.                            (* Speculation barrier *)
 
 #[ export ]
 Instance eqTC_armv8a_mnemonic : eqTypeC armv8a_mnemonic :=
@@ -194,7 +195,7 @@ Definition armv8a_mnemonics : seq armv8a_mnemonic :=
     ; CSEL; CSINC; CSINV; CSNEG; CSET; CSETM
     ; LDR; LDRB; LDRH; LDRSB; LDRSH; LDRSW; LDP
     ; STR; STRB; STRH; STP
-    ; CSDB; DSB; ISB
+    ; CSDB; DSB; ISB; SB
   ].
 
 Lemma armv8a_mnemonic_fin_axiom : Finite.axiom armv8a_mnemonics.
@@ -360,6 +361,7 @@ Definition string_of_armv8a_mnemonic (mn : armv8a_mnemonic) : string :=
   | CSDB => "CSDB"
   | DSB => "DSB"
   | ISB => "ISB"
+  | SB => "SB"
   end%string.
 
 
@@ -688,22 +690,25 @@ Definition armv8a_vmn_name (vmn : armv8a_vmnemonic) : string :=
    ++ if armv8a_vmn_lane_form vmn then "LANE" else "")%string.
 
 (* The architecture extensions that the assembler must be told of for some
-   Advanced SIMD instructions (with the directive [.arch_extension]), named
-   as the assembler knows them: the base ARMv8-A instruction set does not
-   include the cryptographic instructions, nor the rounding doubling
-   multiply-accumulate instructions of ARMv8.1-A (FEAT_RDM). *)
+   instructions (with the directive [.arch_extension]), named as the
+   assembler knows them: the base ARMv8-A instruction set does not include
+   the cryptographic instructions, the rounding doubling multiply-accumulate
+   instructions of ARMv8.1-A (FEAT_RDM), nor the speculation barrier
+   (FEAT_SB). *)
 Variant armv8a_extension :=
 | EXT_aes                        (* AESE, AESD, AESMC, AESIMC, and PMULL
                                     and PMULL2 on 64-bit lanes *)
 | EXT_sha3                       (* EOR3, RAX1, XAR, BCAX *)
-| EXT_rdm.                       (* SQRDMLAH, SQRDMLSH, of vectors and by
+| EXT_rdm                        (* SQRDMLAH, SQRDMLSH, of vectors and by
                                     element *)
+| EXT_sb.                        (* SB *)
 
 Definition string_of_armv8a_extension (ext : armv8a_extension) : string :=
   match ext with
   | EXT_aes => "aes"
   | EXT_sha3 => "sha3"
   | EXT_rdm => "rdm"
+  | EXT_sb => "sb"
   end%string.
 
 (* The extension that a vector mnemonic requires, if any. *)
@@ -717,6 +722,11 @@ Definition armv8a_vmn_extension (vmn : armv8a_vmnemonic)
   | VSQRDMLAHLANE | VSQRDMLSHLANE => Some EXT_rdm
   | _ => None
   end.
+
+(* The extension that a mnemonic requires, if any. *)
+Definition armv8a_mn_extension (mn : armv8a_mnemonic)
+  : option armv8a_extension :=
+  if mn is SB then Some EXT_sb else None.
 
 
 (* -------------------------------------------------------------------- *)
@@ -3420,6 +3430,16 @@ Definition armv8a_DSB_instr : instr_desc_t := mk_barrier_instr DSB.
 *)
 Definition armv8a_ISB_instr : instr_desc_t := mk_barrier_instr ISB.
 
+(* [SB] ARM DDI 0487 M.a
+   Speculation barrier  The instructions after the barrier are not
+   speculatively executed, in a way that side channels can observe, until
+   the barrier completes. It belongs to FEAT_SB, which is mandatory from
+   ARMv8.5-A and optional from ARMv8.0-A: the assembler is told of the
+   extension [sb].
+   Syntax: SB
+*)
+Definition armv8a_SB_instr : instr_desc_t := mk_barrier_instr SB.
+
 (* -------------------------------------------------------------------- *)
 (* Description of instructions. *)
 
@@ -3501,6 +3521,7 @@ Definition mn_desc (mn : armv8a_mnemonic) : instr_desc_t :=
   | CSDB => armv8a_CSDB_instr
   | DSB => armv8a_DSB_instr
   | ISB => armv8a_ISB_instr
+  | SB => armv8a_SB_instr
   end.
 
 End ARMV8A_INSTR.
