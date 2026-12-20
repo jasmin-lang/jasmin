@@ -46,6 +46,7 @@ Context
 Let vsaved_sp := mk_var_i (to_var R2).
 Let voff := mk_var_i (to_var R3).
 Let vzero := mk_var_i (to_var R12).
+Let vzerox := mk_var_i (to_var V31).
 Let vzf := mk_var_i (to_var ZF).
 Let vflags := [seq mk_var_i (to_var f) | f <- rflags ].
 Let leflags := [seq LLvar f | f <- vflags ].
@@ -75,8 +76,29 @@ Definition sz_init : lcmd :=
   in
   map (li_of_fopn_args dummy_instr_info) args.
 
+(* A 128-bit clear step stores a SIMD&FP register, [zerox], which is zero:
+   the two 64-bit lanes of this caller-saved register are copies of [zero].
+   This is the implementation:
+    zerox = #VDUP_2u64(zero)
+   It is empty for the smaller clear steps, which store [zero] itself. *)
+Definition sz_zerox : lcmd :=
+  if ws is U128
+  then
+    let op := Oarmv8a (ARMv8A_vop VDUP VE64 U128) in
+    [:: li_of_fopn_args dummy_instr_info
+          ([:: LLvar vzerox ], op, [:: rvar vzero ]) ]
+  else [::].
+
+Definition sz_zerox_vars : seq var_i :=
+  if ws is U128 then [:: vzerox ] else [::].
+
 Definition store_zero (off : fexpr) : linstr_r :=
-  if store_mn_of_wsize ws is Some mn
+  if ws is U128
+    then
+      (let current := Store Aligned ws (faddv Uptr vrsp off) in
+       Lopn [:: current ] (Oarmv8a (ARMv8A_vop VSTR VE8 U128))
+         [:: rvar vzerox ])
+  else if store_mn_of_wsize ws is Some mn
     then
       let current := Store Aligned ws (faddv Uptr vrsp off) in
       (* A 32-bit clear step needs the W form of STR; the narrow stores
@@ -109,10 +131,11 @@ Definition sz_loop : lcmd :=
 Definition restore_sp :=
   [:: li_of_fopn_args dummy_instr_info (fopn_mov vrsp vsaved_sp) ].
 
-Definition stack_zero_loop : lcmd := sz_init ++ sz_loop ++ restore_sp.
+Definition stack_zero_loop : lcmd :=
+  sz_init ++ sz_zerox ++ sz_loop ++ restore_sp.
 
 Definition stack_zero_loop_vars :=
-  sv_of_list v_var [:: vsaved_sp, voff, vzero & vflags].
+  sv_of_list v_var ([:: vsaved_sp, voff, vzero & vflags ] ++ sz_zerox_vars).
 
 
 (* Implementation:
@@ -125,12 +148,13 @@ Definition sz_unrolled : lcmd :=
   let rn := rev (ziota 0 (stk_max / wsize_size ws)) in
   [seq MkLI dummy_instr_info (store_zero (fconst reg_size (off * wsize_size ws))) | off <- rn ].
 
-Definition stack_zero_unrolled : lcmd := sz_init ++ sz_unrolled ++ restore_sp.
+Definition stack_zero_unrolled : lcmd :=
+  sz_init ++ sz_zerox ++ sz_unrolled ++ restore_sp.
 
 (* [voff] is used, because it is set by [sz_init], even though it is not used in
    the for loop. *)
 Definition stack_zero_unrolled_vars :=
-  sv_of_list v_var [:: vsaved_sp, voff, vzero & vflags].
+  sv_of_list v_var ([:: vsaved_sp, voff, vzero & vflags ] ++ sz_zerox_vars).
 
 End RSP.
 
@@ -154,16 +178,16 @@ Definition stack_zeroization_cmd
   in
   let err_size :=
     err "Stack zeroization size not supported in ARMv8-A"%string in
-  Let _ := assert (ws <= U64)%CMP err_size in
+  Let _ := assert (ws <= U128)%CMP err_size in
   let rsp := vid rspn in
   match szs with
   | SZSloop =>
-    ok (stack_zero_loop rsp lbl ws_align ws stk_max, stack_zero_loop_vars)
+    ok (stack_zero_loop rsp lbl ws_align ws stk_max, stack_zero_loop_vars ws)
   | SZSloopSCT =>
     let err_sct := err "Strategy ""loop with SCT"" is not supported in ARMv8-A"%string in
     Error err_sct
   | SZSunrolled =>
-    ok (stack_zero_unrolled rsp ws_align ws stk_max, stack_zero_unrolled_vars)
+    ok (stack_zero_unrolled rsp ws_align ws stk_max, stack_zero_unrolled_vars ws)
   end.
 
 End STACK_ZEROIZATION.

@@ -47,26 +47,34 @@ Let rspi := vid rspn.
 Let vsaved_sp := mk_var_i (to_var R2).
 Let voff := mk_var_i (to_var R3).
 Let vzero := mk_var_i (to_var R12).
+Let vzerox := mk_var_i (to_var V31).
 Let vzf := mk_var_i (to_var ZF).
 Let vflags := [seq mk_var_i (to_var f) | f <- rflags ].
 Let leflags := [seq LLvar f | f <- vflags ].
 
 Lemma store_zero_eval_instr lp ii ws e (ls:lstate) (w1 w2 : word Uptr) m' :
-  (ws <= U64)%CMP ->
+  (ws <= U128)%CMP ->
   get_var (wdb := true) (lvm ls) vzero = ok (@Vword Uptr 0) ->
+  (ws = U128 ->
+   get_var (wdb := true) (lvm ls) vzerox = ok (@Vword U128 0)) ->
   get_var (wdb := true) (lvm ls) rspi = ok (Vword w1) ->
   sem_fexpr (wdb := true) (lvm ls) e >>= to_word Uptr = ok w2 ->
   write (lmem ls) Aligned (w1 + w2)%R (sz:=ws) 0 = ok m' ->
   let i := MkLI ii (store_zero rspi ws e) in
   eval_instr lp i ls = ok (lnext_pc (lset_mem ls m')).
 Proof.
-  move=> ws_small hvzero hrsp.
+  move=> ws_small hvzero hvzerox hrsp.
   t_xrbindP=> ? he hto hm'.
   have h0 : forall wsx, (wsx <= U64)%CMP ->
     truncate_word wsx (0%R : word Uptr) = ok (0%R : word wsx).
   + by move=> wsx hle; rewrite (truncate_word_le _ hle) zero_extend0.
   rewrite /eval_instr /= /store_zero.
-  case: ws ws_small hm' => //= _ hm'.
+  case: ws ws_small hvzerox hm' => //= _ hvzerox hm'.
+  5: {
+    rewrite (hvzerox erefl) /= /exec_sopn /= truncate_word_u /=.
+    rewrite hrsp /= /sem_sop2 /= (truncate_word_u w1) /= he /= hto /=.
+    by rewrite truncate_word_u /= ?truncate_word_u /= hm'.
+  }
   all: rewrite hvzero /= /exec_sopn /= ?h0 //=.
   all: rewrite hrsp /= /sem_sop2 /= (truncate_word_u w1) /= he /= hto /=.
   all: rewrite truncate_word_u /= ?truncate_word_u ?h0 //= ?zero_extend0 /=.
@@ -158,6 +166,10 @@ Record state_rel_loop vars s1 s2 n p := {
   srl_off : s2.(evm).[voff] = Vword (wrepr Uptr n);
   srl_srs :> state_rel_unrolled vars s1 s2 n p
 }.
+
+(* The SIMD&FP register that a 128-bit clear step stores is zero. *)
+Definition zerox_inv (s : estate) : Prop :=
+  ws = U128 -> s.(evm).[vzerox] = @Vword U128 0.
 
 Lemma state_rel_unrolledI vars1 vars2 s1 s2 n p :
   Sv.Subset vars1 vars2 ->
@@ -273,12 +285,58 @@ Qed.
 
 End INIT.
 
+Section ZEROX.
+
+Definition sz_zerox_vars_sv := sv_of_list v_var (sz_zerox_vars ws).
+
+Context (pre pos : seq linstr).
+Context (hbody : is_linear_of lp fn (pre ++ sz_zerox ws ++ pos)).
+Context (rsp_nin : ~ Sv.In rspi sz_zerox_vars_sv).
+
+Lemma sz_zeroxP vars s1 s2 n :
+  Sv.Subset sz_zerox_vars_sv vars ->
+  state_rel_loop vars s1 s2 n top ->
+  exists s3,
+    [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size pre))
+          (of_estate s3 fn (size pre + size (sz_zerox ws)))
+      , state_rel_loop vars s1 s3 n top
+      & zerox_inv s3 ].
+Proof using atoI call_conv fn hbody lbll leflags lp pos pre ptr rsp_nin rspi rspn sc_sem stk_max syscall_state top vflags vinfo voff vsaved_sp vzero vzerox vzf ws ws_align.
+  move=> hsubset hsr.
+  move: hbody rsp_nin hsubset.
+  rewrite /sz_zerox_vars_sv /sz_zerox /sz_zerox_vars /zerox_inv.
+  case: ws hsr => hsr hbody' rsp_nin' hsubset.
+  1-4,6: by exists s2; split=> //; rewrite addn0; apply lsem_n_0.
+  eexists (Estate _ _ _); split=> /=.
+  + apply: (lsem_n_eval_lin1 (n:=0) hbody') => //=; first by rewrite addn0.
+    rewrite addn1 /eval_instr /= /get_var hsr.(sr_vzero) /=.
+    rewrite /exec_sopn /= truncate_word_u /= /armv8a_VDUP_semi wpbroadcast0.
+    reflexivity.
+  + case: hsr => hoff.
+    move=> [hscs hmem hvalid hdisj hzero hvm hsaved hrsp hvzero haligned hbound].
+    split=> /=.
+    + by rewrite Vm.setP_neq //; apply/eqP => /(f_equal vtype).
+    split=> //=.
+    + apply: eq_ex_set_r;
+        last by apply: eq_exI hvm => x hx; apply/Sv.add_spec; right.
+      case; apply/Sv.add_spec; right; apply/hsubset/sv_of_listP.
+      by rewrite /= mem_head.
+    + by rewrite Vm.setP_neq //; apply/eqP => /(f_equal vtype).
+    + rewrite Vm.setP_neq; first exact: hrsp.
+      apply/eqP => h; apply/rsp_nin'/sv_of_listP.
+      by rewrite /= -h mem_head.
+    by rewrite Vm.setP_neq //; apply/eqP => /(f_equal vtype).
+  by move=> _; rewrite Vm.setP_eq.
+Qed.
+
+End ZEROX.
+
 Section LOOP.
 
 Definition sz_loop_vars :=
   sv_of_list v_var [:: voff & vflags].
 
-Context (hsmall : (ws <= U64)%CMP).
+Context (hsmall : (ws <= U128)%CMP).
 Context (lbl : label.label) (pre pos : seq linstr).
 Context (hbody : is_linear_of lp fn (pre ++ sz_loop rspi lbl ws ++ pos)).
 Context (rsp_nin : ~ Sv.In rspi sz_loop_vars).
@@ -287,14 +345,16 @@ Context (hlabel : ~~ has (is_label lbl) pre).
 Lemma loop_bodyP vars s1 s2 n :
   Sv.Subset sz_loop_vars vars ->
   state_rel_loop vars s1 s2 n top ->
+  zerox_inv s2 ->
   (0 < n)%Z ->
   exists s3,
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size pre + 1))
                 (of_estate s3 fn (size pre + 3)),
-        s3.(evm).[vzf] = Vbool (ZF_of_word (wrepr U64 n - wrepr U64 (wsize_size ws)))
-      & state_rel_loop vars s1 s3 (n - wsize_size ws) top].
+        s3.(evm).[vzf] = Vbool (ZF_of_word (wrepr U64 n - wrepr U64 (wsize_size ws))),
+        state_rel_loop vars s1 s3 (n - wsize_size ws) top
+      & zerox_inv s3].
 Proof using atoI call_conv fn halign hbody hsmall hstack lbl le_ws_ws_align leflags lp lt_0_stk_max pos pre ptr rsp_nin rspi rspn sc_sem stk_max syscall_state top vflags voff vsaved_sp vzero vzf ws ws_align.
-  move=> hsubset hsr hlt.
+  move=> hsubset hsr hzerox hlt.
   have hn: (0 < wsize_size ws <= n)%Z.
   + split=> //.
     have := hsr.(sr_aligned).
@@ -328,6 +388,10 @@ Proof using atoI call_conv fn halign hbody hsmall hstack lbl le_ws_ws_align lefl
       + do 5 (rewrite (@get_var_neq _ _ _ vzero);
           last by [|move=> /(@inj_to_var _ _ _ _ _ _)]).
         by rewrite /get_var hsr.(sr_vzero).
+      + move=> hws.
+        do 5 (rewrite (@get_var_neq _ _ _ vzerox);
+          last by move=> /(f_equal vtype)).
+        by rewrite /get_var (hzerox hws).
       + do 5 (rewrite (@get_var_neq _ _ _ rspi);
           last by [|move=> /= h; apply /rsp_nin /sv_of_listP;
           rewrite !in_cons /= -h eqxx /= ?orbT]).
@@ -385,19 +449,23 @@ Proof using atoI call_conv fn halign hbody hsmall hstack lbl le_ws_ws_align lefl
     have /is_align_addE <- := [elaborate (is_align_mul ws 1)].
     rewrite Z.mul_1_r GRing.addrC GRing.subrK.
     by rewrite WArray.arr_is_align.
-  by lia.
+  + by lia.
+  move=> hws.
+  do 5 (rewrite Vm.setP_neq; last by apply/eqP => /(f_equal vtype)).
+  exact: hzerox hws.
 Qed.
 
 Lemma loopP vars s1 s2 n :
   Sv.Subset sz_loop_vars vars ->
   state_rel_loop vars s1 s2 n top ->
+  zerox_inv s2 ->
   (0 < n)%Z ->
   exists s3,
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size pre + 1))
                 (of_estate s3 fn (size pre + 4))
       & state_rel_loop vars s1 s3 0 top].
 Proof using atoI call_conv fn halign hbody hlabel hsmall hstack lbl le_ws_ws_align leflags lp lt_0_stk_max pos pre ptr rsp_nin rspi rspn sc_sem stk_max syscall_state top vflags voff vsaved_sp vzero vzf ws ws_align.
-  move=> hsubset hsr hlt.
+  move=> hsubset hsr hzerox hlt.
   have [k hn]: (exists k, n = Z.of_nat k * wsize_size ws)%Z.
   + have := hsr.(sr_aligned).
     rewrite is_alignE WArray.p_to_zE.
@@ -406,10 +474,10 @@ Proof using atoI call_conv fn halign hbody hlabel hsmall hstack lbl le_ws_ws_ali
     rewrite Z2Nat.id //.
     have := wsize_size_pos ws.
     by lia.
-  elim: k n s2 hsr hlt hn => [|k ih] n s2 hsr hlt hn.
+  elim: k n s2 hsr hzerox hlt hn => [|k ih] n s2 hsr hzerox hlt hn.
   + move: hn; rewrite Z.mul_0_l.
     by lia.
-  have [s3 [hsem3 hzf3 hsr3]] := loop_bodyP hsubset hsr hlt.
+  have [s3 [hsem3 hzf3 hsr3 hzerox3]] := loop_bodyP hsubset hsr hzerox hlt.
   have: (k = 0 \/ 0 < k)%coq_nat by lia.
   case=> hk.
   + subst k.
@@ -422,7 +490,7 @@ Proof using atoI call_conv fn halign hbody hlabel hsmall hstack lbl le_ws_ws_ali
     by move: hsr3; rewrite Z.sub_diag.
   have hlt3: (0 < n - wsize_size ws)%Z by nia.
   have hn3: (n - wsize_size ws)%Z = (Z.of_nat k * wsize_size ws)%Z by lia.
-  have [s4 [hsem4 hsr4]] := ih _ _ hsr3 hlt3 hn3.
+  have [s4 [hsem4 hsr4]] := ih _ _ hsr3 hzerox3 hlt3 hn3.
   exists s4; split=> //.
   apply: (lsem_n_trans hsem3).
   apply: (lsem_n_eval_lin (n:=3) hbody) => //=; last by apply hsem4.
@@ -447,14 +515,15 @@ Qed.
 Lemma sz_loopP vars s1 s2 n :
   Sv.Subset sz_loop_vars vars ->
   state_rel_loop vars s1 s2 n top ->
+  zerox_inv s2 ->
   (0 < n)%Z ->
   exists s3,
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size pre))
                 (of_estate s3 fn (size pre + size (sz_loop rspi lbl ws)))
       & state_rel_loop vars s1 s3 0 top].
 Proof using atoI call_conv fn halign hbody hlabel hsmall hstack lbl le_ws_ws_align leflags lp lt_0_stk_max pos pre ptr rsp_nin rspi rspn sc_sem stk_max syscall_state top vflags voff vsaved_sp vzero vzf ws ws_align.
-  move=> hsubset hsr hlt.
-  have [s3 [hsem3 hsr3]] := loopP hsubset hsr hlt.
+  move=> hsubset hsr hzerox hlt.
+  have [s3 [hsem3 hsr3]] := loopP hsubset hsr hzerox hlt.
   exists s3; split=> //.
   apply: (lsem_n_eval_lin (n:=0) hbody) => //=.
   + by rewrite addn0.
@@ -503,20 +572,22 @@ End RESTORE.
 
 Section UNROLLED.
 
-Context (hsmall : (ws <= U64)%CMP).
+Context (hsmall : (ws <= U128)%CMP).
 Context (pre pos : seq linstr).
 Context (hbody : is_linear_of lp fn (pre ++ sz_unrolled rspi ws stk_max ++ pos)).
 
 Lemma unrolled_bodyP vars s1 s2 n :
   state_rel_unrolled vars s1 s2 (stk_max - Z.of_nat n * wsize_size ws) top ->
+  zerox_inv s2 ->
   (Z.of_nat n < stk_max / wsize_size ws)%Z ->
   exists s3,
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size pre + n))
                 (of_estate s3 fn (size pre + n.+1))
-      & state_rel_unrolled vars s1 s3 (stk_max - Z.of_nat n.+1 * wsize_size ws) top].
+      , state_rel_unrolled vars s1 s3 (stk_max - Z.of_nat n.+1 * wsize_size ws) top
+      & zerox_inv s3].
 Proof using atoI call_conv fn halign hbody hsmall hstack le_ws_ws_align leflags lp lt_0_stk_max pos pre ptr rspi rspn sc_sem stk_max syscall_state top vflags voff vsaved_sp vzero vzf ws ws_align.
 Local Opaque wsize_size Z.of_nat.
-  move=> hsr hlt.
+  move=> hsr hzerox hlt.
   have hlt': (0 < Z.of_nat n.+1 * wsize_size ws <= stk_max)%Z.
   + split; first by have := wsize_size_pos ws; lia.
     etransitivity; last by apply (Z.mul_div_le _ (wsize_size ws)).
@@ -559,6 +630,7 @@ Local Opaque wsize_size Z.of_nat.
     rewrite addnS.
     apply: store_zero_eval_instr => //=.
     + by rewrite /get_var hsr.(sr_vzero).
+    + by move=> hws; rewrite /get_var (hzerox hws).
     + by rewrite /get_var hsr.(sr_rsp); reflexivity.
     + by rewrite truncate_word_u; reflexivity.
     by apply hm'.
@@ -595,18 +667,21 @@ Local Opaque wsize_size Z.of_nat.
     have /is_align_addE <- := [elaborate (is_align_mul ws (Z.of_nat n.+1))].
     rewrite Z.mul_comm wrepr_sub GRing.addrC GRing.subrK.
     by rewrite WArray.arr_is_align.
-  by lia.
+  + by lia.
+  exact: hzerox.
 Local Transparent wsize_size Z.of_nat.
 Qed.
 
 Lemma sz_unrolledP vars s1 s2 :
   state_rel_unrolled vars s1 s2 stk_max top ->
+  zerox_inv s2 ->
   exists s3,
     [/\ lsem_n lp (endpc lp fn) (of_estate s2 fn (size pre))
                 (of_estate s3 fn (size pre + size (sz_unrolled rspi ws stk_max)))
-      & state_rel_unrolled vars s1 s3 0 top].
+      , state_rel_unrolled vars s1 s3 0 top
+      & zerox_inv s3].
 Proof using atoI call_conv fn halign hbody hsmall hstack le_ws_ws_align leflags lp lt_0_stk_max pos pre ptr rspi rspn sc_sem stk_max syscall_state top vflags voff vsaved_sp vzero vzf ws ws_align.
-  move=> hsr.
+  move=> hsr hzerox.
   rewrite /sz_unrolled size_map size_rev size_ziota.
   have [k [hmax hbound]]:
     exists k, (stk_max = Z.of_nat k * wsize_size ws)%Z
@@ -622,13 +697,13 @@ Proof using atoI call_conv fn halign hbody hsmall hstack le_ws_ws_align leflags 
   rewrite -(Z.sub_diag stk_max).
   rewrite {1 3}hmax {hmax}.
   rewrite Z.div_mul // Nat2Z.id.
-  elim: k s2 hbound hsr => [|k ih] s2 hbound hsr.
+  elim: k s2 hbound hsr hzerox => [|k ih] s2 hbound hsr hzerox.
   + rewrite /= addn0 Z.sub_0_r.
     by exists s2; split=> //; apply lsem_n_0.
-  have [s3 [hsem3 hsr3]] := ih _ (ltnW hbound) hsr.
+  have [s3 [hsem3 hsr3 hzerox3]] := ih _ (ltnW hbound) hsr hzerox.
   have hbound': (Z.of_nat k < stk_max / wsize_size ws)%Z.
   + by move/leP: hbound; lia.
-  have [s4 [hsem4 hsr4]] := unrolled_bodyP hsr3 hbound'.
+  have [s4 [hsem4 hsr4 hzerox4]] := unrolled_bodyP hsr3 hzerox3 hbound'.
   exists s4; split=> //.
   by apply (lsem_n_trans hsem3).
 Qed.
@@ -637,14 +712,17 @@ End UNROLLED.
 
 Section STACK_ZERO_LOOP.
 
-Context (hsmall : (ws <= U64)%CMP).
+Context (hsmall : (ws <= U128)%CMP).
 Context (lbl : label.label) (pre pos : seq linstr).
 Context (hbody : is_linear_of lp fn (pre ++ stack_zero_loop rspi lbl ws_align ws stk_max ++ pos)).
-Context (rsp_nin : ~ Sv.In rspi stack_zero_loop_vars).
+Context (rsp_nin : ~ Sv.In rspi (stack_zero_loop_vars ws)).
 Context (hlabel : ~~ has (is_label lbl) pre).
 
 Lemma sz_init_no_lbl : ~~ has (is_label lbl) (sz_init rspi ws_align stk_max).
 Proof. done. Qed.
+
+Lemma sz_zerox_no_lbl : ~~ has (is_label lbl) (sz_zerox ws).
+Proof. by case: (ws). Qed.
 
 Lemma stack_zero_loopP (s1 : estate) :
   valid_between (emem s1) top stk_max ->
@@ -652,11 +730,11 @@ Lemma stack_zero_loopP (s1 : estate) :
   exists s2,
     [/\ lsem_n lp (endpc lp fn) (of_estate s1 fn (size pre))
                 (of_estate s2 fn (size pre + size (stack_zero_loop rspi lbl ws_align ws stk_max)))
-      & state_rel_unrolled stack_zero_loop_vars s1 s2 0 ptr].
+      & state_rel_unrolled (stack_zero_loop_vars ws) s1 s2 0 ptr].
 Proof using atoI call_conv fn halign hbody hlabel hsmall hstack lbl le_ws_ws_align leflags lp lt_0_stk_max pos pre ptr rsp_nin rspi rspn sc_sem stk_max syscall_state top vflags voff vsaved_sp vzero vzf ws ws_align.
   move=> hvalid hrsp.
   move: hbody; rewrite /stack_zero_loop -!catA => hbody'.
-  have hsubset_init: Sv.Subset sz_init_vars stack_zero_loop_vars.
+  have hsubset_init: Sv.Subset sz_init_vars (stack_zero_loop_vars ws).
   + move=> x /sv_of_listP hin.
     apply /sv_of_listP.
     move: hin; apply: allP.
@@ -665,20 +743,32 @@ Proof using atoI call_conv fn halign hbody hlabel hsmall hstack lbl le_ws_ws_ali
   + by move=> /hsubset_init.
   have [s2 [hsem2 hsr2]] := sz_initP hbody' rsp_nin_init hvalid hrsp.
   move: hbody'; rewrite catA => hbody'.
-  have hsubset_loop: Sv.Subset sz_loop_vars stack_zero_loop_vars.
+  have hsubset_zerox: Sv.Subset sz_zerox_vars_sv (stack_zero_loop_vars ws).
+  + move=> x /sv_of_listP hin.
+    apply /sv_of_listP.
+    by rewrite map_cat mem_cat hin orbT.
+  have rsp_nin_zerox: ~ Sv.In rspi sz_zerox_vars_sv.
+  + by move=> /hsubset_zerox.
+  have hsr2' := state_rel_loopI hsubset_init hsr2.
+  have [s2x [hsem2x hsr2x hzerox]] :=
+    sz_zeroxP hbody' rsp_nin_zerox hsubset_zerox hsr2'.
+  move: hbody'; rewrite catA => hbody'.
+  have hsubset_loop: Sv.Subset sz_loop_vars (stack_zero_loop_vars ws).
   + move=> x /sv_of_listP hin.
     apply /sv_of_listP.
     move: hin; apply: allP.
     by rewrite /= !eqxx ?orbT /=.
   have rsp_nin_loop: ~ Sv.In rspi sz_loop_vars.
   + by move=> /hsubset_loop.
-  have hlabel_loop: ~~ has (is_label lbl) (pre ++ sz_init rspi ws_align stk_max).
-  + by rewrite has_cat negb_or hlabel sz_init_no_lbl.
-  have hsr2' := state_rel_loopI hsubset_init hsr2.
+  have hlabel_loop:
+    ~~ has (is_label lbl)
+         ((pre ++ sz_init rspi ws_align stk_max) ++ sz_zerox ws).
+  + by rewrite !has_cat !negb_or hlabel sz_init_no_lbl sz_zerox_no_lbl.
   have [s3 [hsem3 hsr3]] :=
-    sz_loopP hsmall hbody' rsp_nin_loop hlabel_loop hsubset_loop hsr2' lt_0_stk_max.
+    sz_loopP hsmall hbody' rsp_nin_loop hlabel_loop hsubset_loop hsr2x hzerox
+      lt_0_stk_max.
   move: hbody'; rewrite catA => hbody'.
-  have hsubset_restore: Sv.Subset restore_sp_vars stack_zero_loop_vars.
+  have hsubset_restore: Sv.Subset restore_sp_vars (stack_zero_loop_vars ws).
   + move=> x /sv_of_listP hin.
     apply /sv_of_listP.
     move: hin; apply: allP.
@@ -690,6 +780,8 @@ Proof using atoI call_conv fn halign hbody hlabel hsmall hstack lbl le_ws_ws_ali
   exists s4; split=> //.
   apply (lsem_n_trans hsem2).
   rewrite -size_cat.
+  apply (lsem_n_trans hsem2x).
+  rewrite -size_cat.
   apply (lsem_n_trans hsem3).
   rewrite -!size_cat !catA (size_cat _ (restore_sp _)).
   exact: hsem4.
@@ -699,10 +791,10 @@ End STACK_ZERO_LOOP.
 
 Section STACK_ZERO_UNROLLED.
 
-Context (hsmall : (ws <= U64)%CMP).
+Context (hsmall : (ws <= U128)%CMP).
 Context (pre pos : seq linstr).
 Context (hbody : is_linear_of lp fn (pre ++ stack_zero_unrolled rspi ws_align ws stk_max ++ pos)).
-Context (rsp_nin : ~ Sv.In rspi stack_zero_unrolled_vars).
+Context (rsp_nin : ~ Sv.In rspi (stack_zero_unrolled_vars ws)).
 
 Lemma stack_zero_unrolledP (s1 : estate) :
   valid_between (emem s1) top stk_max ->
@@ -710,11 +802,11 @@ Lemma stack_zero_unrolledP (s1 : estate) :
   exists s2,
     [/\ lsem_n lp (endpc lp fn) (of_estate s1 fn (size pre))
                 (of_estate s2 fn (size pre + size (stack_zero_unrolled rspi ws_align ws stk_max)))
-      & state_rel_unrolled stack_zero_unrolled_vars s1 s2 0 ptr].
+      & state_rel_unrolled (stack_zero_unrolled_vars ws) s1 s2 0 ptr].
 Proof using atoI call_conv fn halign hbody hsmall hstack le_ws_ws_align leflags lp lt_0_stk_max pos pre ptr rsp_nin rspi rspn sc_sem stk_max syscall_state top vflags voff vsaved_sp vzero vzf ws ws_align.
   move=> hvalid hrsp.
   move: hbody; rewrite /stack_zero_loop -!catA => hbody'.
-  have hsubset_init: Sv.Subset sz_init_vars stack_zero_unrolled_vars.
+  have hsubset_init: Sv.Subset sz_init_vars (stack_zero_unrolled_vars ws).
   + move=> x /sv_of_listP hin.
     apply /sv_of_listP.
     move: hin; apply: allP.
@@ -723,10 +815,21 @@ Proof using atoI call_conv fn halign hbody hsmall hstack le_ws_ws_align leflags 
   + by move=> /hsubset_init.
   have [s2 [hsem2 hsr2]] := sz_initP hbody' rsp_nin_init hvalid hrsp.
   move: hbody'; rewrite catA => hbody'.
-  have hsr2' := state_rel_unrolledI hsubset_init hsr2.
-  have [s3 [hsem3 hsr3]] := sz_unrolledP hsmall hbody' hsr2'.
+  have hsubset_zerox:
+    Sv.Subset sz_zerox_vars_sv (stack_zero_unrolled_vars ws).
+  + move=> x /sv_of_listP hin.
+    apply /sv_of_listP.
+    by rewrite map_cat mem_cat hin orbT.
+  have rsp_nin_zerox: ~ Sv.In rspi sz_zerox_vars_sv.
+  + by move=> /hsubset_zerox.
+  have hsr2' := state_rel_loopI hsubset_init hsr2.
+  have [s2x [hsem2x hsr2x hzerox]] :=
+    sz_zeroxP hbody' rsp_nin_zerox hsubset_zerox hsr2'.
   move: hbody'; rewrite catA => hbody'.
-  have hsubset_restore: Sv.Subset restore_sp_vars stack_zero_loop_vars.
+  have [s3 [hsem3 hsr3 _]] := sz_unrolledP hsmall hbody' hsr2x hzerox.
+  move: hbody'; rewrite catA => hbody'.
+  have hsubset_restore:
+    Sv.Subset restore_sp_vars (stack_zero_unrolled_vars ws).
   + move=> x /sv_of_listP hin.
     apply /sv_of_listP.
     move: hin; apply: allP.
@@ -737,6 +840,8 @@ Proof using atoI call_conv fn halign hbody hsmall hstack le_ws_ws_align leflags 
 
   exists s4; split=> //.
   apply (lsem_n_trans hsem2).
+  rewrite -size_cat.
+  apply (lsem_n_trans hsem2x).
   rewrite -size_cat.
   apply (lsem_n_trans hsem3).
   rewrite -!size_cat !catA (size_cat _ (restore_sp _)).
@@ -751,9 +856,12 @@ Lemma sz_init_no_ext_lbl rsp ws_align stk_max :
   label_in_lcmd (sz_init rsp ws_align stk_max) = [::].
 Proof. done. Qed.
 
+Lemma sz_zerox_no_ext_lbl ws : label_in_lcmd (sz_zerox ws) = [::].
+Proof. by case: ws. Qed.
+
 Lemma store_zero_no_ext_lbl ii rsp ws off :
   get_label (MkLI ii (store_zero rsp ws off)) = None.
-Proof. by rewrite /store_zero; case: store_mn_of_wsize. Qed.
+Proof. by rewrite /store_zero; case: ws. Qed.
 
 Lemma armv8a_stack_zero_cmd_not_ext_lbl szs rspn lbl ws_align ws stk_max cmd vars :
   stack_zeroization_cmd szs rspn lbl ws_align ws stk_max = ok (cmd, vars) ->
@@ -764,10 +872,10 @@ Proof.
   case: szs => //.
   + move=> [<- _].
     rewrite /stack_zero_loop !label_in_lcmd_cat sz_init_no_ext_lbl.
-    by rewrite /= store_zero_no_ext_lbl.
+    by rewrite sz_zerox_no_ext_lbl /= store_zero_no_ext_lbl.
   + move=> [<- _].
     rewrite /stack_zero_unrolled !label_in_lcmd_cat sz_init_no_ext_lbl.
-    rewrite /= cats0.
+    rewrite sz_zerox_no_ext_lbl /= cats0.
     rewrite /sz_unrolled.
     by elim: rev => [//|?? ih] /=; rewrite store_zero_no_ext_lbl.
 Qed.

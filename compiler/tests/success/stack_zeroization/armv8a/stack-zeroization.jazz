@@ -23,6 +23,9 @@ export fn main3(reg u64 p) { f(p); }
 #[stackzero=loop, stackzerosize=u64]
 export fn main4(reg u64 p) { f(p); }
 
+#[stackzero=loop, stackzerosize=u128]
+export fn main5(reg u64 p) { f(p); }
+
 #[stackzero=unrolled]
 export fn main7(reg u64 p) { f(p); }
 
@@ -37,3 +40,6 @@ export fn main10(reg u64 p) { f(p); }
 
 #[stackzero=unrolled, stackzerosize=u64]
 export fn main11(reg u64 p) { f(p); }
+
+#[stackzero=unrolled, stackzerosize=u128]
+export fn main12(reg u64 p) { f(p); }
