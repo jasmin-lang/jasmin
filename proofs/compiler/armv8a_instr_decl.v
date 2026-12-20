@@ -503,8 +503,15 @@ Variant armv8a_vmnemonic : Type :=
 | VSMLSL2                        (* Signed multiply-subtract long, upper
                                     halves *)
 | VUMLSL                         (* Unsigned multiply-subtract long *)
-| VUMLSL2.                       (* Unsigned multiply-subtract long, upper
+| VUMLSL2                        (* Unsigned multiply-subtract long, upper
                                     halves *)
+
+(* Lane extension and narrowing *)
+| VSXTL                          (* Signed extend long *)
+| VSXTL2                         (* Signed extend long, upper half *)
+| VUXTL                          (* Unsigned extend long *)
+| VUXTL2                         (* Unsigned extend long, upper half *)
+| VXTN.                          (* Extract narrow *)
 
 #[ export ]
 Instance eqTC_armv8a_vmnemonic : eqTypeC armv8a_vmnemonic :=
@@ -532,6 +539,7 @@ Definition armv8a_vmnemonics : seq armv8a_vmnemonic :=
     ; VSMULL; VSMULL2; VUMULL; VUMULL2
     ; VSMLAL; VSMLAL2; VUMLAL; VUMLAL2
     ; VSMLSL; VSMLSL2; VUMLSL; VUMLSL2
+    ; VSXTL; VSXTL2; VUXTL; VUXTL2; VXTN
   ].
 
 Lemma armv8a_vmnemonic_fin_axiom : Finite.axiom armv8a_vmnemonics.
@@ -625,6 +633,11 @@ Definition string_of_armv8a_vmnemonic (vmn : armv8a_vmnemonic) : string :=
   | VSMLSL2 => "SMLSL2"
   | VUMLSL => "UMLSL"
   | VUMLSL2 => "UMLSL2"
+  | VSXTL => "SXTL"
+  | VSXTL2 => "SXTL2"
+  | VUXTL => "UXTL"
+  | VUXTL2 => "UXTL2"
+  | VXTN => "XTN"
   end%string.
 
 (* The forms of a mnemonic whose last source is a lane of a vector register,
@@ -3501,7 +3514,8 @@ Arguments armv8a_extend_semi {ws} sign ws' wn /.
    SQRDMLSH, and the multiplications by element, have 16- and 32-bit lanes
    only. The arrangement of a long operation is that of its sources, 64-bit
    vectors of 8-, 16- or 32-bit lanes, or, for its second form, whole
-   registers of which it reads the upper half. *)
+   registers of which it reads the upper half. XTN narrows the 16-, 32- or
+   64-bit lanes of a whole register. *)
 Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   match vmn with
   | VMOV | VLDR | VSTR => [:: (VE8, U128) ]
@@ -3531,10 +3545,13 @@ Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   | VMULLANE | VMLALANE | VMLSLANE
   | VSQDMULHLANE | VSQRDMULHLANE | VSQRDMLAHLANE | VSQRDMLSHLANE =>
       [:: (VE16, U128); (VE32, U128); (VE16, U64); (VE32, U64) ]
-  | VSMULL | VUMULL | VSMLAL | VUMLAL | VSMLSL | VUMLSL =>
+  | VSMULL | VUMULL | VSMLAL | VUMLAL | VSMLSL | VUMLSL
+  | VSXTL | VUXTL =>
       [:: (VE8, U64); (VE16, U64); (VE32, U64) ]
-  | VSMULL2 | VUMULL2 | VSMLAL2 | VUMLAL2 | VSMLSL2 | VUMLSL2 =>
+  | VSMULL2 | VUMULL2 | VSMLAL2 | VUMLAL2 | VSMLSL2 | VUMLSL2
+  | VSXTL2 | VUXTL2 =>
       [:: (VE8, U128); (VE16, U128); (VE32, U128) ]
+  | VXTN => [:: (VE16, U128); (VE32, U128); (VE64, U128) ]
   end.
 
 (* Whether [ve] lanes in a vector of [sz] bits is a valid arrangement of
@@ -3562,7 +3579,8 @@ Definition armv8a_vmn_lanewise (vmn : armv8a_vmnemonic) : bool :=
   | VSQDMULHLANE | VSQRDMULHLANE | VSQRDMLAHLANE | VSQRDMLSHLANE
   | VSMULL | VSMULL2 | VUMULL | VUMULL2
   | VSMLAL | VSMLAL2 | VUMLAL | VUMLAL2
-  | VSMLSL | VSMLSL2 | VUMLSL | VUMLSL2 => true
+  | VSMLSL | VSMLSL2 | VUMLSL | VUMLSL2
+  | VSXTL | VSXTL2 | VUXTL | VUXTL2 | VXTN => true
   | VMOV | VLDR | VSTR
   | VAND | VBIC | VORR | VORN | VEOR | VNOT | VBSL | VBIT | VBIF
   | VEXT | VTBL
@@ -6033,6 +6051,126 @@ Definition armv8a_VUMLSL_instr (ve : velem) sz : instr_desc_t :=
 Definition armv8a_VUMLSL2_instr (ve : velem) sz : instr_desc_t :=
   mk_vlong_acc_instr VUMLSL2 ve (@armv8a_VMLSL_semi Unsigned true ve sz).
 
+(* A conversion [vmn Vd, Vn] of a source of [sz] bits to a destination of
+   [dsz] bits, which is printed as [pp_d]. *)
+Definition mk_vconv_instr vmn (ve : velem) {sz dsz}
+  (semi : word sz -> ty_w dsz) (pp_d : pp_shape) : instr_desc_t :=
+  let tin := [:: lword sz ] in
+  {|
+    id_msb_flag := MSB_CLEAR;
+    id_tin := tin;
+    id_in := [:: Ea 1 ];
+    id_tout := [:: lword dsz ];
+    id_out := [:: Ea 0 ];
+    id_semi_total := semi;
+    id_nargs := 2;
+    id_args_kinds := [:: [:: ak_v; ak_v ] ];
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_str_jas := armv8a_vmn_str vmn ve sz;
+    id_safe := [::];
+    id_err := ErrSemUndef;
+    id_init := [:: IBool true ];
+    id_doit := DOIT;
+    id_pp_asm := pp_armv8a_vop vmn [:: pp_d; pp_vec ve sz ];
+    id_valid := armv8a_vop_valid vmn ve sz;
+    id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
+  |}.
+
+(* [SXTL, SXTL2] ARM DDI 0487, C7.2
+   Signed extend long. This is an alias of SSHLL, SSHLL2 with a shift of
+   zero.
+   Syntax: SXTL{2} <Vd>.<Ta>, <Vn>.<Tb>  ==  SSHLL{2} <Vd>.<Ta>, <Vn>.<Tb>, #0
+
+   [UXTL, UXTL2] ARM DDI 0487, C7.2
+   Unsigned extend long. This is an alias of USHLL, USHLL2 with a shift of
+   zero.
+   Syntax: UXTL{2} <Vd>.<Ta>, <Vn>.<Tb>  ==  USHLL{2} <Vd>.<Ta>, <Vn>.<Tb>, #0
+
+   <Tb> is 8B, 4H or 2S, or 16B, 8H or 4S for the second form, and <Ta> is
+   8H, 4S or 2D.
+   Decode (of SSHLL and USHLL):
+           constant integer datasize = 64;
+           integer part = UInt(Q);
+           integer shift = UInt(immh:immb) - esize;
+           boolean unsigned = (U == '1');
+   where [part] is 1 for SXTL2 and UXTL2, [shift] is zero, and [unsigned] is
+   TRUE for UXTL and UXTL2.
+   Operation (of SSHLL and USHLL; A64 ISA XML, release 2023-12):
+     CheckFPAdvSIMDEnabled64();
+     bits(datasize) operand = Vpart[n, part, datasize];
+     bits(datasize*2) result;
+     integer element;
+
+     for e = 0 to elements-1
+         element = Int(Elem[operand, e, esize], unsigned) << shift;
+         Elem[result, e, 2*esize] = element<2*esize-1:0>;
+
+     V[d, datasize*2] = result;
+*)
+Definition armv8a_VXTL_semi sg part (ve : velem) sz (wn : word sz)
+  : ty_w U128 :=
+  lift1_vec'
+    (fun x : word ve => wrepr (armv8a_velem_long ve) (armv8a_int sg x))
+    U128 (armv8a_vpart part wn).
+
+Definition mk_vxtl_instr vmn sg part (ve : velem) sz : instr_desc_t :=
+  mk_vconv_instr vmn ve
+    (@armv8a_VXTL_semi sg part ve sz) (pp_vec (armv8a_velem_long ve) U128).
+
+Definition armv8a_VSXTL_instr (ve : velem) sz : instr_desc_t :=
+  mk_vxtl_instr VSXTL Signed false ve sz.
+
+Definition armv8a_VSXTL2_instr (ve : velem) sz : instr_desc_t :=
+  mk_vxtl_instr VSXTL2 Signed true ve sz.
+
+Definition armv8a_VUXTL_instr (ve : velem) sz : instr_desc_t :=
+  mk_vxtl_instr VUXTL Unsigned false ve sz.
+
+Definition armv8a_VUXTL2_instr (ve : velem) sz : instr_desc_t :=
+  mk_vxtl_instr VUXTL2 Unsigned true ve sz.
+
+(* The lane size of the destination of a narrowing operation. *)
+Definition armv8a_velem_narrow (ve : velem) : velem :=
+  match ve with
+  | VE8 | VE16 => VE8
+  | VE32 => VE16
+  | VE64 => VE32
+  end.
+
+(* [XTN, XTN2] ARM DDI 0487, C7.2
+   Extract narrow.
+   Syntax: XTN{2} <Vd>.<Tb>, <Vn>.<Ta>
+
+   <Ta> is 8H, 4S or 2D and <Tb> is 8B, 4H or 2S, or 16B, 8H or 4S for the
+   second form.
+   Decode: constant integer datasize = 64;
+           integer part = UInt(Q);
+   Operation (A64 ISA XML, release 2023-12):
+     CheckFPAdvSIMDEnabled64();
+     bits(2*datasize) operand = V[n, 2*datasize];
+     bits(datasize) result;
+     bits(2*esize) element;
+
+     for e = 0 to elements-1
+         element = Elem[operand, e, 2*esize];
+         Elem[result, e, esize] = element<esize-1:0>;
+
+     Vpart[d, part, datasize] = result;
+
+   Only XTN is described, whose [part] is 0: the result is the low half of
+   the destination register, the upper half of which is zeroed. XTN2
+   writes the upper half and keeps the low one. The arrangement of the
+   intrinsic is that of the source, whose lanes have [2*esize] bits. *)
+Definition armv8a_VXTN_semi (ve : velem) sz (wn : word sz) : ty_w U64 :=
+  lift1_vec'
+    (fun x : word ve => zero_extend (armv8a_velem_narrow ve) x) U64 wn.
+
+Definition armv8a_VXTN_instr (ve : velem) sz : instr_desc_t :=
+  mk_vconv_instr VXTN ve
+    (@armv8a_VXTN_semi ve sz) (pp_vec (armv8a_velem_narrow ve) U64).
+
 Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   : instr_desc_t :=
   match vmn with
@@ -6124,6 +6262,11 @@ Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   | VSMLSL2 => armv8a_VSMLSL2_instr ve sz
   | VUMLSL => armv8a_VUMLSL_instr ve sz
   | VUMLSL2 => armv8a_VUMLSL2_instr ve sz
+  | VSXTL => armv8a_VSXTL_instr ve sz
+  | VSXTL2 => armv8a_VSXTL2_instr ve sz
+  | VUXTL => armv8a_VUXTL_instr ve sz
+  | VUXTL2 => armv8a_VUXTL2_instr ve sz
+  | VXTN => armv8a_VXTN_instr ve sz
   end.
 
 

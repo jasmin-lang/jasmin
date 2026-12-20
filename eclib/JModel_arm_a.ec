@@ -1333,3 +1333,38 @@ abbrev [-printing] VUMLSL2_8u16 (d: W128.t) (n m: W128.t) =
   VPSUB_4u32 d (VUMULL2_8u16 n m).
 abbrev [-printing] VUMLSL2_4u32 (d: W128.t) (n m: W128.t) =
   VPSUB_2u64 d (VUMULL2_4u32 n m).
+
+(* Lane extension: the lanes of a 64-bit vector (8u8, 4u16, 2u32) are sign-
+   extended (SXTL) or zero-extended (UXTL) to the lanes, twice as wide, of
+   a 128-bit result. The second forms (16u8, 8u16, 4u32) extend the upper
+   half of a 128-bit vector. *)
+op VSXTL_8u8 (n: W64.t) : W128.t =
+  W8u16.pack8_t (W8u16.Pack.init (fun i => W16.of_int (to_sint (n \bits8 i)))).
+op VSXTL_4u16 (n: W64.t) : W128.t =
+  W4u32.pack4_t (W4u32.Pack.init (fun i => W32.of_int (to_sint (n \bits16 i)))).
+op VSXTL_2u32 (n: W64.t) : W128.t =
+  W2u64.pack2_t (W2u64.Pack.init (fun i => W64.of_int (to_sint (n \bits32 i)))).
+
+op VUXTL_8u8 (n: W64.t) : W128.t =
+  W8u16.pack8_t (W8u16.Pack.init (fun i => W16.of_int (to_uint (n \bits8 i)))).
+op VUXTL_4u16 (n: W64.t) : W128.t =
+  W4u32.pack4_t (W4u32.Pack.init (fun i => W32.of_int (to_uint (n \bits16 i)))).
+op VUXTL_2u32 (n: W64.t) : W128.t =
+  W2u64.pack2_t (W2u64.Pack.init (fun i => W64.of_int (to_uint (n \bits32 i)))).
+
+abbrev [-printing] VSXTL2_16u8 (n: W128.t) = VSXTL_8u8 (n \bits64 1).
+abbrev [-printing] VSXTL2_8u16 (n: W128.t) = VSXTL_4u16 (n \bits64 1).
+abbrev [-printing] VSXTL2_4u32 (n: W128.t) = VSXTL_2u32 (n \bits64 1).
+
+abbrev [-printing] VUXTL2_16u8 (n: W128.t) = VUXTL_8u8 (n \bits64 1).
+abbrev [-printing] VUXTL2_8u16 (n: W128.t) = VUXTL_4u16 (n \bits64 1).
+abbrev [-printing] VUXTL2_4u32 (n: W128.t) = VUXTL_2u32 (n \bits64 1).
+
+(* Narrowing: the lanes of a 128-bit vector (8u16, 4u32, 2u64) are
+   truncated to the lanes, half as wide, of a 64-bit result. *)
+op VXTN_8u16 (n: W128.t) : W64.t =
+  W8u8.pack8_t (W8u8.Pack.init (fun i => W8.of_int (to_uint (n \bits16 i)))).
+op VXTN_4u32 (n: W128.t) : W64.t =
+  W4u16.pack4_t (W4u16.Pack.init (fun i => W16.of_int (to_uint (n \bits32 i)))).
+op VXTN_2u64 (n: W128.t) : W64.t =
+  W2u32.pack2_t (W2u32.Pack.init (fun i => W32.of_int (to_uint (n \bits64 i)))).
