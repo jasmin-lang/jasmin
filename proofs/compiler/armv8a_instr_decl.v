@@ -516,7 +516,11 @@ Variant armv8a_vmnemonic : Type :=
 (* Reductions across lanes and population count *)
 | VADDV                          (* Add across vector *)
 | VUMAXV                         (* Unsigned maximum across vector *)
-| VCNT.                          (* Population count per byte *)
+| VCNT                           (* Population count per byte *)
+
+(* Rounding shifts by immediate *)
+| VSRSHR                         (* Signed rounding shift right *)
+| VURSHR.                        (* Unsigned rounding shift right *)
 
 #[ export ]
 Instance eqTC_armv8a_vmnemonic : eqTypeC armv8a_vmnemonic :=
@@ -546,6 +550,7 @@ Definition armv8a_vmnemonics : seq armv8a_vmnemonic :=
     ; VSMLSL; VSMLSL2; VUMLSL; VUMLSL2
     ; VSXTL; VSXTL2; VUXTL; VUXTL2; VXTN
     ; VADDV; VUMAXV; VCNT
+    ; VSRSHR; VURSHR
   ].
 
 Lemma armv8a_vmnemonic_fin_axiom : Finite.axiom armv8a_vmnemonics.
@@ -647,6 +652,8 @@ Definition string_of_armv8a_vmnemonic (vmn : armv8a_vmnemonic) : string :=
   | VADDV => "ADDV"
   | VUMAXV => "UMAXV"
   | VCNT => "CNT"
+  | VSRSHR => "SRSHR"
+  | VURSHR => "URSHR"
   end%string.
 
 (* The forms of a mnemonic whose last source is a lane of a vector register,
@@ -3535,7 +3542,7 @@ Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   | VEXT | VTBL | VREV16 =>
       [:: (VE8, U128); (VE8, U64) ]
   | VADD | VSUB | VNEG | VABS
-  | VSHL | VUSHR | VSSHR | VSLI | VSRI | VUSRA | VSSRA
+  | VSHL | VUSHR | VSSHR | VSLI | VSRI | VUSRA | VSSRA | VSRSHR | VURSHR
   | VUSHL | VSSHL
   | VZIP1 | VZIP2 | VUZP1 | VUZP2 | VTRN1 | VTRN2
   | VCMEQ | VCMGT | VCMGE | VCMHI | VCMHS | VCMTST
@@ -3596,7 +3603,8 @@ Definition armv8a_vmn_lanewise (vmn : armv8a_vmnemonic) : bool :=
   | VSMLAL | VSMLAL2 | VUMLAL | VUMLAL2
   | VSMLSL | VSMLSL2 | VUMLSL | VUMLSL2
   | VSXTL | VSXTL2 | VUXTL | VUXTL2 | VXTN
-  | VADDV | VUMAXV | VCNT => true
+  | VADDV | VUMAXV | VCNT
+  | VSRSHR | VURSHR => true
   | VMOV | VLDR | VSTR
   | VAND | VBIC | VORR | VORN | VEOR | VNOT | VBSL | VBIT | VBIF
   | VEXT | VTBL
@@ -6265,6 +6273,39 @@ Definition armv8a_VCNT_semi (ve : velem) sz (wn : word sz) : ty_w sz :=
 Definition armv8a_VCNT_instr (ve : velem) sz : instr_desc_t :=
   mk_vunop_instr VCNT ve DOIT (@armv8a_VCNT_semi ve sz).
 
+(* [SRSHR] ARM DDI 0487, C7.2
+   Signed rounding shift right (immediate).
+   Syntax: SRSHR <Vd>.<T>, <Vn>.<T>, #<shift>
+
+   [URSHR] ARM DDI 0487, C7.2
+   Unsigned rounding shift right (immediate).
+   Syntax: URSHR <Vd>.<T>, <Vn>.<T>, #<shift>
+
+   <T> is 8B, 16B, 4H, 8H, 2S, 4S or 2D, and <shift> is in the range 1 to
+   the lane size. Their decoding and their operation are those of SSHR and
+   USHR, quoted above, where [round] is TRUE and [accumulate] is FALSE:
+     integer round_const = if round then (1 << (shift - 1)) else 0;
+     ...
+     for e = 0 to elements-1
+         element = (Int(Elem[operand, e, esize], unsigned) + round_const) >> shift;
+         Elem[result, e, esize] = Elem[operand2, e, esize] + element<esize-1:0>;
+   The rounding constant is added to the integer value of the lane, signed
+   for SRSHR and unsigned for URSHR, so that the sum does not wrap: the
+   quotient by 2^shift is rounded to the nearest integer, halves upwards. *)
+Definition armv8a_VRSHR_semi sg (ve : velem) sz (wn : word sz)
+  (shift : word U8) : ty_w sz :=
+  let shift := wunsigned shift in
+  let round_const := Z.shiftl 1 (shift - 1) in
+  lift1_vec ve
+    (fun x => wrepr ve (Z.shiftr (armv8a_int sg x + round_const) shift))
+    sz wn.
+
+Definition armv8a_VSRSHR_instr (ve : velem) sz : instr_desc_t :=
+  mk_vshift_instr VSRSHR ve true DOIT (@armv8a_VRSHR_semi Signed ve sz).
+
+Definition armv8a_VURSHR_instr (ve : velem) sz : instr_desc_t :=
+  mk_vshift_instr VURSHR ve true DOIT (@armv8a_VRSHR_semi Unsigned ve sz).
+
 Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   : instr_desc_t :=
   match vmn with
@@ -6364,6 +6405,8 @@ Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   | VADDV => armv8a_VADDV_instr ve sz
   | VUMAXV => armv8a_VUMAXV_instr ve sz
   | VCNT => armv8a_VCNT_instr ve sz
+  | VSRSHR => armv8a_VSRSHR_instr ve sz
+  | VURSHR => armv8a_VURSHR_instr ve sz
   end.
 
 

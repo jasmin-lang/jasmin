@@ -1405,3 +1405,42 @@ op cnt_8 (x: W8.t) : W8.t = W8.of_int (count idfun (W8.w2bits x)).
 
 op VCNT_16u8 (n: W128.t) : W128.t = W16u8.map cnt_8 n.
 op VCNT_8u8 (n: W64.t) : W64.t = W8u8.map cnt_8 n.
+
+(* Rounding shifts right by immediate, on 128-bit (16u8, 8u16, 4u32, 2u64)
+   and 64-bit (8u8, 4u16, 2u32) vectors: half of the divisor is added to
+   the value of each lane, a signed (SRSHR) or an unsigned (URSHR) integer,
+   before it is divided by 2^shift, rounding towards minus infinity. The
+   shift amount is in the range 1 to the lane size. *)
+op srshr_8 (n: W8.t) (x: W8.t) : W8.t =
+  W8.of_int ((to_sint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+op srshr_16 (n: W8.t) (x: W16.t) : W16.t =
+  W16.of_int ((to_sint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+op srshr_32 (n: W8.t) (x: W32.t) : W32.t =
+  W32.of_int ((to_sint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+op srshr_64 (n: W8.t) (x: W64.t) : W64.t =
+  W64.of_int ((to_sint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+
+op urshr_8 (n: W8.t) (x: W8.t) : W8.t =
+  W8.of_int ((to_uint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+op urshr_16 (n: W8.t) (x: W16.t) : W16.t =
+  W16.of_int ((to_uint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+op urshr_32 (n: W8.t) (x: W32.t) : W32.t =
+  W32.of_int ((to_uint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+op urshr_64 (n: W8.t) (x: W64.t) : W64.t =
+  W64.of_int ((to_uint x + 2^(to_uint n - 1)) %/ 2^(to_uint n)).
+
+op VSRSHR_16u8 (w: W128.t) (n: W8.t) : W128.t = W16u8.map (srshr_8 n) w.
+op VSRSHR_8u16 (w: W128.t) (n: W8.t) : W128.t = W8u16.map (srshr_16 n) w.
+op VSRSHR_4u32 (w: W128.t) (n: W8.t) : W128.t = W4u32.map (srshr_32 n) w.
+op VSRSHR_2u64 (w: W128.t) (n: W8.t) : W128.t = W2u64.map (srshr_64 n) w.
+op VSRSHR_8u8 (w: W64.t) (n: W8.t) : W64.t = W8u8.map (srshr_8 n) w.
+op VSRSHR_4u16 (w: W64.t) (n: W8.t) : W64.t = W4u16.map (srshr_16 n) w.
+op VSRSHR_2u32 (w: W64.t) (n: W8.t) : W64.t = W2u32.map (srshr_32 n) w.
+
+op VURSHR_16u8 (w: W128.t) (n: W8.t) : W128.t = W16u8.map (urshr_8 n) w.
+op VURSHR_8u16 (w: W128.t) (n: W8.t) : W128.t = W8u16.map (urshr_16 n) w.
+op VURSHR_4u32 (w: W128.t) (n: W8.t) : W128.t = W4u32.map (urshr_32 n) w.
+op VURSHR_2u64 (w: W128.t) (n: W8.t) : W128.t = W2u64.map (urshr_64 n) w.
+op VURSHR_8u8 (w: W64.t) (n: W8.t) : W64.t = W8u8.map (urshr_8 n) w.
+op VURSHR_4u16 (w: W64.t) (n: W8.t) : W64.t = W4u16.map (urshr_16 n) w.
+op VURSHR_2u32 (w: W64.t) (n: W8.t) : W64.t = W2u32.map (urshr_32 n) w.

@@ -1,0 +1,67 @@
+// Rounding shifts right by immediate, through their intrinsics, in every
+// arrangement that the architecture allows: SRSHR and URSHR shift each
+// lane right, as a signed or an unsigned integer, and round the result to
+// the nearest integer. The shift amount is in the range 1 to the lane
+// size; both bounds are used.
+
+// 128-bit vectors: .16b, .8h, .4s, .2d.
+export
+fn neon_rshr(reg u64 p) {
+    reg u128 a c;
+
+    a = [:u128 p];
+
+    c = #VSRSHR_16u8(a, 1);
+    c = #VSRSHR_16u8(c, 8);
+    c = #VSRSHR_8u16(c, 1);
+    c = #VSRSHR_8u16(c, 16);
+    c = #VSRSHR_4u32(c, 1);
+    c = #VSRSHR_4u32(c, 32);
+    c = #VSRSHR_2u64(c, 1);
+    c = #VSRSHR_2u64(c, 64);
+    [:u128 p + 16] = c;
+
+    c = #VURSHR_16u8(a, 1);
+    c = #VURSHR_16u8(c, 8);
+    c = #VURSHR_8u16(c, 1);
+    c = #VURSHR_8u16(c, 16);
+    c = #VURSHR_4u32(c, 1);
+    c = #VURSHR_4u32(c, 32);
+    c = #VURSHR_2u64(c, 1);
+    c = #VURSHR_2u64(c, 64);
+    [:u128 p + 32] = c;
+}
+
+// 64-bit vectors: .8b, .4h, .2s. They operate on the low halves of the
+// vector registers and zero the upper halves: the result, cast to u128, is
+// the whole register.
+export
+fn neon_rshr64(reg u64 p) {
+    reg u128 a c;
+
+    a = [:u128 p];
+
+    c = (128u)#VSRSHR_8u8(a, 1);
+    c = (128u)#VSRSHR_8u8(c, 8);
+    c = (128u)#VSRSHR_4u16(c, 1);
+    c = (128u)#VSRSHR_4u16(c, 16);
+    c = (128u)#VSRSHR_2u32(c, 1);
+    c = (128u)#VSRSHR_2u32(c, 32);
+    [:u128 p + 16] = c;
+
+    c = (128u)#VURSHR_8u8(a, 1);
+    c = (128u)#VURSHR_8u8(c, 8);
+    c = (128u)#VURSHR_4u16(c, 1);
+    c = (128u)#VURSHR_4u16(c, 16);
+    c = (128u)#VURSHR_2u32(c, 1);
+    c = (128u)#VURSHR_2u32(c, 32);
+    [:u128 p + 32] = c;
+}
+
+// On vector arguments, results in V registers.
+export
+fn neon_rshr_args(reg u128 x y) -> reg u128, reg u128 {
+    x = #VSRSHR_4u32(x, 13);
+    y = #VURSHR_8u16(y, 3);
+    return x, y;
+}
