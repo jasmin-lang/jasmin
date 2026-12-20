@@ -1231,3 +1231,49 @@ abbrev [-printing] VSQRDMLSHLANE_4u16 (d n: W64.t) (m: W128.t) (i: W8.t) =
   VSQRDMLSH_4u16 d n (VDUPLANE_4u16 m i).
 abbrev [-printing] VSQRDMLSHLANE_2u32 (d n: W64.t) (m: W128.t) (i: W8.t) =
   VSQRDMLSH_2u32 d n (VDUPLANE_2u32 m i).
+
+(* Long multiplications: the lanes of 64-bit vectors (8u8, 4u16, 2u32) are
+   multiplied, as signed (SMULL) or unsigned (UMULL) integers, into the
+   lanes, twice as wide, of a 128-bit result. The second forms (16u8, 8u16,
+   4u32) multiply the upper halves of 128-bit vectors. *)
+op smull_8 (x y: W8.t) : W16.t = W16.of_int (to_sint x * to_sint y).
+op smull_16 (x y: W16.t) : W32.t = W32.of_int (to_sint x * to_sint y).
+op smull_32 (x y: W32.t) : W64.t = W64.of_int (to_sint x * to_sint y).
+
+op umull_8 (x y: W8.t) : W16.t = W16.of_int (to_uint x * to_uint y).
+op umull_16 (x y: W16.t) : W32.t = W32.of_int (to_uint x * to_uint y).
+op umull_32 (x y: W32.t) : W64.t = W64.of_int (to_uint x * to_uint y).
+
+op VSMULL_8u8 (n m: W64.t) : W128.t =
+  W8u16.pack8_t (W8u16.Pack.init (fun i =>
+    smull_8 (n \bits8 i) (m \bits8 i))).
+op VSMULL_4u16 (n m: W64.t) : W128.t =
+  W4u32.pack4_t (W4u32.Pack.init (fun i =>
+    smull_16 (n \bits16 i) (m \bits16 i))).
+op VSMULL_2u32 (n m: W64.t) : W128.t =
+  W2u64.pack2_t (W2u64.Pack.init (fun i =>
+    smull_32 (n \bits32 i) (m \bits32 i))).
+
+op VUMULL_8u8 (n m: W64.t) : W128.t =
+  W8u16.pack8_t (W8u16.Pack.init (fun i =>
+    umull_8 (n \bits8 i) (m \bits8 i))).
+op VUMULL_4u16 (n m: W64.t) : W128.t =
+  W4u32.pack4_t (W4u32.Pack.init (fun i =>
+    umull_16 (n \bits16 i) (m \bits16 i))).
+op VUMULL_2u32 (n m: W64.t) : W128.t =
+  W2u64.pack2_t (W2u64.Pack.init (fun i =>
+    umull_32 (n \bits32 i) (m \bits32 i))).
+
+abbrev [-printing] VSMULL2_16u8 (n m: W128.t) =
+  VSMULL_8u8 (n \bits64 1) (m \bits64 1).
+abbrev [-printing] VSMULL2_8u16 (n m: W128.t) =
+  VSMULL_4u16 (n \bits64 1) (m \bits64 1).
+abbrev [-printing] VSMULL2_4u32 (n m: W128.t) =
+  VSMULL_2u32 (n \bits64 1) (m \bits64 1).
+
+abbrev [-printing] VUMULL2_16u8 (n m: W128.t) =
+  VUMULL_8u8 (n \bits64 1) (m \bits64 1).
+abbrev [-printing] VUMULL2_8u16 (n m: W128.t) =
+  VUMULL_4u16 (n \bits64 1) (m \bits64 1).
+abbrev [-printing] VUMULL2_4u32 (n m: W128.t) =
+  VUMULL_2u32 (n \bits64 1) (m \bits64 1).

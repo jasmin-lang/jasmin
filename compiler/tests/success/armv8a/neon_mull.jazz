@@ -1,0 +1,62 @@
+// Long multiplication NEON instructions, through their intrinsics, in
+// every arrangement that the architecture allows: SMULL and UMULL multiply
+// the 8-, 16- or 32-bit lanes of their sources, as signed or unsigned
+// integers, into lanes twice as wide. The arrangement of an intrinsic is
+// that of its sources; the product is the whole destination register.
+
+// The first forms multiply the low halves of their sources, u64 values
+// that live in vector registers (a u128 is truncated to its low half):
+// .8b, .4h and .2s into .8h, .4s and .2d.
+export
+fn neon_mull(reg u64 p) {
+    reg u128 a b c;
+
+    a = [:u128 p];
+    b = [:u128 p + 16];
+
+    c = #VSMULL_8u8(a, b);
+    [:u128 p + 32] = c;
+    c = #VSMULL_4u16(a, b);
+    [:u128 p + 48] = c;
+    c = #VSMULL_2u32(a, b);
+    [:u128 p + 64] = c;
+    c = #VUMULL_8u8(a, b);
+    [:u128 p + 80] = c;
+    c = #VUMULL_4u16(a, b);
+    [:u128 p + 96] = c;
+    c = #VUMULL_2u32(a, b);
+    [:u128 p + 112] = c;
+}
+
+// The second forms multiply the upper halves of their sources: .16b, .8h
+// and .4s into .8h, .4s and .2d.
+export
+fn neon_mull2(reg u64 p) {
+    reg u128 a b c;
+
+    a = [:u128 p];
+    b = [:u128 p + 16];
+
+    c = #VSMULL2_16u8(a, b);
+    [:u128 p + 32] = c;
+    c = #VSMULL2_8u16(a, b);
+    [:u128 p + 48] = c;
+    c = #VSMULL2_4u32(a, b);
+    [:u128 p + 64] = c;
+    c = #VUMULL2_16u8(a, b);
+    [:u128 p + 80] = c;
+    c = #VUMULL2_8u16(a, b);
+    [:u128 p + 96] = c;
+    c = #VUMULL2_4u32(a, b);
+    [:u128 p + 112] = c;
+}
+
+// On vector arguments, results in V registers: the 64-bit products of the
+// four 32-bit lanes of two vectors.
+export
+fn neon_mull_args(reg u128 x y) -> reg u128, reg u128 {
+    reg u128 l h;
+    l = #VSMULL_2u32(x, y);
+    h = #VSMULL2_4u32(x, y);
+    return l, h;
+}

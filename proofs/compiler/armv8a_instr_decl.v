@@ -484,7 +484,13 @@ Variant armv8a_vmnemonic : Type :=
 | VSQDMULHLANE                   (* SQDMULH by element *)
 | VSQRDMULHLANE                  (* SQRDMULH by element *)
 | VSQRDMLAHLANE                  (* SQRDMLAH by element *)
-| VSQRDMLSHLANE.                 (* SQRDMLSH by element *)
+| VSQRDMLSHLANE                  (* SQRDMLSH by element *)
+
+(* Long multiplications *)
+| VSMULL                         (* Signed multiply long *)
+| VSMULL2                        (* Signed multiply long, upper halves *)
+| VUMULL                         (* Unsigned multiply long *)
+| VUMULL2.                       (* Unsigned multiply long, upper halves *)
 
 #[ export ]
 Instance eqTC_armv8a_vmnemonic : eqTypeC armv8a_vmnemonic :=
@@ -509,6 +515,7 @@ Definition armv8a_vmnemonics : seq armv8a_vmnemonic :=
     ; VSQDMULH; VSQRDMULH; VSQRDMLAH; VSQRDMLSH
     ; VMULLANE; VMLALANE; VMLSLANE
     ; VSQDMULHLANE; VSQRDMULHLANE; VSQRDMLAHLANE; VSQRDMLSHLANE
+    ; VSMULL; VSMULL2; VUMULL; VUMULL2
   ].
 
 Lemma armv8a_vmnemonic_fin_axiom : Finite.axiom armv8a_vmnemonics.
@@ -590,6 +597,10 @@ Definition string_of_armv8a_vmnemonic (vmn : armv8a_vmnemonic) : string :=
   | VSQRDMULH | VSQRDMULHLANE => "SQRDMULH"
   | VSQRDMLAH | VSQRDMLAHLANE => "SQRDMLAH"
   | VSQRDMLSH | VSQRDMLSHLANE => "SQRDMLSH"
+  | VSMULL => "SMULL"
+  | VSMULL2 => "SMULL2"
+  | VUMULL => "UMULL"
+  | VUMULL2 => "UMULL2"
   end%string.
 
 (* The forms of a mnemonic whose last source is a lane of a vector register,
@@ -3464,7 +3475,9 @@ Arguments armv8a_extend_semi {ws} sign ws' wn /.
    register. EOR3 and BCAX operate on a whole register, as bytes, RAX1 and
    XAR on 64-bit lanes of a whole register. SQDMULH, SQRDMULH, SQRDMLAH and
    SQRDMLSH, and the multiplications by element, have 16- and 32-bit lanes
-   only. *)
+   only. The arrangement of a long operation is that of its sources, 64-bit
+   vectors of 8-, 16- or 32-bit lanes, or, for its second form, whole
+   registers of which it reads the upper half. *)
 Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   match vmn with
   | VMOV | VLDR | VSTR => [:: (VE8, U128) ]
@@ -3494,6 +3507,8 @@ Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   | VMULLANE | VMLALANE | VMLSLANE
   | VSQDMULHLANE | VSQRDMULHLANE | VSQRDMLAHLANE | VSQRDMLSHLANE =>
       [:: (VE16, U128); (VE32, U128); (VE16, U64); (VE32, U64) ]
+  | VSMULL | VUMULL => [:: (VE8, U64); (VE16, U64); (VE32, U64) ]
+  | VSMULL2 | VUMULL2 => [:: (VE8, U128); (VE16, U128); (VE32, U128) ]
   end.
 
 (* Whether [ve] lanes in a vector of [sz] bits is a valid arrangement of
@@ -3518,7 +3533,8 @@ Definition armv8a_vmn_lanewise (vmn : armv8a_vmnemonic) : bool :=
   | VMLA | VMLS
   | VSQDMULH | VSQRDMULH | VSQRDMLAH | VSQRDMLSH
   | VMULLANE | VMLALANE | VMLSLANE
-  | VSQDMULHLANE | VSQRDMULHLANE | VSQRDMLAHLANE | VSQRDMLSHLANE => true
+  | VSQDMULHLANE | VSQRDMULHLANE | VSQRDMLAHLANE | VSQRDMLSHLANE
+  | VSMULL | VSMULL2 | VUMULL | VUMULL2 => true
   | VMOV | VLDR | VSTR
   | VAND | VBIC | VORR | VORN | VEOR | VNOT | VBSL | VBIT | VBIF
   | VEXT | VTBL
@@ -5767,6 +5783,115 @@ Definition armv8a_VSQRDMLSHLANE_instr (ve : velem) sz : instr_desc_t :=
   mk_vbinop_lane_acc_instr VSQRDMLSHLANE ve NOT_DOIT
     (@armv8a_VSQRDMLSHLANE_semi ve sz).
 
+(* -------------------------------------------------------------------- *)
+(* Long operations: the lanes of the destination, a whole register, are
+   twice as wide as those of the sources. The sources of the first form
+   are 64-bit vectors, the low halves of their registers; those of the
+   second form (SMULL2, ...) are the upper halves of whole registers. The
+   arrangement of the intrinsic is that of the sources:
+   [#VSMULL_4u16(a, b)] on [u64] values, [#VSMULL2_8u16(a, b)] on [u128]
+   values, both of result [u128]. *)
+
+(* The lane size of the destination of a long operation. *)
+Definition armv8a_velem_long (ve : velem) : velem :=
+  match ve with
+  | VE8 => VE16
+  | VE16 => VE32
+  | VE32 | VE64 => VE64
+  end.
+
+(* [Vpart[n, part, 64]] of a source of [sz] bits: the 64-bit vector itself
+   (part 0) or the upper half of the register (part 1). *)
+Definition armv8a_vpart (part : bool) sz (w : word sz) : u64 :=
+  if part then armv8a_vpart_high (zero_extend U128 w) else zero_extend U64 w.
+
+(* [Int(x, unsigned)]. *)
+Definition armv8a_int (sg : signedness) ws (x : word ws) : Z :=
+  if sg is Signed then wsigned x else wunsigned x.
+
+(* A long operation [vmn Vd.<Ta>, Vn.<Tb>, Vm.<Tb>] on sources of [sz]
+   bits. *)
+Definition mk_vlong_instr vmn (ve : velem) {sz}
+  (semi : word sz -> word sz -> ty_w U128) : instr_desc_t :=
+  let tin := [:: lword sz; lword sz ] in
+  {|
+    id_msb_flag := MSB_CLEAR;
+    id_tin := tin;
+    id_in := [:: Ea 1; Ea 2 ];
+    id_tout := [:: lword U128 ];
+    id_out := [:: Ea 0 ];
+    id_semi_total := semi;
+    id_nargs := 3;
+    id_args_kinds := [:: [:: ak_v; ak_v; ak_v ] ];
+    id_eq_size := refl_equal;
+    id_check_dest := refl_equal;
+    id_str_jas := armv8a_vmn_str vmn ve sz;
+    id_safe := [::];
+    id_err := ErrSemUndef;
+    id_init := [:: IBool true ];
+    id_doit := DOIT;
+    id_pp_asm :=
+      pp_armv8a_vop vmn
+        [:: pp_vec (armv8a_velem_long ve) U128; pp_vec ve sz; pp_vec ve sz ];
+    id_valid := armv8a_vop_valid vmn ve sz;
+    id_wf := refl_equal;
+    id_init_dflt := init_dflt_true erefl erefl;
+  |}.
+
+(* [SMULL, SMULL2 (vector)] ARM DDI 0487, C7.2
+   Signed multiply long (vector).
+   Syntax: SMULL{2} <Vd>.<Ta>, <Vn>.<Tb>, <Vm>.<Tb>
+
+   [UMULL, UMULL2 (vector)] ARM DDI 0487, C7.2
+   Unsigned multiply long (vector).
+   Syntax: UMULL{2} <Vd>.<Ta>, <Vn>.<Tb>, <Vm>.<Tb>
+
+   <Tb> is 8B, 4H or 2S, or 16B, 8H or 4S for the second form, and <Ta> is
+   8H, 4S or 2D (64-bit source lanes are reserved).
+   Decode: constant integer datasize = 64;
+           integer part = UInt(Q);
+           boolean unsigned = (U == '1');
+   where [part] is 1 for SMULL2 and UMULL2, and [unsigned] is TRUE for UMULL
+   and UMULL2.
+   Operation (A64 ISA XML, release 2023-12):
+     CheckFPAdvSIMDEnabled64();
+     bits(datasize) operand1 = Vpart[n, part, datasize];
+     bits(datasize) operand2 = Vpart[m, part, datasize];
+     bits(2*datasize) result;
+     integer element1;
+     integer element2;
+
+     for e = 0 to elements-1
+         element1 = Int(Elem[operand1, e, esize], unsigned);
+         element2 = Int(Elem[operand2, e, esize], unsigned);
+         Elem[result, e, 2*esize] = (element1*element2)<2*esize-1:0>;
+
+     V[d, 2*datasize] = result;
+*)
+Definition armv8a_vmull (sg : signedness) (ve : velem) (op1 op2 : u64)
+  : u128 :=
+  make_vec U128
+    (map2
+       (fun x y : word ve =>
+          wrepr (armv8a_velem_long ve) (armv8a_int sg x * armv8a_int sg y))
+       (split_vec ve op1) (split_vec ve op2)).
+
+Definition armv8a_VMULL_semi sg part (ve : velem) sz (wn wm : word sz)
+  : ty_w U128 :=
+  armv8a_vmull sg ve (armv8a_vpart part wn) (armv8a_vpart part wm).
+
+Definition armv8a_VSMULL_instr (ve : velem) sz : instr_desc_t :=
+  mk_vlong_instr VSMULL ve (@armv8a_VMULL_semi Signed false ve sz).
+
+Definition armv8a_VSMULL2_instr (ve : velem) sz : instr_desc_t :=
+  mk_vlong_instr VSMULL2 ve (@armv8a_VMULL_semi Signed true ve sz).
+
+Definition armv8a_VUMULL_instr (ve : velem) sz : instr_desc_t :=
+  mk_vlong_instr VUMULL ve (@armv8a_VMULL_semi Unsigned false ve sz).
+
+Definition armv8a_VUMULL2_instr (ve : velem) sz : instr_desc_t :=
+  mk_vlong_instr VUMULL2 ve (@armv8a_VMULL_semi Unsigned true ve sz).
+
 Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   : instr_desc_t :=
   match vmn with
@@ -5846,6 +5971,10 @@ Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   | VSQRDMULHLANE => armv8a_VSQRDMULHLANE_instr ve sz
   | VSQRDMLAHLANE => armv8a_VSQRDMLAHLANE_instr ve sz
   | VSQRDMLSHLANE => armv8a_VSQRDMLSHLANE_instr ve sz
+  | VSMULL => armv8a_VSMULL_instr ve sz
+  | VSMULL2 => armv8a_VSMULL2_instr ve sz
+  | VUMULL => armv8a_VUMULL_instr ve sz
+  | VUMULL2 => armv8a_VUMULL2_instr ve sz
   end.
 
 
