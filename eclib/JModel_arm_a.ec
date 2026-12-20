@@ -1368,3 +1368,40 @@ op VXTN_4u32 (n: W128.t) : W64.t =
   W4u16.pack4_t (W4u16.Pack.init (fun i => W16.of_int (to_uint (n \bits32 i)))).
 op VXTN_2u64 (n: W128.t) : W64.t =
   W2u32.pack2_t (W2u32.Pack.init (fun i => W32.of_int (to_uint (n \bits64 i)))).
+
+(* Reductions across the lanes of 128-bit (16u8, 8u16, 4u32) and 64-bit
+   (8u8, 4u16) vectors, to a word of the size of a lane: their sum, modulo
+   that size (ADDV), or their unsigned maximum (UMAXV). *)
+op VADDV_16u8 (n: W128.t) : W8.t =
+  foldr (fun (x acc: W8.t) => x + acc) W8.zero (W16u8.to_list n).
+op VADDV_8u16 (n: W128.t) : W16.t =
+  foldr (fun (x acc: W16.t) => x + acc) W16.zero (W8u16.to_list n).
+op VADDV_4u32 (n: W128.t) : W32.t =
+  foldr (fun (x acc: W32.t) => x + acc) W32.zero (W4u32.to_list n).
+op VADDV_8u8 (n: W64.t) : W8.t =
+  foldr (fun (x acc: W8.t) => x + acc) W8.zero (W8u8.to_list n).
+op VADDV_4u16 (n: W64.t) : W16.t =
+  foldr (fun (x acc: W16.t) => x + acc) W16.zero (W4u16.to_list n).
+
+op VUMAXV_16u8 (n: W128.t) : W8.t =
+  foldr (fun (x acc: W8.t) => if acc \ult x then x else acc) W8.zero
+        (W16u8.to_list n).
+op VUMAXV_8u16 (n: W128.t) : W16.t =
+  foldr (fun (x acc: W16.t) => if acc \ult x then x else acc) W16.zero
+        (W8u16.to_list n).
+op VUMAXV_4u32 (n: W128.t) : W32.t =
+  foldr (fun (x acc: W32.t) => if acc \ult x then x else acc) W32.zero
+        (W4u32.to_list n).
+op VUMAXV_8u8 (n: W64.t) : W8.t =
+  foldr (fun (x acc: W8.t) => if acc \ult x then x else acc) W8.zero
+        (W8u8.to_list n).
+op VUMAXV_4u16 (n: W64.t) : W16.t =
+  foldr (fun (x acc: W16.t) => if acc \ult x then x else acc) W16.zero
+        (W4u16.to_list n).
+
+(* Population count of each byte of 128-bit (16u8) and 64-bit (8u8)
+   vectors. *)
+op cnt_8 (x: W8.t) : W8.t = W8.of_int (count idfun (W8.w2bits x)).
+
+op VCNT_16u8 (n: W128.t) : W128.t = W16u8.map cnt_8 n.
+op VCNT_8u8 (n: W64.t) : W64.t = W8u8.map cnt_8 n.

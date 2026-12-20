@@ -7,9 +7,10 @@
    paired with; a SIMD&FP register as a vector with its arrangement, the
    number and size of its lanes ([v0.16b], [v0.4s], [v0.2s], [v0.1q],
    ...), as an element and the index of one of its lanes ([v1.s[2]]), as a
-   list of vectors ([{ v1.16b }]), or in its 128-bit scalar form ([q0]); a
-   shift amount with the name of the shift ([lsl #3]), omitted when it is
-   zero. Immediate values are printed as nonnegative integers. *)
+   list of vectors ([{ v1.16b }]), or through its scalar view of a given
+   size ([q0], [s0], ...); a shift amount with the name of the shift
+   ([lsl #3]), omitted when it is zero. Immediate values are printed as
+   nonnegative integers. *)
 
 open Arch_decl
 open Utils
@@ -67,14 +68,6 @@ let pp_reg_address addr =
 
 let pp_xreg = hash_to_string arch.toS_x.to_string
 
-(* A SIMD&FP register [v<n>]: as a vector with the given arrangement
-   ([v<n>.16b]), or through its 128-bit scalar view ([q<n>]). *)
-let pp_xregister ?arrangement r =
-  let v = pp_xreg r in
-  match arrangement with
-  | Some arr -> Format.asprintf "%s.%s" v arr
-  | None -> "q" ^ String.sub v 1 (String.length v - 1)
-
 (* The element size specifier of lanes of [ve] bits ([b], [h], [s], [d],
    [q]). *)
 let element_size (ve : Wsize.wsize) =
@@ -85,6 +78,15 @@ let element_size (ve : Wsize.wsize) =
   | U64 -> "d"
   | U128 -> "q"
   | U256 -> assert false
+
+(* A SIMD&FP register [v<n>]: as a vector with the given arrangement
+   ([v<n>.16b]), or through its scalar view of [scalar] bits ([b<n>],
+   [h<n>], [s<n>], [d<n>], [q<n>]). *)
+let pp_xregister ?arrangement ~scalar r =
+  let v = pp_xreg r in
+  match arrangement with
+  | Some arr -> Format.asprintf "%s.%s" v arr
+  | None -> element_size scalar ^ String.sub v 1 (String.length v - 1)
 
 (* The arrangement of a vector of size [ws] with lanes of [ve] bits: the
    number of lanes and the element size ([8b], [16b], [4s], [1q], ...). *)
@@ -97,7 +99,7 @@ let pp_condt = hash_to_string string_of_condt
 (* A64 has no conditional execution: a condition is always a proper operand
    (CSEL, CSET, ...), declared last in the argument list, so it is printed
    in place like any other operand. *)
-let pp_asm_arg ?(wform = false) ?arrangement (arg : (register, Arch_utils.empty, xregister, rflag, condt) asm_arg) =
+let pp_asm_arg ?(wform = false) ?arrangement ?(scalar = Wsize.U128) (arg : (register, Arch_utils.empty, xregister, rflag, condt) asm_arg) =
   match arg with
   | Condt ct -> pp_condt ct
   | Imm (ws, w) -> pp_imm (Conv.z_unsigned_of_word ws w)
@@ -112,14 +114,15 @@ let pp_asm_arg ?(wform = false) ?arrangement (arg : (register, Arch_utils.empty,
         ~internal:true
         "memory operand relative to the instruction pointer"
   | ImmRip _ -> assert false (* Only on the ARM M-profile. *)
-  | XReg r -> pp_xregister ?arrangement r
+  | XReg r -> pp_xregister ?arrangement ~scalar r
 
 (* -------------------------------------------------------------------- *)
 
 (* An operand, as the instruction description requests it. *)
 let pp_arg (a : (register, Arch_utils.empty, xregister, rflag, condt) pp_arg) =
   match a with
-  | PPa_full (ws, a) -> Some (pp_asm_arg ~wform:(Wsize.size_8_32 ws) a)
+  | PPa_full (ws, a) ->
+      Some (pp_asm_arg ~wform:(Wsize.size_8_32 ws) ~scalar:ws a)
   | PPa_vec (ve, ws, a) ->
       Some (pp_asm_arg ~arrangement:(vector_arrangement ve ws) a)
   | PPa_lane (ve, r, Imm (ws, i)) ->

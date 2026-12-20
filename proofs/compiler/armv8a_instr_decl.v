@@ -511,7 +511,12 @@ Variant armv8a_vmnemonic : Type :=
 | VSXTL2                         (* Signed extend long, upper half *)
 | VUXTL                          (* Unsigned extend long *)
 | VUXTL2                         (* Unsigned extend long, upper half *)
-| VXTN.                          (* Extract narrow *)
+| VXTN                           (* Extract narrow *)
+
+(* Reductions across lanes and population count *)
+| VADDV                          (* Add across vector *)
+| VUMAXV                         (* Unsigned maximum across vector *)
+| VCNT.                          (* Population count per byte *)
 
 #[ export ]
 Instance eqTC_armv8a_vmnemonic : eqTypeC armv8a_vmnemonic :=
@@ -540,6 +545,7 @@ Definition armv8a_vmnemonics : seq armv8a_vmnemonic :=
     ; VSMLAL; VSMLAL2; VUMLAL; VUMLAL2
     ; VSMLSL; VSMLSL2; VUMLSL; VUMLSL2
     ; VSXTL; VSXTL2; VUXTL; VUXTL2; VXTN
+    ; VADDV; VUMAXV; VCNT
   ].
 
 Lemma armv8a_vmnemonic_fin_axiom : Finite.axiom armv8a_vmnemonics.
@@ -638,6 +644,9 @@ Definition string_of_armv8a_vmnemonic (vmn : armv8a_vmnemonic) : string :=
   | VUXTL => "UXTL"
   | VUXTL2 => "UXTL2"
   | VXTN => "XTN"
+  | VADDV => "ADDV"
+  | VUMAXV => "UMAXV"
+  | VCNT => "CNT"
   end%string.
 
 (* The forms of a mnemonic whose last source is a lane of a vector register,
@@ -3491,7 +3500,9 @@ Arguments armv8a_extend_semi {ws} sign ws' wn /.
    registers ([v0.4s], [v0.2d], ...), which the shape [pp_vec ve sz]
    requests. Bitwise operations do not depend on the arrangement; they have
    byte lanes only, [v0.8b] or [v0.16b]. Loads and stores name the register
-   through its 128-bit scalar view ([q0]), which [pp_full] requests.
+   through its 128-bit scalar view ([q0]), which [pp_full] requests, and the
+   reductions across lanes name their destination through the scalar view
+   of the size of a lane ([b0], [h0], [s0]).
    The operations of the moves, loads, stores and bitwise instructions below
    are written after the pseudocode of the ARM Architecture Reference
    Manual; those of the other instructions are quoted from its
@@ -3515,7 +3526,8 @@ Arguments armv8a_extend_semi {ws} sign ws' wn /.
    only. The arrangement of a long operation is that of its sources, 64-bit
    vectors of 8-, 16- or 32-bit lanes, or, for its second form, whole
    registers of which it reads the upper half. XTN narrows the 16-, 32- or
-   64-bit lanes of a whole register. *)
+   64-bit lanes of a whole register. ADDV and UMAXV reduce 8-, 16- or 32-bit
+   lanes, 2S being reserved. CNT operates on bytes. *)
 Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   match vmn with
   | VMOV | VLDR | VSTR => [:: (VE8, U128) ]
@@ -3552,6 +3564,9 @@ Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   | VSXTL2 | VUXTL2 =>
       [:: (VE8, U128); (VE16, U128); (VE32, U128) ]
   | VXTN => [:: (VE16, U128); (VE32, U128); (VE64, U128) ]
+  | VADDV | VUMAXV =>
+      [:: (VE8, U128); (VE16, U128); (VE32, U128); (VE8, U64); (VE16, U64) ]
+  | VCNT => [:: (VE8, U128); (VE8, U64) ]
   end.
 
 (* Whether [ve] lanes in a vector of [sz] bits is a valid arrangement of
@@ -3580,7 +3595,8 @@ Definition armv8a_vmn_lanewise (vmn : armv8a_vmnemonic) : bool :=
   | VSMULL | VSMULL2 | VUMULL | VUMULL2
   | VSMLAL | VSMLAL2 | VUMLAL | VUMLAL2
   | VSMLSL | VSMLSL2 | VUMLSL | VUMLSL2
-  | VSXTL | VSXTL2 | VUXTL | VUXTL2 | VXTN => true
+  | VSXTL | VSXTL2 | VUXTL | VUXTL2 | VXTN
+  | VADDV | VUMAXV | VCNT => true
   | VMOV | VLDR | VSTR
   | VAND | VBIC | VORR | VORN | VEOR | VNOT | VBSL | VBIT | VBIF
   | VEXT | VTBL
@@ -6171,6 +6187,84 @@ Definition armv8a_VXTN_instr (ve : velem) sz : instr_desc_t :=
   mk_vconv_instr VXTN ve
     (@armv8a_VXTN_semi ve sz) (pp_vec (armv8a_velem_narrow ve) U64).
 
+(* -------------------------------------------------------------------- *)
+(* Reductions across lanes: the destination is a lane, the low bits of a
+   register whose other bits are zeroed. It is printed through its scalar
+   view of the size of a lane ([b0], [h0], [s0]). The result of the
+   intrinsic is a word of that size, that lives in a vector register:
+   [(128u)#VADDV_8u16(a)] is the whole register. *)
+
+(* [ADDV] ARM DDI 0487, C7.2
+   Add across vector.
+   Syntax: ADDV <V><d>, <Vn>.<T>
+
+   <T> is 8B, 16B, 4H, 8H or 4S (2S and 64-bit lanes are reserved) and <V>
+   is B, H or S, the size of a lane.
+   Operation (A64 ISA XML, release 2023-12):
+     CheckFPAdvSIMDEnabled64();
+     bits(datasize) operand = V[n, datasize];
+     V[d, esize] = IntReduce(ReduceOp_ADD, operand, esize);
+
+   [IntReduce(ReduceOp_ADD, operand, esize)] is the sum of the lanes of
+   [operand], modulo 2^esize. *)
+Definition armv8a_VADDV_semi (ve : velem) sz (wn : word sz) : ty_w ve :=
+  foldr (fun x acc : word ve => (x + acc)%R) 0%R (split_vec ve wn).
+
+Definition armv8a_VADDV_instr (ve : velem) sz : instr_desc_t :=
+  mk_vconv_instr VADDV ve (@armv8a_VADDV_semi ve sz) (pp_full ve).
+
+(* [UMAXV] ARM DDI 0487, C7.2
+   Unsigned maximum across vector.
+   Syntax: UMAXV <V><d>, <Vn>.<T>
+
+   <T> is 8B, 16B, 4H, 8H or 4S (2S and 64-bit lanes are reserved) and <V>
+   is B, H or S, the size of a lane.
+   Decode: boolean unsigned = (U == '1');
+           boolean min = (op == '1');
+   where [unsigned] is TRUE and [min] is FALSE.
+   Operation (A64 ISA XML, release 2023-12):
+     CheckFPAdvSIMDEnabled64();
+     bits(datasize) operand = V[n, datasize];
+     integer maxmin;
+     integer element;
+
+     maxmin = Int(Elem[operand, 0, esize], unsigned);
+     for e = 1 to elements-1
+         element = Int(Elem[operand, e, esize], unsigned);
+         maxmin = if min then Min(maxmin, element) else Max(maxmin, element);
+
+     V[d, esize] = maxmin<esize-1:0>;
+
+   The unsigned maximum of the lanes is also their maximum with zero. *)
+Definition armv8a_VUMAXV_semi (ve : velem) sz (wn : word sz) : ty_w ve :=
+  foldr (@wmax Unsigned ve) 0%R (split_vec ve wn).
+
+Definition armv8a_VUMAXV_instr (ve : velem) sz : instr_desc_t :=
+  mk_vconv_instr VUMAXV ve (@armv8a_VUMAXV_semi ve sz) (pp_full ve).
+
+(* [CNT] ARM DDI 0487, C7.2
+   Population count per byte.
+   Syntax: CNT <Vd>.<T>, <Vn>.<T>
+
+   <T> is 8B or 16B.
+   Operation (A64 ISA XML, release 2023-12):
+     CheckFPAdvSIMDEnabled64();
+     bits(datasize) operand = V[n, datasize];
+     bits(datasize) result;
+     integer count;
+
+     for e = 0 to elements-1
+         count = BitCount(Elem[operand, e, esize]);
+         Elem[result, e, esize] = count<esize-1:0>;
+
+     V[d, datasize] = result;
+*)
+Definition armv8a_VCNT_semi (ve : velem) sz (wn : word sz) : ty_w sz :=
+  lift1_vec ve (@popcnt ve) sz wn.
+
+Definition armv8a_VCNT_instr (ve : velem) sz : instr_desc_t :=
+  mk_vunop_instr VCNT ve DOIT (@armv8a_VCNT_semi ve sz).
+
 Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   : instr_desc_t :=
   match vmn with
@@ -6267,6 +6361,9 @@ Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   | VUXTL => armv8a_VUXTL_instr ve sz
   | VUXTL2 => armv8a_VUXTL2_instr ve sz
   | VXTN => armv8a_VXTN_instr ve sz
+  | VADDV => armv8a_VADDV_instr ve sz
+  | VUMAXV => armv8a_VUMAXV_instr ve sz
+  | VCNT => armv8a_VCNT_instr ve sz
   end.
 
 

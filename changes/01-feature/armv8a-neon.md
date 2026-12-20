@@ -18,7 +18,8 @@
   `#VSMULL2`, `#VUMULL`, `#VUMULL2`, and the accumulating `#VSMLAL`,
   `#VSMLAL2`, `#VUMLAL`, `#VUMLAL2`, `#VSMLSL`, `#VSMLSL2`, `#VUMLSL`,
   `#VUMLSL2`), lane extension and narrowing (`#VSXTL`, `#VSXTL2`, `#VUXTL`,
-  `#VUXTL2`, `#VXTN`) and the SHA-3 instructions (`#VEOR3`, `#VBCAX`,
-  `#VRAX1`, `#VXAR`). The bitwise operators on `u128`, their zero-extended
-  64-bit forms, the lane-wise `+`, `-` and `*` and the lane-wise shifts by
-  a constant are lowered to these instructions.
+  `#VUXTL2`, `#VXTN`), reductions across lanes (`#VADDV`, `#VUMAXV`),
+  population count (`#VCNT`) and the SHA-3 instructions (`#VEOR3`,
+  `#VBCAX`, `#VRAX1`, `#VXAR`). The bitwise operators on `u128`, their
+  zero-extended 64-bit forms, the lane-wise `+`, `-` and `*` and the
+  lane-wise shifts by a constant are lowered to these instructions.
