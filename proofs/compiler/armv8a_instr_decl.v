@@ -520,7 +520,13 @@ Variant armv8a_vmnemonic : Type :=
 
 (* Rounding shifts by immediate *)
 | VSRSHR                         (* Signed rounding shift right *)
-| VURSHR.                        (* Unsigned rounding shift right *)
+| VURSHR                         (* Unsigned rounding shift right *)
+
+(* Halving additions and subtractions *)
+| VSHADD                         (* Signed halving add *)
+| VUHADD                         (* Unsigned halving add *)
+| VSHSUB                         (* Signed halving subtract *)
+| VUHSUB.                        (* Unsigned halving subtract *)
 
 #[ export ]
 Instance eqTC_armv8a_vmnemonic : eqTypeC armv8a_vmnemonic :=
@@ -551,6 +557,7 @@ Definition armv8a_vmnemonics : seq armv8a_vmnemonic :=
     ; VSXTL; VSXTL2; VUXTL; VUXTL2; VXTN
     ; VADDV; VUMAXV; VCNT
     ; VSRSHR; VURSHR
+    ; VSHADD; VUHADD; VSHSUB; VUHSUB
   ].
 
 Lemma armv8a_vmnemonic_fin_axiom : Finite.axiom armv8a_vmnemonics.
@@ -654,6 +661,10 @@ Definition string_of_armv8a_vmnemonic (vmn : armv8a_vmnemonic) : string :=
   | VCNT => "CNT"
   | VSRSHR => "SRSHR"
   | VURSHR => "URSHR"
+  | VSHADD => "SHADD"
+  | VUHADD => "UHADD"
+  | VSHSUB => "SHSUB"
+  | VUHSUB => "UHSUB"
   end%string.
 
 (* The forms of a mnemonic whose last source is a lane of a vector register,
@@ -3518,8 +3529,9 @@ Arguments armv8a_extend_semi {ws} sign ws' wn /.
 (* The valid arrangements of a mnemonic, as pairs of a lane size and a
    vector size; the first one is the default of its intrinsic. The
    lane-wise operations have every arrangement that the architecture allows:
-   1D is reserved, MUL, SMAX, SMIN, UMAX, UMIN, REV64, MLA and MLS have no
-   64-bit lanes, REV32 has 8- and 16-bit lanes and REV16 8-bit lanes only.
+   1D is reserved, MUL, SMAX, SMIN, UMAX, UMIN, REV64, MLA, MLS and the
+   halving additions and subtractions have no 64-bit lanes, REV32 has 8- and
+   16-bit lanes and REV16 8-bit lanes only.
    EXT and TBL operate on bytes. INS, UMOV and SMOV address a lane of a whole
    register, hence have 128-bit vectors only; UMOV and SMOV move a lane to
    a general register, W for 8-, 16- and 32-bit lanes and X for 64-bit
@@ -3556,7 +3568,8 @@ Definition armv8a_vmn_shapes (vmn : armv8a_vmnemonic) : seq (velem * wsize) :=
   | VPMULL | VPMULL2
   | VEOR3 | VBCAX => [:: (VE8, U128) ]
   | VRAX1 | VXAR => [:: (VE64, U128) ]
-  | VMUL | VSMAX | VSMIN | VUMAX | VUMIN | VREV64 | VMLA | VMLS =>
+  | VMUL | VSMAX | VSMIN | VUMAX | VUMIN | VREV64 | VMLA | VMLS
+  | VSHADD | VUHADD | VSHSUB | VUHSUB =>
       [:: (VE8, U128); (VE16, U128); (VE32, U128)
         ; (VE8, U64); (VE16, U64); (VE32, U64) ]
   | VREV32 => [:: (VE8, U128); (VE16, U128); (VE8, U64); (VE16, U64) ]
@@ -3604,7 +3617,8 @@ Definition armv8a_vmn_lanewise (vmn : armv8a_vmnemonic) : bool :=
   | VSMLSL | VSMLSL2 | VUMLSL | VUMLSL2
   | VSXTL | VSXTL2 | VUXTL | VUXTL2 | VXTN
   | VADDV | VUMAXV | VCNT
-  | VSRSHR | VURSHR => true
+  | VSRSHR | VURSHR
+  | VSHADD | VUHADD | VSHSUB | VUHSUB => true
   | VMOV | VLDR | VSTR
   | VAND | VBIC | VORR | VORN | VEOR | VNOT | VBSL | VBIT | VBIF
   | VEXT | VTBL
@@ -6306,6 +6320,73 @@ Definition armv8a_VSRSHR_instr (ve : velem) sz : instr_desc_t :=
 Definition armv8a_VURSHR_instr (ve : velem) sz : instr_desc_t :=
   mk_vshift_instr VURSHR ve true DOIT (@armv8a_VRSHR_semi Unsigned ve sz).
 
+(* [SHADD] ARM DDI 0487, C7.2
+   Signed halving add.
+   Syntax: SHADD <Vd>.<T>, <Vn>.<T>, <Vm>.<T>
+
+   [UHADD] ARM DDI 0487, C7.2
+   Unsigned halving add.
+   Syntax: UHADD <Vd>.<T>, <Vn>.<T>, <Vm>.<T>
+
+   [SHSUB] ARM DDI 0487, C7.2
+   Signed halving subtract.
+   Syntax: SHSUB <Vd>.<T>, <Vn>.<T>, <Vm>.<T>
+
+   [UHSUB] ARM DDI 0487, C7.2
+   Unsigned halving subtract.
+   Syntax: UHSUB <Vd>.<T>, <Vn>.<T>, <Vm>.<T>
+
+   <T> is 8B, 16B, 4H, 8H, 2S or 4S (64-bit lanes are reserved).
+   Decode: boolean unsigned = (U == '1');
+   where [unsigned] is TRUE for UHADD and UHSUB.
+   Operation of SHADD and UHADD (A64 ISA XML, release 2023-12):
+     CheckFPAdvSIMDEnabled64();
+     bits(datasize) operand1 = V[n, datasize];
+     bits(datasize) operand2 = V[m, datasize];
+     bits(datasize) result;
+     integer element1;
+     integer element2;
+     integer sum;
+
+     for e = 0 to elements-1
+         element1 = Int(Elem[operand1, e, esize], unsigned);
+         element2 = Int(Elem[operand2, e, esize], unsigned);
+         sum = (element1 + element2) >> 1;
+         Elem[result, e, esize] = sum<esize-1:0>;
+
+     V[d, datasize] = result;
+
+   The operation of SHSUB and UHSUB is the same with the difference of the
+   elements, [diff = (element1 - element2) >> 1]. The sum and the
+   difference are computed on integers, hence do not wrap, and are halved
+   rounding towards minus infinity. *)
+Definition armv8a_vhalf sg (op : Z -> Z -> Z) (ve : velem) sz
+  (wn wm : word sz) : word sz :=
+  lift2_vec ve
+    (fun x y =>
+       wrepr ve (Z.shiftr (op (armv8a_int sg x) (armv8a_int sg y)) 1))
+    sz wn wm.
+
+Definition armv8a_VHADD_semi sg (ve : velem) sz (wn wm : word sz)
+  : ty_w sz :=
+  armv8a_vhalf sg Z.add ve wn wm.
+
+Definition armv8a_VHSUB_semi sg (ve : velem) sz (wn wm : word sz)
+  : ty_w sz :=
+  armv8a_vhalf sg Z.sub ve wn wm.
+
+Definition armv8a_VSHADD_instr (ve : velem) sz : instr_desc_t :=
+  mk_vbinop_instr VSHADD ve DOIT (@armv8a_VHADD_semi Signed ve sz).
+
+Definition armv8a_VUHADD_instr (ve : velem) sz : instr_desc_t :=
+  mk_vbinop_instr VUHADD ve DOIT (@armv8a_VHADD_semi Unsigned ve sz).
+
+Definition armv8a_VSHSUB_instr (ve : velem) sz : instr_desc_t :=
+  mk_vbinop_instr VSHSUB ve DOIT (@armv8a_VHSUB_semi Signed ve sz).
+
+Definition armv8a_VUHSUB_instr (ve : velem) sz : instr_desc_t :=
+  mk_vbinop_instr VUHSUB ve DOIT (@armv8a_VHSUB_semi Unsigned ve sz).
+
 Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   : instr_desc_t :=
   match vmn with
@@ -6407,6 +6488,10 @@ Definition vmn_desc (ve : velem) (sz : wsize) (vmn : armv8a_vmnemonic)
   | VCNT => armv8a_VCNT_instr ve sz
   | VSRSHR => armv8a_VSRSHR_instr ve sz
   | VURSHR => armv8a_VURSHR_instr ve sz
+  | VSHADD => armv8a_VSHADD_instr ve sz
+  | VUHADD => armv8a_VUHADD_instr ve sz
+  | VSHSUB => armv8a_VSHSUB_instr ve sz
+  | VUHSUB => armv8a_VUHSUB_instr ve sz
   end.
 
 

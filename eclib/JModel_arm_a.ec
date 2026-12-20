@@ -1444,3 +1444,51 @@ op VURSHR_2u64 (w: W128.t) (n: W8.t) : W128.t = W2u64.map (urshr_64 n) w.
 op VURSHR_8u8 (w: W64.t) (n: W8.t) : W64.t = W8u8.map (urshr_8 n) w.
 op VURSHR_4u16 (w: W64.t) (n: W8.t) : W64.t = W4u16.map (urshr_16 n) w.
 op VURSHR_2u32 (w: W64.t) (n: W8.t) : W64.t = W2u32.map (urshr_32 n) w.
+
+(* Halving additions and subtractions, on 128-bit (16u8, 8u16, 4u32) and
+   64-bit (8u8, 4u16, 2u32) vectors: the sum (SHADD, UHADD) or the
+   difference (SHSUB, UHSUB) of the lanes, as signed or unsigned integers,
+   is halved, rounding towards minus infinity. *)
+op shadd_8 (x y: W8.t) : W8.t = W8.of_int ((to_sint x + to_sint y) %/ 2).
+op shadd_16 (x y: W16.t) : W16.t = W16.of_int ((to_sint x + to_sint y) %/ 2).
+op shadd_32 (x y: W32.t) : W32.t = W32.of_int ((to_sint x + to_sint y) %/ 2).
+
+op uhadd_8 (x y: W8.t) : W8.t = W8.of_int ((to_uint x + to_uint y) %/ 2).
+op uhadd_16 (x y: W16.t) : W16.t = W16.of_int ((to_uint x + to_uint y) %/ 2).
+op uhadd_32 (x y: W32.t) : W32.t = W32.of_int ((to_uint x + to_uint y) %/ 2).
+
+op shsub_8 (x y: W8.t) : W8.t = W8.of_int ((to_sint x - to_sint y) %/ 2).
+op shsub_16 (x y: W16.t) : W16.t = W16.of_int ((to_sint x - to_sint y) %/ 2).
+op shsub_32 (x y: W32.t) : W32.t = W32.of_int ((to_sint x - to_sint y) %/ 2).
+
+op uhsub_8 (x y: W8.t) : W8.t = W8.of_int ((to_uint x - to_uint y) %/ 2).
+op uhsub_16 (x y: W16.t) : W16.t = W16.of_int ((to_uint x - to_uint y) %/ 2).
+op uhsub_32 (x y: W32.t) : W32.t = W32.of_int ((to_uint x - to_uint y) %/ 2).
+
+op VSHADD_16u8 (n m: W128.t) : W128.t = W16u8.map2 shadd_8 n m.
+op VSHADD_8u16 (n m: W128.t) : W128.t = W8u16.map2 shadd_16 n m.
+op VSHADD_4u32 (n m: W128.t) : W128.t = W4u32.map2 shadd_32 n m.
+op VSHADD_8u8 (n m: W64.t) : W64.t = W8u8.map2 shadd_8 n m.
+op VSHADD_4u16 (n m: W64.t) : W64.t = W4u16.map2 shadd_16 n m.
+op VSHADD_2u32 (n m: W64.t) : W64.t = W2u32.map2 shadd_32 n m.
+
+op VUHADD_16u8 (n m: W128.t) : W128.t = W16u8.map2 uhadd_8 n m.
+op VUHADD_8u16 (n m: W128.t) : W128.t = W8u16.map2 uhadd_16 n m.
+op VUHADD_4u32 (n m: W128.t) : W128.t = W4u32.map2 uhadd_32 n m.
+op VUHADD_8u8 (n m: W64.t) : W64.t = W8u8.map2 uhadd_8 n m.
+op VUHADD_4u16 (n m: W64.t) : W64.t = W4u16.map2 uhadd_16 n m.
+op VUHADD_2u32 (n m: W64.t) : W64.t = W2u32.map2 uhadd_32 n m.
+
+op VSHSUB_16u8 (n m: W128.t) : W128.t = W16u8.map2 shsub_8 n m.
+op VSHSUB_8u16 (n m: W128.t) : W128.t = W8u16.map2 shsub_16 n m.
+op VSHSUB_4u32 (n m: W128.t) : W128.t = W4u32.map2 shsub_32 n m.
+op VSHSUB_8u8 (n m: W64.t) : W64.t = W8u8.map2 shsub_8 n m.
+op VSHSUB_4u16 (n m: W64.t) : W64.t = W4u16.map2 shsub_16 n m.
+op VSHSUB_2u32 (n m: W64.t) : W64.t = W2u32.map2 shsub_32 n m.
+
+op VUHSUB_16u8 (n m: W128.t) : W128.t = W16u8.map2 uhsub_8 n m.
+op VUHSUB_8u16 (n m: W128.t) : W128.t = W8u16.map2 uhsub_16 n m.
+op VUHSUB_4u32 (n m: W128.t) : W128.t = W4u32.map2 uhsub_32 n m.
+op VUHSUB_8u8 (n m: W64.t) : W64.t = W8u8.map2 uhsub_8 n m.
+op VUHSUB_4u16 (n m: W64.t) : W64.t = W4u16.map2 uhsub_16 n m.
+op VUHSUB_2u32 (n m: W64.t) : W64.t = W2u32.map2 uhsub_32 n m.
