@@ -20,9 +20,19 @@ module Core_arch_RISCV = Riscv_arch_full.Riscv (struct
   let call_conv = Riscv_decl.riscv_linux_call_conv
 end)
 
-module Core_arch_ARMV8A = Armv8a_arch_full.Armv8a (struct
-  let call_conv = Armv8a_decl.armv8a_call_conv
-end)
+let core_arch_armv8a (slh_sb : bool) :
+    (module Arch_full.Core_arch
+       with type reg = Armv8a_decl.register
+        and type regx = Arch_utils.empty
+        and type xreg = Armv8a_decl.xregister
+        and type rflag = Arm_common.rflag
+        and type cond = Arm_common.condt
+        and type asm_op = Armv8a_instr_decl.armv8a_asm_op
+        and type extra_op = Armv8a_extra.armv8a_extra_op) =
+  (module Armv8a_arch_full.Armv8a (struct
+    let call_conv = Armv8a_decl.armv8a_call_conv
+    let slh_sb = slh_sb
+  end))
 
 let core_arch_x86 call_conv :
     (module Arch_full.Core_arch
@@ -49,5 +59,7 @@ let get_arch_module arch call_conv : (module Arch_full.Arch) =
                       (module (val core_arch_x86 call_conv)
                       : Arch_full.Core_arch)
                   | ARM_M c -> (module (val core_arch_arm c) : Arch_full.Core_arch)
-                  | ARMv8A -> (module Core_arch_ARMV8A : Arch_full.Core_arch)
+                  | ARMv8A ->
+                      (module (val core_arch_armv8a !armv8a_sb)
+                      : Arch_full.Core_arch)
                   | RISCV -> (module Core_arch_RISCV : Arch_full.Core_arch))))

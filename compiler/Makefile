@@ -15,6 +15,7 @@ CHECKCATS ?= \
 	armv8.1m \
 	armv8a \
 	armv8a-macos \
+	armv8a-sb \
 	risc-v \
 	x86-64-stack-zero-loop \
 	x86-64-stack-zero-unrolled \

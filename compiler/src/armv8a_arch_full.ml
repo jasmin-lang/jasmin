@@ -3,6 +3,10 @@ open Arch_decl
 
 module type Armv8a_input = sig
   val call_conv : (Armv8a_decl.register, Arch_utils.empty, Armv8a_decl.xregister, Arm_common.rflag, Arm_common.condt) calling_convention
+
+  (* Whether the speculation barrier of init_msf is SB (FEAT_SB) rather than
+     the sequence DSB SY; ISB. *)
+  val slh_sb : bool
 end
 
 (* Create arch_toIdent for ARMv8A *)
@@ -31,7 +35,7 @@ module Armv8a (Lowering_params : Armv8a_input) = struct
 
   let asm_e = Armv8a_extra.armv8a_extra atoI
 
-  let aparams = Armv8a_params.armv8a_params atoI
+  let aparams = Armv8a_params.armv8a_params atoI Lowering_params.slh_sb
 
   let known_implicits = ["NF", "_nf_"; "ZF", "_zf_"; "CF", "_cf_"; "VF", "_vf_"]
 

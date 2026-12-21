@@ -194,8 +194,8 @@ Qed.
 
 End STACK_ALLOC.
 
-Definition armv8a_hsaparams :
-  h_stack_alloc_params (ap_sap armv8a_params) :=
+Definition armv8a_hsaparams slh_sb :
+  h_stack_alloc_params (ap_sap (armv8a_params slh_sb)) :=
   {|
     mov_ofsP := armv8a_mov_ofsP;
     sap_immediateP := armv8a_immediateP;
@@ -554,8 +554,8 @@ End LLOADS.
 
 End LINEARIZATION.
 
-Definition armv8a_hliparams :
-  h_linearization_params (ap_lip armv8a_params) :=
+Definition armv8a_hliparams slh_sb :
+  h_linearization_params (ap_lip (armv8a_params slh_sb)) :=
   {|
     spec_lip_allocate_stack_frame := armv8a_spec_lip_allocate_stack_frame;
     spec_lip_free_stack_frame     := armv8a_spec_lip_free_stack_frame;
@@ -570,18 +570,20 @@ Definition armv8a_hliparams :
     spec_lip_check_store_ws       := armv8a_check_store_ws_correct;
   |}.
 
-Lemma armv8a_ok_lip_tmp :
-  exists r : reg_t, of_ident (lip_tmp (ap_lip armv8a_params)) = Some r.
+Lemma armv8a_ok_lip_tmp slh_sb :
+  exists r : reg_t, of_ident (lip_tmp (ap_lip (armv8a_params slh_sb))) = Some r.
 Proof. exists R16; exact: to_identK. Qed.
 
-Lemma armv8a_ok_lip_tmp2 :
-  exists r : reg_t, of_ident (lip_tmp2 (ap_lip armv8a_params)) = Some r.
+Lemma armv8a_ok_lip_tmp2 slh_sb :
+  exists r : reg_t,
+    of_ident (lip_tmp2 (ap_lip (armv8a_params slh_sb))) = Some r.
 Proof. exists R17; exact: to_identK. Qed.
 
 (* ------------------------------------------------------------------------ *)
 (* Lowering hypotheses. *)
 
-Definition armv8a_hloparams : h_lowering_params (ap_lop armv8a_params).
+Definition armv8a_hloparams slh_sb :
+  h_lowering_params (ap_lop (armv8a_params slh_sb)).
 Proof. constructor => *; exact: it_lower_callP. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -598,7 +600,8 @@ Proof.
   by rewrite write_var_eq_type //= hty.
 Qed.
 
-Lemma armv8a_hlaparams : h_lower_addressing_params (ap_lap armv8a_params).
+Lemma armv8a_hlaparams slh_sb :
+  h_lower_addressing_params (ap_lap (armv8a_params slh_sb)).
 Proof.
   split=> /=.
   + exact: (lower_glob_load_prog_invariants (sip := sip_of_asm_e)).
@@ -1031,14 +1034,16 @@ Proof.
   by apply/Sv.singleton_spec/nesym.
 Qed.
 
-Lemma assemble_slh_init_correct : assemble_extra_correct Oarmv8a_SLHinit.
+Lemma assemble_slh_init_correct sb :
+  assemble_extra_correct (Oarmv8a_SLHinit sb).
 Proof.
   move=> rip ii lvs args m xs ys m' s ops ops' hargs hexec hwrite /= [<-] hmap.
-  apply: (assemble_opsP armv8a_eval_assemble_cond hmap) => //.
-  case: xs hargs hexec => // _.
-  rewrite /exec_sopn /= => -[?]; subst ys.
-  rewrite /exec_sopn /= truncate_word_u /= /armv8a_MOV_semi wrepr0.
-  by move: hwrite; rewrite /se_init_sem => ->.
+  case: sb hexec hmap => hexec hmap.
+  all: apply: (assemble_opsP armv8a_eval_assemble_cond hmap) => //.
+  all: case: xs hargs hexec => // _.
+  all: rewrite /exec_sopn /= => -[?]; subst ys.
+  all: rewrite /exec_sopn /= truncate_word_u /= /armv8a_MOV_semi wrepr0.
+  all: by move: hwrite; rewrite /se_init_sem => ->.
 Qed.
 
 Lemma assemble_slh_update_correct : assemble_extra_correct Oarmv8a_SLHupdate.
@@ -1129,7 +1134,7 @@ Proof.
     t_xrbindP => ?? -[] ??? [<-] [<-].
     rewrite /asm_args_of_opn_args /= /ARMv8AFopn_core.li.
     case: ifP => //; case: ifP => //.
-  + by move=> [<-].
+  + by move=> sb [<-]; case: sb.
   + rewrite /assemble_slh_update.
     case: lvs => // -[] // ? [] // ? [] //.
     case: args => // -[] // ? [] // ? [] //.
@@ -1138,7 +1143,8 @@ Proof.
   by move=> ws; rewrite /assemble_slh_protect; case: ifP => // _ [<-].
 Qed.
 
-Definition armv8a_hagparams : h_asm_gen_params (ap_agp armv8a_params) :=
+Definition armv8a_hagparams slh_sb :
+  h_asm_gen_params (ap_agp (armv8a_params slh_sb)) :=
   {|
     hagp_eval_assemble_cond := armv8a_eval_assemble_cond;
     hagp_assemble_extra_op := armv8a_assemble_extra_op;
@@ -1150,8 +1156,9 @@ End ASM_GEN.
 (* ------------------------------------------------------------------------ *)
 (* Speculative execution. *)
 
-Lemma armv8a_spec_shp_lower :
-  slh_lowering_proof.spec_shp_lower (slh_lowering.shp_lower armv8a_shparams).
+Lemma armv8a_spec_shp_lower slh_sb :
+  slh_lowering_proof.spec_shp_lower
+    (slh_lowering.shp_lower (armv8a_shparams slh_sb)).
 Proof.
   move=> s s' gd lvs slho es args res lvs' op' es'.
   rewrite /= /armv8a_sh_lower; case: all => //=.
@@ -1186,7 +1193,8 @@ Proof.
   all: by rewrite /armv8a_se_protect_sem worC wor0.
 Qed.
 
-Lemma armv8a_hshp : slh_lowering_proof.h_sh_params (ap_shp armv8a_params).
+Lemma armv8a_hshp slh_sb :
+  slh_lowering_proof.h_sh_params (ap_shp (armv8a_params slh_sb)).
 Proof. by constructor; exact: armv8a_spec_shp_lower. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -1194,7 +1202,8 @@ Proof. by constructor; exact: armv8a_spec_shp_lower. Qed.
 
 Section STACK_ZEROIZATION.
 
-Lemma armv8a_hszparams : h_stack_zeroization_params (ap_szp armv8a_params).
+Lemma armv8a_hszparams slh_sb :
+  h_stack_zeroization_params (ap_szp (armv8a_params slh_sb)).
 Proof.
   split.
   + exact: armv8a_stack_zero_cmd_not_ext_lbl.
@@ -1206,8 +1215,8 @@ End STACK_ZEROIZATION.
 (* ------------------------------------------------------------------------ *)
 (* Shared hypotheses. *)
 
-Definition armv8a_is_move_opP op vx v :
-  ap_is_move_op armv8a_params op
+Definition armv8a_is_move_opP slh_sb op vx v :
+  ap_is_move_op (armv8a_params slh_sb) op
   -> exec_sopn (Oasm op) [:: vx ] = ok v
   -> values_uincl v [:: vx ].
 Proof.
@@ -1253,18 +1262,19 @@ Qed.
 
 (* ------------------------------------------------------------------------ *)
 
-Definition armv8a_h_params : h_architecture_params armv8a_params :=
+Definition armv8a_h_params slh_sb :
+  h_architecture_params (armv8a_params slh_sb) :=
   {|
-    hap_hsap        := armv8a_hsaparams;
-    hap_hlip        := armv8a_hliparams;
-    ok_lip_tmp      := armv8a_ok_lip_tmp;
-    ok_lip_tmp2     := armv8a_ok_lip_tmp2;
-    hap_hlop        := armv8a_hloparams;
-    hap_hlap        := armv8a_hlaparams;
-    hap_hagp        := armv8a_hagparams;
-    hap_hshp        := armv8a_hshp;
-    hap_hszp        := armv8a_hszparams;
-    hap_is_move_opP := armv8a_is_move_opP;
+    hap_hsap        := armv8a_hsaparams slh_sb;
+    hap_hlip        := armv8a_hliparams slh_sb;
+    ok_lip_tmp      := armv8a_ok_lip_tmp slh_sb;
+    ok_lip_tmp2     := armv8a_ok_lip_tmp2 slh_sb;
+    hap_hlop        := armv8a_hloparams slh_sb;
+    hap_hlap        := armv8a_hlaparams slh_sb;
+    hap_hagp        := armv8a_hagparams slh_sb;
+    hap_hshp        := armv8a_hshp slh_sb;
+    hap_hszp        := armv8a_hszparams slh_sb;
+    hap_is_move_opP := armv8a_is_move_opP (slh_sb := slh_sb);
   |}.
 
 End Section.

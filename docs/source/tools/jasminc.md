@@ -38,3 +38,8 @@ against the quoted symbol of the callee, which requires GNU as 2.26 or later
 generated assembly does not show. The consequences for speculative
 constant-time are described in
 [Lowering of SLH instructions](../compiler/passes/lower_slh).
+
+When the `-armv8a-sb` option is given, the speculation barrier of `#init_msf`
+on ARMv8-A is the instruction `SB` instead of the sequence `DSB SY; ISB`. The
+generated program then requires the extension FEAT_SB. The option has no
+effect on the other architectures.

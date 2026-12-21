@@ -32,7 +32,10 @@ Require Import
   armv8a_stack_zeroization.
 
 Section Section.
-Context {atoI : arch_toIdent}.
+
+(* [slh_sb] tells whether the speculation barrier of [init_msf] is SB, which
+   only the implementations of FEAT_SB have. *)
+Context {atoI : arch_toIdent} (slh_sb : bool).
 
 (* Wrappers turning [ARMv8AFopn_core] argument triples into [fopn_args]. *)
 Definition to_opn '(d, o, e) : fopn_args := (d, Oarmv8a o, e).
@@ -311,7 +314,7 @@ Definition armv8a_sh_lower
   let O x := Oasm (ExtOp x) in
   let%opt _ := oassert (all (fun lv => ~~ is_lval_in_memory lv) lvs) in
   match slho with
-  | SLHinit => Some (lvs, O Oarmv8a_SLHinit, es)
+  | SLHinit => Some (lvs, O (Oarmv8a_SLHinit slh_sb), es)
 
   | SLHupdate =>
     let%opt _ := oassert (all is_csel_arg (behead es)) in

@@ -70,6 +70,10 @@ let set_stack_zero_strategy s =
 let stack_zero_size = ref None
 let set_stack_zero_size s = stack_zero_size := Some (Annot.ws_of_string s)
 
+(* On ARMv8-A, whether the speculation barrier of init_msf is SB (FEAT_SB)
+   rather than the sequence DSB SY; ISB. *)
+let armv8a_sb = ref false
+
 let callee_saved_strategy_options =
   [ "tight", CSS_Tight; "pessimistic", CSS_Pessimistic; "optimistic", CSS_Optimistic ]
 
@@ -227,6 +231,8 @@ let options = [
     "-stack-zero-size",
       Arg.Symbol (List.map fst Annot.ws_strings, set_stack_zero_size),
       " Select stack zeroization size for export functions";
+    "-armv8a-sb", Arg.Set armv8a_sb,
+      " Use SB (FEAT_SB) as the speculation barrier of #init_msf on ARMv8-A (default is DSB SY; ISB)";
     "-pliveness", Arg.Set print_liveness, " Print liveness information during register allocation"
   ] @  List.map print_option Compiler.compiler_step_list @ List.map stop_after_option Compiler.compiler_step_list
 

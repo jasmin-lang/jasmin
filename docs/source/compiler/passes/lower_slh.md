@@ -19,6 +19,13 @@ On x86-64, values in MMX and vector registers are protected with `POR` and
 operands of these operators must be registers. The other architectures do not
 support these operators.
 
+With the [`-armv8a-sb`](../../tools/jasminc) option, the speculation barrier
+of `#init_msf` on ARMv8-A is the instruction `SB` instead of the sequence
+`DSB SY; ISB`. `SB` belongs to the extension FEAT_SB, which is optional from
+Armv8.0-A and mandatory from Armv8.5-A, and is undefined on a processor
+without this extension. The assembly then starts with the directive
+`.arch_extension sb`.
+
 ARMv8-A allows the condition flags of a conditional select, and the results of
 other instructions, to be predicted. The `CSDB` after the `ORR` ensures that
 the protected value is not used with such predictions of earlier instructions,

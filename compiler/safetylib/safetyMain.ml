@@ -62,7 +62,7 @@ let get_arch_with_analyze arch call_conv : (module ArchWithAnalyze) =
       end)
   | ARMv8A ->
       (module struct
-        module C = CoreArchFactory.Core_arch_ARMV8A
+        module C = (val CoreArchFactory.core_arch_armv8a !Glob_options.armv8a_sb)
         module A = Arch_full.Arch_from_Core_arch (C)
 
         let analyze ?fmt:_ ~safety_param:_ _ _ =

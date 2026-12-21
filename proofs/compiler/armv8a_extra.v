@@ -28,8 +28,9 @@ Variant armv8a_extra_op : Type :=
   | Oarmv8a_add_large_imm
   | Oarmv8a_smart_li of wsize (* Load an immediate to a register. *)
 
-  (* Speculative execution operators. *)
-  | Oarmv8a_SLHinit
+  (* Speculative execution operators. The argument of [init] tells whether
+     its speculation barrier is SB (FEAT_SB), rather than DSB SY; ISB. *)
+  | Oarmv8a_SLHinit of bool
   | Oarmv8a_SLHupdate
   | Oarmv8a_SLHmove
   | Oarmv8a_SLHprotect of wsize
@@ -84,8 +85,9 @@ Definition smart_li_instr (ws : wsize) : instruction_desc :=
    An operator is DOIT when its expansion only uses DOIT instructions: [init]
    and [protect] contain barriers, which are not. *)
 
-Definition Oarmv8a_SLHinit_instr : instruction_desc :=
-  mk_instr_desc_safe (pp_s (append "Oarmv8a_" SLHinit_str))
+Definition Oarmv8a_SLHinit_instr (sb : bool) : instruction_desc :=
+  let name := if sb then "Oarmv8a_sb_"%string else "Oarmv8a_"%string in
+  mk_instr_desc_safe (pp_s (append name SLHinit_str))
     [::] [::]
     [:: ty_msf ] [:: E 0 ]
     se_init_sem
@@ -143,7 +145,7 @@ Definition get_instr_desc (o: armv8a_extra_op) : instruction_desc :=
   | Oarmv8a_swap sz => Oswap_instr (aword sz)
   | Oarmv8a_add_large_imm => Oarmv8a_add_large_imm_instr
   | Oarmv8a_smart_li ws => smart_li_instr ws
-  | Oarmv8a_SLHinit => Oarmv8a_SLHinit_instr
+  | Oarmv8a_SLHinit sb => Oarmv8a_SLHinit_instr sb
   | Oarmv8a_SLHupdate => Oarmv8a_SLHupdate_instr
   | Oarmv8a_SLHmove => Oarmv8a_SLHmove_instr
   | Oarmv8a_SLHprotect ws => Oarmv8a_SLHprotect_instr ws
@@ -230,10 +232,14 @@ Definition assemble_smart_li ii ws les res :=
 Definition barrier mn : asm_op_msb_t * lexprs * rexprs :=
   ((None, ARMv8A_op mn default_opts), [::], [::]).
 
-Definition assemble_slh_init (les : seq lexpr) :=
-  [:: barrier DSB;
-      barrier ISB;
-      ((None, ARMv8A_op MOV default_opts), les, [:: rconst U64 0 ]) ].
+(* The speculation barrier: SB alone when FEAT_SB can be assumed, and
+   DSB SY; ISB otherwise, which every implementation has. *)
+Definition slh_barrier (sb : bool) : seq (asm_op_msb_t * lexprs * rexprs) :=
+  if sb then [:: barrier SB ] else [:: barrier DSB; barrier ISB ].
+
+Definition assemble_slh_init (sb : bool) (les : seq lexpr) :=
+  slh_barrier sb
+  ++ [:: ((None, ARMv8A_op MOV default_opts), les, [:: rconst U64 0 ]) ].
 
 Definition assemble_slh_update ii les res :=
   if (les, res) is ([:: LLvar aux; msf' ], [:: Rexpr b; msf ])
@@ -303,7 +309,7 @@ Definition assemble_extra
       Error (E.internal_error ii "bad armv8a_add_large_imm: invalid args or dests")
     end
   | Oarmv8a_smart_li ws => assemble_smart_li ii ws outx inx
-  | Oarmv8a_SLHinit => ok (assemble_slh_init outx)
+  | Oarmv8a_SLHinit sb => ok (assemble_slh_init sb outx)
   | Oarmv8a_SLHupdate => assemble_slh_update ii outx inx
   | Oarmv8a_SLHmove =>
       ok [:: ((None, ARMv8A_op MOV default_opts), outx, inx) ]
