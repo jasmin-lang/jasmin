@@ -1,6 +1,7 @@
 (* -------------------------------------------------------------------- *)
 From HB Require Import structures.
 From mathcomp Require Import ssreflect ssrfun ssrbool eqtype.
+Require Import psem_defs.
 Require Import xseq strings utils var type values sopn sopn_semi expr fexpr arch_decl.
 Require Import compiler_util.
 
@@ -413,6 +414,37 @@ Global Instance asm_opI : asmOp extended_op :=
   { sopn.asm_op_instr := get_instr_desc;
     sopn.prim_string := get_prime_op }.
 
+Definition strip_base_op_zeroext (o : @sopn extended_op _) : @sopn extended_op _ :=
+  if o is Oasm (BaseOp (Some _, o')) then
+    if sopn_i_valid o then Oasm (BaseOp (None, o')) else o
+  else o.
+
 End AsmOpI.
+
+Section EXEC.
+
+Context
+  `{asm_e : asm_extra}
+  {syscall_state : Type}
+  {ep : EstateParams syscall_state}
+  {spp : SemPexprParams}
+  {sm : SemMode}.
+
+Lemma exec_sopn_BaseOp op vs :
+  let d := instr_desc op in
+  exec_sopn (Oasm (BaseOp op)) vs =
+    Let _ := assert (id_valid d) ErrType in
+    Let t := app_sopn (map eval_ltype (id_tin d))
+               (mk_semi (id_safe d) (id_err d) (id_init d) (id_semi_total d)) vs in
+    ok (list_ltuple t).
+Proof.
+  rewrite /exec_sopn /sopn_sem /sopn_sem_ /get_instr_desc /= /semi /= /semi_to_atype_t.
+  move: (computational_eq _) (computational_eq _).
+  move: (map eval_atype _) (map eval_atype _) => lo li eo ei.
+  case: li / eo; case: lo / ei.
+  by case: id_valid.
+Qed.
+
+End EXEC.
 
 Arguments semi_to_atype_t {tin tout} f /.

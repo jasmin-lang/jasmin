@@ -14,6 +14,11 @@ Section DECL.
 
 Context {reg regx xreg rflag cond} `{arch : arch_decl reg regx xreg rflag cond}.
 Context `{asm_op_d : asm_op_decl}.
+Context {sm : SemMode}.
+
+Lemma extend_tuple_cons ws t1 t2 ts (x : sem_olt t1) (xs : sem_ltuple (t2 :: ts)) :
+  extend_tuple ws (id_tout := [:: t1, t2 & ts]) (x, xs) = (wextend_size ws x, extend_tuple ws xs).
+Proof. by []. Qed.
 
 (* Zero-extension commutes with the filtering of the undefined outputs:
    [filter_ot] is the identity on the non-boolean components and
@@ -29,6 +34,10 @@ Proof.
   + by case: t1 x => //= ws1 w; case: (ws1 <= ws)%CMP.
   apply hrec.
 Qed.
+
+Lemma app_sopn_apply_lprod T1 T2 tys (f : T1 -> T2) g vs :
+  app_sopn tys (apply_lprod (rmap f) g) vs = rmap f (app_sopn tys g vs).
+Proof. elim: tys vs g => [ | ty tys hrec] [ | v vs] //= g; case: of_val => //=. Qed.
 
 Lemma apply_lprod_mk_semi_aux {T T' T''} (P : values.values -> T -> exec T')
     (g : exec T' -> exec T'') vs tin (f : sem_prod tin T) :
@@ -54,6 +63,18 @@ Proof.
   apply: sem_prod_eq_trans; last by apply: sem_prod_eq_sym; apply: mk_semi_aux_apply_lprod.
   apply: mk_semi_aux_eq => vs t.
   by case: check_safe => //= _; rewrite extend_filter_tuple.
+Qed.
+
+Lemma list_ltuple_extend ws tout (t : sem_ltuple tout) :
+  list_ltuple (extend_tuple ws t)
+  = map2 zeroext_val (map atype_of_ltype (map (extend_size ws) tout)) (list_ltuple t).
+Proof.
+  elim: tout t => // t1 tout hrec t.
+  case: tout hrec t => [ | t2 tout] hrec t.
+  + by case: t1 t => //= ws1 w; case: (ws1 <= ws)%CMP => //=; rewrite zero_extend_u.
+  case: t => x ts.
+  rewrite extend_tuple_cons !list_ltuple_cons hrec; congr cons.
+  by case: t1 x => //= ws1 w; case: (ws1 <= ws)%CMP => //=; rewrite zero_extend_u.
 Qed.
 
 End DECL.

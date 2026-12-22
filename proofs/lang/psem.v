@@ -276,6 +276,9 @@ Context
 
 Definition st_eq_on X := st_rel eq_on X.
 
+Lemma st_eq_onI X Y : Sv.Subset X Y -> forall s t, st_eq_on Y s t -> st_eq_on X s t.
+Proof. by move=> hsub; apply: st_rel_weaken => ??; apply: eq_onI. Qed.
+
 Section MODE.
 
 Context {sm : SemMode}.
@@ -287,6 +290,17 @@ Proof.
   move=> hsub s t v [???];rewrite (eq_on_sem_pexprs _ (s' := t)) //.
   + by move => ->; eauto.
   by apply: (eq_onI hsub).
+Qed.
+
+Lemma write_lval_st_eq_on gd (wdb: enforce_defined_variables) x v X :
+  Sv.Subset (read_rv x) X ->
+  wrequiv
+    (st_eq_on X)
+    (λ s1 : estate, write_lval gd x v s1) (λ s2 : estate, write_lval gd x v s2)
+    (st_eq_on (Sv.union (vrv x) X)).
+Proof.
+  move=> hsub s [?? vm] s' [/= <- <- hvm] hw.
+  by have [vm' -> ? ] := write_lval_eq_on hsub hw hvm; eexists; eauto.
 Qed.
 
 Lemma write_lvals_st_eq_on gd (wdb: enforce_defined_variables) xs vs X :
@@ -952,6 +966,16 @@ Lemma rpostF_trans_eq_eq_eq_uincl fs1 fs2 fs3 r1 r3 :
   post_incl fn1 fn3 fs1 fs3 r1 r3.
 Proof. by move=> [<- h1] [<- <-] [] _ <-. Qed.
 
+Lemma rpostF_trans_eq_eq_eq_eq fs1 fs2 fs3 r1 r3 :
+  pre_eq fn1 fn2 fs1 fs2 ->
+  pre_eq fn2 fn3 fs2 fs3 ->
+  rcompose
+    (post_eq fn1 fn2 fs1 fs2)
+    (post_eq fn2 fn3 fs2 fs3)
+    r1 r3 ->
+  post_eq fn1 fn3 fs1 fs3 r1 r3.
+Proof. by move=> _ _ [] _ <- <-. Qed.
+
 Lemma rpostF_trans_uincl_uincl_uincl_uincl fs1 fs2 fs3 r1 r3 :
   pre_incl fn1 fn2 fs1 fs2 ->
   pre_incl fn2 fn3 fs2 fs3 ->
@@ -1054,6 +1078,10 @@ Let wiequiv_f_trans_X_EU {rpreF rpostF} :=
   wiequiv_f_trans'
     (rpreF12 := rpreF) (rpreF23 := pre_eq) (rpreF13 := pre_eq)
     (rpostF12 := rpostF) (rpostF23 := post_incl) (rpostF13 := post_incl).
+
+(* wequiv eq eq -> wequiv eq eq -> wequiv eq eq *)
+Definition wiequiv_f_trans_EE_EE :=
+  wiequiv_f_trans' rpreF_trans_eq_eq_eq rpostF_trans_eq_eq_eq_eq.
 
 (* wequiv eq eq -> wequiv eq uincl -> wequiv eq uincl *)
 Definition wiequiv_f_trans_EE_EU :=

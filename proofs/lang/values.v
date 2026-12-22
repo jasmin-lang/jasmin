@@ -777,6 +777,27 @@ Proof.
   by move=> hrec [] x xs /=; rewrite type_of_oto_val hrec.
 Qed.
 
+Lemma list_ltuple_cons t1 t2 ts (x : sem_ot t1) (xs : sem_tuple (t2 :: ts)) :
+  list_ltuple (ts := [:: t1, t2 & ts]) (x, xs) = oto_val x :: list_ltuple xs.
+Proof. by []. Qed.
+
+Definition zeroext_val (t : atype) (v : value) : value :=
+  match t, v with
+  | aword ws, Vword _ w => Vword (zero_extend ws w)
+  | _, _ => v
+  end.
+
+Lemma zeroext_val_id t v :
+  type_of_val v = eval_atype t -> zeroext_val t v = v.
+Proof. case: t v => // ws [] // ? w [= <-]. by rewrite /= zero_extend_u. Qed.
+
+Lemma map2_zeroext_val_id tys vs :
+  List.map type_of_val vs = map eval_atype tys -> map2 zeroext_val tys vs = vs.
+Proof.
+  elim: tys vs => [|ty tys ih] [|v vs] //= [hv hvs].
+  by rewrite (zeroext_val_id hv) (ih _ hvs).
+Qed.
+
 (* ----------------------------------------------------------------------- *)
 
 Definition app_sopn := app_sopn of_val.
