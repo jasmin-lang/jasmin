@@ -1,59 +1,97 @@
 digraph {
-  ranksep=.3;
-  graph [splines=ortho];
+  // Every step between two rows spans two ranks (minlen=2), so the gap
+  // between rows is 2*ranksep. The gap between the second and the third row
+  // is larger (minlen=3) for the the loop from Unrolling.
+  ranksep=.15;
+  nodesep=0.305556;
+  // The loop is declared first, so that the nodes hide its ends.
+  graph [splines=ortho, outputorder=nodesfirst];
   // Disable tooltip by default
-  node[shape=box, style=filled, colorscheme=SVG, tooltip=" "];
+  // All the nodes have the same height (44 pt).
+  node[shape=box, style="filled,rounded", colorscheme=SVG, tooltip=" ", height=0.611111];
+edge[arrowhead=vee, arrowtail=vee, arrowsize=0.7, penwidth=1.5, weight=100];
 
 // Nodes
-jazz[label=".jazz",shape=oval,fillcolor=white];
-parse[label="Parse",fillcolor=moccasin];
-preprocess[label="Preprocess",fillcolor=moccasin];
-typing[label="Type-check",style="filled,dotted",fillcolor=moccasin];
-jasmin[label="Jasmin",shape=oval,fillcolor=white];
+// 1. All rows should have the same width.
+// 2. Nodes on the left should be left-aligned, nodes on the right should be
+// right-aligned.
+// 3. Two nodes joined by a vertical arrow have the same width, so
+// that the arrow is centered on both.
+// 4. Incoming and outgoing horizontal arrows should have the same width.
 
-wintword[label="Replace\nword ints",fillcolor=lightgreen,href="wint_word.html",target="_top",tooltip="Replace word ints"];
-renaming[label="Insert\nrenaming",fillcolor=lightgreen,href="insert_renaming.html",target="_top",tooltip="Insert renaming"];
-arraycopy[label="Array\ncopy",fillcolor=lightgreen,href="array_copy.html",target="_top",tooltip="Array copy"];
-addarrinit[label="Add\narray init",fillcolor=lightgreen,href="array_init.html",target="_top",tooltip="Add array init"];
-lowerspill[label="Spilling",fillcolor=lightgreen,href="lower_spill.html",target="_top",tooltip="Lowering of spills"];
-inline[label="Inlining",fillcolor=lightgreen,href="function_inlining.html",target="_top",tooltip="Function inlining"];
+// Unrolling loop
+loop[shape=plaintext,style=solid,margin=0,fixedsize=true,width=0.03,height=0.03,label=<
+  <TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">
+    <TR><TD COLSPAN="2" HEIGHT="17"></TD></TR>
+    <TR>
+      <TD WIDTH="324"></TD>
+      <TD WIDTH="324" HEIGHT="51" FIXEDSIZE="TRUE" BORDER="1" SIDES="LTR" STYLE="ROUNDED"></TD>
+    </TR>
+  </TABLE>
+>];
+loopshift[shape=plaintext,style=solid,margin=0,fixedsize=true,width=0.03,height=0.03,label=<
+  <TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">
+    <TR><TD COLSPAN="2" HEIGHT="44"></TD></TR>
+    <TR>
+      <TD WIDTH="325"></TD>
+      <TD WIDTH="324" HEIGHT="51" FIXEDSIZE="TRUE" BORDER="1" SIDES="LTR" STYLE="ROUNDED"></TD>
+    </TR>
+  </TABLE>
+>];
 
-rmfunc[label="Function\npruning",fillcolor=lightgreen,href="removal_unused_functions.html",target="_top",tooltip="Function pruning"];
-cstprop[label="Constant\nprop.",fillcolor=lightgreen,href="constant_propagation.html",target="_top",tooltip="Constant propagation"];
-dce[label="Dead code\nelimination",fillcolor=lightgreen,href="deadcode_elimination.html",target="_top",tooltip="Dead code elimination"];
-unroll[label="Unrolling",fillcolor=lightgreen, href="loop_unrolling.html",target="_top",tooltip="Loop unrolling"];
-rmfunc2[label="Function\npruning",fillcolor=lightgreen,href="removal_unused_functions.html",target="_top",tooltip="Function pruning"];
-splitting[label="Live-range\nsplitting",fillcolor=mediumpurple,href="liverange_splitting.html",target="_top",tooltip="Live-range splitting"];
+jazz[width=1.472222,label=".jazz",shape=oval,fillcolor=white];
+parse[width=1.416667,label="Parse",fillcolor=moccasin];
+preprocess[width=1.972222,label="Preprocess",fillcolor=moccasin];
+typing[width=1.944444,label="Type-check",style="filled,dotted,rounded",penwidth=1.6,fillcolor=lightgreen];
+jasmin[width=1.722222,label="Jasmin",shape=oval,fillcolor=white];
 
-rmarrinit[label="Remove\narray init",fillcolor=lightgreen,href="array_init_rm.html",target="_top",tooltip="Remove array init"];
-makeref[label="Reference\narguments",fillcolor=lightgreen,href="make_ref_arguments.html",target="_top",tooltip="Make reference arguments"];
-arrexp[label="Reg. array\nexpansion",fillcolor=lightgreen,href="expansion_reg_arrays.html",target="_top",tooltip="Register arrays expansion"];
-splitting2[label="Live-range\nsplitting",fillcolor=mediumpurple,href="liverange_splitting.html",target="_top",tooltip="Live-range splitting"];
-rmglobals[label="Remove\nglobals",fillcolor=lightgreen,href="remove_global.html",target="_top",tooltip="Removal of globals"];
-loadconst[label="Load constants\n(RISC-V)",fillcolor=lightgreen,href="load_constants.html",target="_top",tooltip="Load constants (RISC-V)"];
+rmassert[width=1.361111,label="Remove\nassertions",fillcolor=lightgreen,href="remove_assert.html",target="_top",tooltip="Remove assertions"];
+subword[width=1.361111,label="Subword",shape=oval,fillcolor=white];
+wintword[width=1.527778,label="Replace\nword ints",fillcolor=lightgreen,href="wint_word.html",target="_top",tooltip="Replace word ints"];
+renaming[width=1.555556,label="Insert\nrenaming",fillcolor=lightgreen,href="insert_renaming.html",target="_top",tooltip="Insert renaming"];
+arraycopy[width=1.138889,label="Array\ncopy",fillcolor=lightgreen,href="array_copy.html",target="_top",tooltip="Array copy"];
+addarrinit[width=1.527778,label="Add\narray init",fillcolor=lightgreen,href="array_init.html",target="_top",tooltip="Add array init"];
+lowerspill[width=1.361111,label="Spilling",fillcolor=lightgreen,href="lower_spill.html",target="_top",tooltip="Lowering of spills"];
+inline[width=1.111111,label="Inlining",fillcolor=lightgreen,href="function_inlining.html",target="_top",tooltip="Function inlining"];
 
-lowering[label="Instruction\nselection",fillcolor=lightgreen,href="inst_select.html",target="_top",tooltip="Instruction selection"];
-propagate[label="Inline\npropagation",fillcolor=lightgreen,href="propagate_inline.html",target="_top",tooltip="Inline propagation"];
-slhlowering[label="SLH",fillcolor=lightgreen,href="lower_slh.html",target="_top",tooltip="Lowering of SLH"];
-nameholes[label="Name holes",fillcolor=lightgreen,href="name_holes.html",target="_top",tooltip="Fill in holes and give them names if needed"];
-stkalloc[label="Stack\nallocation",fillcolor=lightgreen,href="stack_alloc.html",target="_top",tooltip="Stack allocation"];
-stack[label="Stack",shape=oval,fillcolor=white];
+rmfunc[width=1.111111,label="Function\npruning",fillcolor=lightgreen,href="removal_unused_functions.html",target="_top",tooltip="Function pruning"];
+cstprop[width=2.055556,label="Constant\npropagation",fillcolor=lightgreen,href="constant_propagation.html",target="_top",tooltip="Constant propagation"];
+dce[width=1.972222,label="Dead code\nelimination",fillcolor=lightgreen,href="deadcode_elimination.html",target="_top",tooltip="Dead code elimination"];
+unroll[width=1.777778,label="Unrolling",fillcolor=lightgreen, href="loop_unrolling.html",target="_top",tooltip="Loop unrolling"];
+rmfunc2[width=1.694444,label="Function\npruning",fillcolor=lightgreen,href="removal_unused_functions.html",target="_top",tooltip="Function pruning"];
+splitting[width=1.277778,label="Live-range\nsplitting",fillcolor=lightblue,href="liverange_splitting.html",target="_top",tooltip="Live-range splitting"];
 
-loweraddr[label="Lower addr.\n(RISC-V)",fillcolor=lightgreen,href="lower_addr.html",target="_top",tooltip="Lowering of complex addressing mode (RISC-V)"];
-rmreturn[label="Remove\nunused ret.",fillcolor=lightgreen,href="rm_unused_ret_value.html",target="_top",tooltip="Remove unused return values"];
-ralloc[label="Register\nallocation",fillcolor=mediumpurple,href="reg_alloc.html",target="_top",tooltip="Register allocation"];
-dce2[label="Dead code\nelimination",fillcolor=lightgreen,href="deadcode_elimination.html",target="_top",tooltip="Dead code elimination"];
-onevarmap[label="One\nvarmap",style="filled,dotted",fillcolor=lightgreen,href="merge_varmaps.html",target="_top",tooltip="One varmap checker"];
-linearization[label="Linearization",fillcolor=lightgreen,href="linearization.html",target="_top",tooltip="Linearization"];
+rmarrinit[width=1.277778,label="Remove\narray init",fillcolor=lightgreen,href="array_init_rm.html",target="_top",tooltip="Remove array init"];
+makeref[width=1.416667,label="Reference\narguments",fillcolor=lightgreen,href="make_ref_arguments.html",target="_top",tooltip="Make reference arguments"];
+direct[width=1.166667,label="Direct",shape=oval,fillcolor=white];
+arrexp[width=1.416667,label="Reg. array\nexpansion",fillcolor=lightgreen,href="expansion_reg_arrays.html",target="_top",tooltip="Register arrays expansion"];
+splitting2[width=1.416667,label="Live-range\nsplitting",fillcolor=lightblue,href="liverange_splitting.html",target="_top",tooltip="Live-range splitting"];
+rmglobals[width=1.166667,label="Remove\nglobals",fillcolor=lightgreen,href="remove_global.html",target="_top",tooltip="Removal of globals"];
+loadconst[width=1.722222,label="Load constants\n(RISC-V)",fillcolor=lightgreen,href="load_constants.html",target="_top",tooltip="Load constants (RISC-V)"];
 
-linear[label="Linear",shape=oval,fillcolor=white];
-stackzero[label="Stack\nzeroization",fillcolor=lightgreen,href="stack_zero.html",target="_top",tooltip="Stack zeroization"];
-tunnel[label="Tunneling",fillcolor=lightgreen,href="tunneling.html",target="_top",tooltip="Tunneling"];
-asmgen[label="Assembly\ngeneration",fillcolor=lightgreen,href="asm_gen.html",target="_top",tooltip="Assembly generation"];
-asm[label="ASM",shape=oval,fillcolor=white];
-prettyprint[label="Pretty-\nprinting",fillcolor=moccasin];
+lowering[width=1.722222,label="Instruction\nselection",fillcolor=lightgreen,href="inst_select.html",target="_top",tooltip="Instruction selection"];
+propagate[width=1.944444,label="Inline\npropagation",fillcolor=lightgreen,href="propagate_inline.html",target="_top",tooltip="Inline propagation"];
+slhlowering[width=1.250000,label="SLH",fillcolor=lightgreen,href="lower_slh.html",target="_top",tooltip="Lowering of SLH"];
+nameholes[width=1.888889,label="Name holes",fillcolor=lightgreen,href="name_holes.html",target="_top",tooltip="Fill in holes and give them names if needed"];
+stkalloc[width=1.666667,label="Stack\nallocation",fillcolor=lightgreen,href="stack_alloc.html",target="_top",tooltip="Stack allocation"];
+stack[width=1.416667,label="Stack",shape=oval,fillcolor=white];
 
-asmfile[label=".s",shape=oval,fillcolor=white];
+loweraddr[width=1.416667,label="Lower addr.\n(RISC-V)",fillcolor=lightgreen,href="lower_addr.html",target="_top",tooltip="Lowering of complex addressing mode (RISC-V)"];
+rmreturn[width=1.361111,label="Remove\nunused ret.",fillcolor=lightgreen,href="rm_unused_ret_value.html",target="_top",tooltip="Remove unused return values"];
+ralloc[width=1.194444,label="Register\nallocation",fillcolor=lightblue,href="reg_alloc.html",target="_top",tooltip="Register allocation"];
+dce2[width=1.361111,label="Dead code\nelimination",fillcolor=lightgreen,href="deadcode_elimination.html",target="_top",tooltip="Dead code elimination"];
+onevarmaplang[width=1.750000,label="One varmap",shape=oval,fillcolor=white];
+onevarmap[width=0.972222,label="One\nvarmap",style="filled,dotted,rounded",penwidth=1.6,fillcolor=lightgreen,href="merge_varmaps.html",target="_top",tooltip="One varmap checker"];
+linearization[width=1.527778,label="Linearization",fillcolor=lightgreen,href="linearization.html",target="_top",tooltip="Linearization"];
+
+linear[width=1.527778,label="Linear",shape=oval,fillcolor=white];
+stackzero[width=2.000000,label="Stack\nzeroization",fillcolor=lightgreen,href="stack_zero.html",target="_top",tooltip="Stack zeroization"];
+tunnel[width=1.888889,label="Tunneling",fillcolor=lightgreen,href="tunneling.html",target="_top",tooltip="Tunneling"];
+asmgen[width=1.944444,label="Assembly\ngeneration",fillcolor=lightgreen,href="asm_gen.html",target="_top",tooltip="Assembly generation"];
+asm[width=1.500000,label="ASM",shape=oval,fillcolor=white];
+prettyprint[width=1.027778,label="Pretty-\nprinting",fillcolor=moccasin];
+
+asmfile[width=1.027778,label=".s",shape=oval,fillcolor=white];
 
 
 // Edges
@@ -64,9 +102,10 @@ subgraph line1 {
   parse -> preprocess;
   preprocess -> typing;
   typing -> jasmin;
+  jasmin -> rmassert;
 }
 
-jasmin -> wintword;
+rmassert -> subword[minlen=2];
 
 subgraph line2 {
   edge[dir=back];
@@ -77,24 +116,28 @@ subgraph line2 {
   addarrinit -> arraycopy;
   arraycopy -> renaming;
   renaming -> wintword;
+  wintword -> subword;
 }
 
-inline -> rmfunc;
+inline -> rmfunc[minlen=3];
+
+// The head of the loop arrow, and the anchoring of the second border (one rank
+// above, since two nodes of a rank cannot be on top of each other).
+loop -> cstprop[weight=10000];
+loopshift -> loop[style=invis, weight=10000];
 
 subgraph line3 {
   rank=same;
 
   rmfunc -> cstprop;
-  unroll[height=0.7];
   cstprop -> dce;
   dce -> unroll;
   unroll -> rmfunc2;
-  cstprop -> unroll [dir=back];
 
   rmfunc2 -> splitting;
 }
 
-splitting -> rmarrinit;
+splitting -> rmarrinit[minlen=2];
 
 subgraph line4 {
   edge[dir=back];
@@ -103,11 +146,12 @@ subgraph line4 {
   loadconst -> rmglobals;
   rmglobals -> splitting2;
   splitting2 -> arrexp;
-  arrexp -> makeref;
+  arrexp -> direct;
+  direct -> makeref;
   makeref -> rmarrinit;
 }
 
-loadconst -> lowering;
+loadconst -> lowering[minlen=2];
 
 subgraph line5 {
   rank=same;
@@ -119,20 +163,21 @@ subgraph line5 {
   stkalloc -> stack;
 }
 
-stack -> loweraddr;
+stack -> loweraddr[minlen=2];
 
 subgraph line6 {
   rank=same;
   edge[dir=back];
 
-  linearization -> onevarmap;
+  linearization -> onevarmaplang;
+  onevarmaplang -> onevarmap;
   onevarmap -> dce2;
   dce2 -> ralloc;
   ralloc -> rmreturn;
   rmreturn -> loweraddr;
 }
 
-linearization -> linear;
+linearization -> linear[minlen=2];
 
 subgraph line7 {
   rank=same;
@@ -144,58 +189,35 @@ subgraph line7 {
   asm -> prettyprint;
 }
 
-prettyprint -> asmfile;
+prettyprint -> asmfile[minlen=2];
 
-subgraph caption {
-  node[color=white,fillcolor=white];
+// Legend
+legend[shape=plain,style=solid,colorscheme=x11,label=<
+  <TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">
+    <TR>
+    <TD><TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR>
+      <TD WIDTH="16" HEIGHT="16" FIXEDSIZE="TRUE" STYLE="ROUNDED" BORDER="0" BGCOLOR="lightgreen"></TD>
+    </TR></TABLE></TD><TD WIDTH="7"></TD><TD HEIGHT="24" ALIGN="LEFT">Proved step</TD><TD WIDTH="20"></TD><TD WIDTH="16" HEIGHT="24"><FONT POINT-SIZE="16">&#9711;</FONT></TD><TD WIDTH="7"></TD><TD HEIGHT="24" ALIGN="LEFT">Intermediate representation</TD>
+    </TR>
+    <TR>
+    <TD><TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR>
+      <TD WIDTH="16" HEIGHT="16" FIXEDSIZE="TRUE" STYLE="ROUNDED" BORDER="0" BGCOLOR="lightblue"></TD>
+    </TR></TABLE></TD><TD WIDTH="7"></TD><TD HEIGHT="24" ALIGN="LEFT">Validated step</TD><TD WIDTH="20"></TD><TD><TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR>
+      <TD WIDTH="16" HEIGHT="16" FIXEDSIZE="TRUE" STYLE="ROUNDED,DOTTED" BORDER="2"></TD>
+    </TR></TABLE></TD><TD WIDTH="7"></TD><TD HEIGHT="24" ALIGN="LEFT">Checker</TD>
+    </TR>
+    <TR>
+    <TD><TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR>
+      <TD WIDTH="16" HEIGHT="16" FIXEDSIZE="TRUE" STYLE="ROUNDED" BORDER="0" BGCOLOR="moccasin"></TD>
+    </TR></TABLE></TD><TD WIDTH="7"></TD><TD HEIGHT="24" ALIGN="LEFT">Trusted step</TD><TD WIDTH="20"></TD><TD><TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR>
+      <TD WIDTH="16" HEIGHT="16" FIXEDSIZE="TRUE" STYLE="ROUNDED" BORDER="1"></TD>
+    </TR></TABLE></TD><TD WIDTH="7"></TD><TD HEIGHT="24" ALIGN="LEFT">Transformation</TD>
+    </TR>
+  </TABLE>
+>];
 
-  proved[label="",fillcolor=lightgreen,fixedsize=shape,width=0.2,height=0.2];
-  provedlbl[label="Proved step"];
-  validated[label="",fillcolor=mediumpurple,fixedsize=shape,width=0.2,height=0.2];
-  validatedlbl[label="Validated step"];
-  trusted[label="",fillcolor=moccasin,fixedsize=shape,width=0.2,height=0.2];
-  trustedlbl[label="Trusted step"];
-
-  intermediate[label="",shape=oval,color=black,fixedsize=shape,label="",width=0.2,height=0.2];
-  intermediatelbl[label="Intermediate representation"];
-  checker[label="",style=dotted,color=black,fixedsize=shape,label="",width=0.2,height=0.2];
-  checkerlbl[label="Checker"];
-  transformation[label="",color=black,fixedsize=shape,width=0.2,height=0.2];
-  transformationlbl[label="Transformation"];
-
-  edge[style=invis];
-  { rank=same; proved -> provedlbl; intermediate -> intermediatelbl; }
-  proved -> validated;
-  intermediate -> checker;
-  { rank=same; validated -> validatedlbl; checker -> checkerlbl; }
-  validated -> trusted;
-  checker -> transformation;
-  { rank=same; trusted -> trustedlbl; transformation -> transformationlbl; }
-}
-
-// Hacks to make the graph prettier
-edge[style=invis];
-
-// This better aligns the blocks
-rmfunc -> loadconst;
-lowering -> linearization;
-jazz -> lowerspill -> cstprop -> rmglobals -> propagate -> onevarmap -> stackzero;
-parse -> addarrinit -> dce -> splitting2 -> slhlowering -> dce2 -> tunnel;
-preprocess -> arraycopy -> unroll -> arrexp -> nameholes -> ralloc -> asmgen;
-typing -> renaming -> rmfunc2 -> makeref -> stkalloc -> rmreturn -> asm;
-wintword -> splitting;
-rmarrinit -> stack;
-loweraddr -> prettyprint;
-
-// This puts the caption below the graph
-proved0[style=invis];
-stackzero -> proved0 -> proved;
-intermediate0[style=invis];
-asmgen -> intermediate0 -> intermediate;
-
-// The 2 following lines allow the loop back from unroll to cstprop
-// to be above instead of below the second line.
-cstprop -> rmglobals;
-cstprop -> rmglobals;
+edge[style=invis, weight=1];
+tunnel -> legend [minlen=4];
+asmgen -> legend [minlen=4];
 
 }

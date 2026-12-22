@@ -28,6 +28,8 @@ Here is a list of the passes with a short description of what each does.
 Each pass is described in more detail on a dedicated page.
 
 - [Automated spilling](auto_spill) inserts spilling automatically (experimental)
+- [Remove assertions](remove_assert) erases the assertions and the safety
+  contracts of functions
 - [Replace word ints](wint_word) replaces word-sized integers with machine words
 - [Insert renaming](insert_renaming) introduces renaming assignments at export function boundaries
 - [Array copy](array_copy) expands `#copy` operations into explicit `for` loops
@@ -82,6 +84,7 @@ Each pass is described in more detail on a dedicated page.
 :hidden:
 
 auto_spill
+remove_assert
 wint_word
 insert_renaming
 array_copy
